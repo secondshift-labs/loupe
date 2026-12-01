@@ -99,6 +99,7 @@ var findings = []draft.FindingInput{
 		Location:   &draft.LocationInput{Path: "internal/cache/store.go", Line: 38},
 		Label:      "issue",
 		Confidence: "medium",
+		Lenses:     []string{"performance"},
 	},
 	{
 		Title: "Cache entries never expire when the ETag is missing",
@@ -113,6 +114,7 @@ var findings = []draft.FindingInput{
 		Impact:       "Any repository whose API omits ETags shows the title and head SHA from the first fetch until restart, so a force-push is reviewed against the wrong commit.",
 		References:   []string{"https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate"},
 		SuggestedFix: "Fall through to the TTL comparison when ETag is empty instead of returning early.",
+		Lenses:       []string{"correctness", "api-contract"},
 	},
 	{
 		Title:        "Hit ratio counters reset on every scrape",
@@ -123,6 +125,7 @@ var findings = []draft.FindingInput{
 		Severity:     "minor",
 		Verified:     "plausible",
 		SuggestedFix: "Export hits and misses as counters and let the dashboard compute the ratio.",
+		Lenses:       []string{"observability"},
 	},
 	{
 		Title:   "Is the 304 path covered by the fake server?",
@@ -149,6 +152,16 @@ var findings = []draft.FindingInput{
 		Label:    "issue",
 	},
 }
+
+// demoLenses and demoRisk are the review's context, as a reviewer that runs several passes and rates the change would
+// set them with loupe summary (specs/060-review-metadata).
+var (
+	demoLenses = []string{"correctness", "performance", "api-contract", "observability", "security"}
+	demoRisk   = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{
+		"Changes how cached pull request metadata is served",
+		"Every API read now goes through the new store",
+	}}
+)
 
 // demoPRState is the live state LOUPE_DEMO_PR_STATE asks every demo pull request to report, so the review header's
 // tag and the confirmation's state can be seen by hand (specs/050-pr-state-awareness).
@@ -235,6 +248,7 @@ func demoRun(parsed *diff.Diff, number int, verdict string, decide func(d *draft
 		return run.Target{}, nil, fmt.Errorf("add the demo findings: %w", err)
 	}
 	d.Summary, d.Verdict = summary, verdict
+	d.Lenses, d.Risk = demoLenses, demoRisk
 	if err := decide(d); err != nil {
 		return run.Target{}, nil, fmt.Errorf("decide the demo findings for #%d: %w", number, err)
 	}

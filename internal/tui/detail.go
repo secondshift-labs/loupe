@@ -140,7 +140,7 @@ func (m *Model) metaLines(f draft.Finding, width int) []string {
 		parts = append(parts, s.Verified(render.ForDisplay(f.Verified)))
 	}
 	if len(f.Lenses) > 0 {
-		parts = append(parts, s.Secondary().Render("lenses "+strings.Join(f.Lenses, " "+m.glyphs.Sep+" ")))
+		parts = append(parts, s.Secondary().Render("lenses "+render.ForDisplay(render.OneLine(strings.Join(f.Lenses, " "+m.glyphs.Sep+" ")))))
 	}
 	if f.Location == nil {
 		parts = append(parts, s.Tag("general", false))

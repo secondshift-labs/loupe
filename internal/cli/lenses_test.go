@@ -78,3 +78,21 @@ func TestAddAndEditHelpNameLenses(t *testing.T) {
 		}
 	}
 }
+
+// A draft edited by hand can hold any text in a lens, so show escapes it as it escapes every other cell.
+func TestShowEscapesAHandEditedLens(t *testing.T) {
+	home, dir := sendBackRun(t)
+	if _, err := draft.Mutate(dir, "test", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+		d.Findings[0].Lenses = []string{"a\x1b[31mred"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
+		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
+	}
+	if got := st.stdout.String(); strings.Contains(got, "\x1b") || !strings.Contains(got, "lenses a") {
+		t.Fatalf("show printed a raw escape:\n%q", got)
+	}
+}

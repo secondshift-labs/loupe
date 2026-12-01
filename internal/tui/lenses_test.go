@@ -108,3 +108,48 @@ func TestHeaderShowsTheRiskTier(t *testing.T) {
 		t.Fatalf("the header has no risk:\n%s", view)
 	}
 }
+
+// The reasons publish under the human's name, so the summary pane shows them, with the tier and the lenses that ran,
+// while the human decides, not first at the confirmation.
+func TestSummaryPaneShowsTheReviewsContext(t *testing.T) {
+	dir := bigHunkRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, envOf(nil), func(d *draft.Draft) error {
+		d.Summary = "- One finding."
+		d.Lenses = []string{"security", "correctness"}
+		d.Risk = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{"Changes how code is deployed", "Touches the signing token"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(Config{Dir: dir, Getenv: envOf(testEnv), Now: func() time.Time { return testNow }, Output: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	view := m.View().Content
+	view = view[strings.Index(view, "Reviewer's summary"):]
+	if strings.Contains(view, "  lenses") {
+		t.Fatalf("the lenses line is indented:\n%s", view)
+	}
+	order := []string{"One finding.", "risk high", "Changes how code is deployed", "Touches the signing token", "lenses security " + m.glyphs.Sep + " correctness"}
+	last := -1
+	for _, want := range order {
+		i := strings.Index(view, want)
+		if i < 0 || i < last {
+			t.Fatalf("%q missing or out of order in the summary pane:\n%s", want, view)
+		}
+		last = i
+	}
+}
+
+func TestSummaryPaneWithoutContextIsUnchanged(t *testing.T) {
+	dir := bigHunkRun(t)
+	m, err := New(Config{Dir: dir, Getenv: envOf(testEnv), Now: func() time.Time { return testNow }, Output: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if view := m.View().Content; strings.Contains(view, "risk ") || strings.Contains(view, "lenses ") {
+		t.Fatalf("a run without context shows some:\n%s", view)
+	}
+}

@@ -205,6 +205,8 @@ The agent sets the summary with `"lenses": ["security", "correctness"]` and `"ri
 
 **Acceptance Scenarios**:
 
+3. **Given** a draft with a risk, reasons and lenses, **When** the human opens `loupe review`, **Then** the summary pane shows the tier, each reason and the lenses under the summary.
+
 1. **Given** a draft with a risk, **When** the human opens `loupe review`, **Then** the header shows `risk` and the tier after the author, in the gauge's color: `high` bold red, `not-high` green, `unknown` gray.
 2. **Given** a narrow window, **When** the header does not fit, **Then** a `high` risk gives way after the author, and any other tier after the round and before the author.
 
@@ -227,6 +229,7 @@ The agent sets the summary with `"lenses": ["security", "correctness"]` and `"ri
 - **FR-021**: Publish MUST check the lenses and the risk again before composing, and refuse with the fix `loupe summary --from -`.
 - **FR-022**: `loupe show --json` MUST carry `lenses` and `risk` when the draft has them.
 - **FR-023**: The review window's header MUST show `risk <tier>` after the author on a pull request run and after the place on a local run, in the published gauge's colors: `high` bold in the bad color, `not-high` in the good color and `unknown` in the overlay color. A `high` risk MUST give way after the author. Any other tier MUST give way after the round and before the author (owner, 2026-12-01, picked over one order for every tier and over a risk that never gives way).
+- **FR-025**: The review window's summary pane MUST end with the review's context, under the summary: `risk` and the tier in the gauge's color, each reason as a bullet, then `lenses` and the lenses that ran. It counts toward the pane's height, so the existing collapse and clip rules of `specs/038-review-visual-design/contracts/layout.md` apply to it. The reasons publish under the human's name, so the human reads them while deciding, not first at the confirmation (owner, 2026-12-01, raised by the automated review on #165).
 - **FR-024**: `loupe summary --help` and `loupe show --help`, the `loupe summary` and `loupe show` sections of `contracts/cli.md`, the body composition and markers of `docs/comment-format.md`, the header of `docs/tui-design.md` and the draft row of `docs/versioning.md` MUST describe the context. The JSON input sample of `loupe summary --help` MUST show `"lenses"` and `"risk"`.
 
 ### How

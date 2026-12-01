@@ -486,7 +486,7 @@ func commandRows(indent, head, arg string, width int) []string {
 // wrapped lines hang under its text. Other lines wrap as prose; blank lines are dropped.
 func (m *Model) summaryLines(width int) []string {
 	if strings.TrimSpace(m.draft.Summary) == "" {
-		return []string{m.styles.Overlay().Render("No summary")}
+		return append([]string{m.styles.Overlay().Render("No summary")}, m.contextLines(width)...)
 	}
 	bullet := m.styles.Bullet()
 	var out []string
@@ -506,6 +506,36 @@ func (m *Model) summaryLines(width int) []string {
 		wrapped[0] = strings.TrimPrefix(wrapped[0], indent)
 		for _, w := range wrapped {
 			out = append(out, m.styles.Text().Render(w))
+		}
+	}
+	return append(out, m.contextLines(width)...)
+}
+
+// contextLines are the review's context under the summary: the risk tier in the gauge's color, its reasons as bullets,
+// then the lenses that ran. The reasons publish under the human's name, so they are read here while the human
+// decides, not first at the confirmation.
+func (m *Model) contextLines(width int) []string {
+	s, d := m.styles, m.draft
+	var out []string
+	if d.Risk != nil {
+		out = append(out, s.Overlay().Render("risk ")+s.RiskTone(d.Risk.Tier).Render(render.ForDisplay(render.OneLine(d.Risk.Tier))))
+		for _, reason := range d.Risk.Reasons {
+			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+render.OneLine(reason)), width, "  "), "\n")
+			wrapped[0] = strings.TrimPrefix(wrapped[0], "  ")
+			for _, w := range wrapped {
+				out = append(out, s.Text().Render(w))
+			}
+		}
+	}
+	if len(d.Lenses) > 0 {
+		names := make([]string, len(d.Lenses))
+		for i, lens := range d.Lenses {
+			names[i] = render.ForDisplay(render.OneLine(lens))
+		}
+		wrapped := strings.Split(s.Wrap("lenses "+strings.Join(names, " "+m.glyphs.Sep+" "), width, "  "), "\n")
+		wrapped[0] = strings.TrimPrefix(wrapped[0], "  ")
+		for _, w := range wrapped {
+			out = append(out, s.Secondary().Render(w))
 		}
 	}
 	return out

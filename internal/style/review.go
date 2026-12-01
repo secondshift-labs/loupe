@@ -1038,15 +1038,7 @@ func (s Style) ReviewHeader(h ReviewHeading, width int) string {
 		out.WriteString(band(append([]Span{{Text: "  "}}, place...)...))
 	}
 	if risk != "" {
-		// The published gauge's colors: red for high, green for not high, gray for unknown.
-		tier := s.Overlay()
-		switch h.Risk {
-		case "high":
-			tier = s.Emphasis(s.Bad)
-		case "not-high":
-			tier = s.Good
-		}
-		out.WriteString(band(Span{Text: "  risk ", Style: s.Overlay()}, Span{Text: h.Risk, Style: tier}))
+		out.WriteString(band(Span{Text: "  risk ", Style: s.Overlay()}, Span{Text: h.Risk, Style: s.RiskTone(h.Risk)}))
 	}
 	if round != "" {
 		out.WriteString(band(Span{Text: "  " + round, Style: s.Overlay()}))
@@ -1279,4 +1271,15 @@ func (s Style) Verified(word string) string {
 		return s.fg(s.rv.good).Render(s.Glyphs.Accepted + " " + word)
 	}
 	return s.Secondary().Render(word)
+}
+
+// RiskTone is a risk tier's color, the published gauge's: bold red for high, green for not high, gray otherwise.
+func (s Style) RiskTone(tier string) lipgloss.Style {
+	switch tier {
+	case "high":
+		return s.Emphasis(s.Bad)
+	case "not-high":
+		return s.Good
+	}
+	return s.Overlay()
 }

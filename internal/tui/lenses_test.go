@@ -91,10 +91,11 @@ func TestDetailMetaKeepsTheSeparatorBetweenJoinedLenses(t *testing.T) {
 	}
 }
 
-func TestHeaderShowsTheRiskTier(t *testing.T) {
+// The summary pane carries the risk, so the header stays as it was without one.
+func TestHeaderLeavesTheRiskToTheSummaryPane(t *testing.T) {
 	dir := bigHunkRun(t)
 	if _, err := draft.Mutate(dir, "review", nil, envOf(nil), func(d *draft.Draft) error {
-		d.Risk = &draft.Risk{Tier: draft.RiskHigh}
+		d.Summary, d.Risk = "- One finding.", &draft.Risk{Tier: draft.RiskHigh}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -104,8 +105,17 @@ func TestHeaderShowsTheRiskTier(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 124, Height: 30})
-	if view := m.View().Content; !strings.Contains(view, "  risk high  ") {
-		t.Fatalf("the header has no risk:\n%s", view)
+	view := m.View().Content
+	if header := view[:strings.Index(view, "\n")]; strings.Contains(header, "risk") {
+		t.Fatalf("the header names the risk: %q", header)
+	}
+	// Collapsed, the pane keeps one line, and it leads with the tier so the risk stays in sight.
+	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	view = m.View().Content
+	pane := view[strings.Index(view, "Reviewer's summary"):]
+	line := pane[:strings.Index(pane, "tab expands")]
+	if i := strings.Index(line, "risk high "+m.glyphs.Sep+" "); i < 0 || !strings.Contains(line[i:], "One finding.") {
+		t.Fatalf("the collapsed preview does not lead with the tier:\n%s", view)
 	}
 }
 

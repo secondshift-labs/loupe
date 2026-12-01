@@ -541,9 +541,14 @@ func (m *Model) contextLines(width int) []string {
 	return out
 }
 
-// collapsedSummary is the summary's first line, marked when more follows.
+// collapsedSummary is the summary's first line, marked when more follows. A run with a risk leads with its tier, the
+// one part of the context that must stay in sight while the pane is collapsed.
 func (m *Model) collapsedSummary(full []string, width int) []string {
 	first := full[0]
+	if r := m.draft.Risk; r != nil {
+		first = m.styles.Overlay().Render("risk ") + m.styles.RiskTone(r.Tier).Render(render.ForDisplay(render.OneLine(r.Tier))) +
+			m.styles.Overlay().Render(" "+m.glyphs.Sep+" ") + first
+	}
 	if len(full) > 1 {
 		first = m.styles.TruncRight(first+" "+m.glyphs.Ellipsis, width)
 	}

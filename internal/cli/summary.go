@@ -48,8 +48,9 @@ sets the action that is published. Each agent call sets the summary and the verd
 so a call without a verdict clears the one before. A --by human call cannot set one and keeps
 the agent's. A local run takes no verdict.
 
-"lenses" and "risk" in the input are the review's context, which the published review shows in
-one block above its footer and the review window's header shows while the human decides.
+"lenses" and "risk" in the input are the review's context. The published review shows the tier
+as a gauge in its top line and the rest in a block above its footer, and loupe review shows it
+all under the summary while the human decides.
 lenses are the ways of reviewing that ran: at most 8, each matching ^[a-z0-9][a-z0-9-]{0,39}$,
 repeats dropped and order kept. risk is the reviewer's verdict on the whole change: tier is
 high, not-high or unknown, and reasons holds at most 10 entries, each one line of at most 200

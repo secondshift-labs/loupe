@@ -81,9 +81,6 @@ func (m *Model) reviewHeader() string {
 	h := m.ui.heading(m)
 	h.Ref, h.Author, h.Title = render.ForDisplay(h.Ref), render.ForDisplay(h.Author), m.titleText()
 	h.Progress, h.Current, h.Decided, h.Total, h.Reserve, h.Tag = order, m.currentCell(), decided, total, m.hostReserve(), m.prTag()
-	if m.draft.Risk != nil {
-		h.Risk = render.ForDisplay(render.OneLine(m.draft.Risk.Tier))
-	}
 	return m.styles.ReviewHeader(h, m.width)
 }
 

@@ -118,7 +118,7 @@ func (m *Model) pinnedHead(rows, notice int) []string {
 }
 
 // metaLines are the finding's attributes in reading order, broken only between them so a narrow window never clips
-// one: severity, blocking, label, confidence, verification, and general for a finding with no location.
+// one: severity, blocking, label, confidence, verification, lenses, and general for a finding with no location.
 func (m *Model) metaLines(f draft.Finding, width int) []string {
 	s := m.styles
 	var parts []string
@@ -138,6 +138,9 @@ func (m *Model) metaLines(f draft.Finding, width int) []string {
 	}
 	if f.Verified != "" {
 		parts = append(parts, s.Verified(render.ForDisplay(f.Verified)))
+	}
+	if len(f.Lenses) > 0 {
+		parts = append(parts, s.Secondary().Render("lenses "+strings.Join(f.Lenses, " "+m.glyphs.Sep+" ")))
 	}
 	if f.Location == nil {
 		parts = append(parts, s.Tag("general", false))

@@ -3,7 +3,8 @@
 #
 #   curl -fsSL https://secondshift-labs.github.io/loupe/install.sh | sh
 #
-# Then it installs or updates the loupe plugin, at the same release, for each of Claude Code, Codex and Pi on PATH.
+# Then it installs or updates the loupe plugin, at the same release, for each of Claude Code, Codex and Pi on PATH, and
+# copies its skills into Antigravity's global skills directory when Antigravity's config directory exists.
 #
 # LOUPE_VERSION pins a release. LOUPE_INSTALL_DIR replaces the default directory, $HOME/.local/bin. LOUPE_NO_PLUGINS,
 # like CI, skips the plugins. docs/install.md describes all three.
@@ -21,9 +22,13 @@ releases=https://$repo/releases
 issues=https://$repo/issues
 plugin_docs=https://$repo/blob/main/docs/install.md#the-agent-plugin
 removal_docs=https://$repo/blob/main/docs/install.md#removing-the-plugin-by-hand
+script_url=https://secondshift-labs.github.io/loupe/install.sh
+# Uninstall downloads nothing, so it removes these names rather than what an archive holds.
+loupe_skills='human-decide human-review'
 
 tmp=
 staged=
+staged_skill=
 failed_agents=0
 plugin_action='set up the loupe plugin for'
 
@@ -39,6 +44,7 @@ warn() {
 cleanup() {
 	[ -z "$tmp" ] || rm -rf "$tmp"
 	[ -z "$staged" ] || rm -f "$staged"
+	[ -z "$staged_skill" ] || rm -rf "$staged_skill"
 }
 
 fetch() {
@@ -282,6 +288,43 @@ sync_pi() {
 	printf 'Pi: loupe plugin %s\n' "$tag"
 }
 
+# Gemini CLI keeps its own files in ~/.gemini, and the Antigravity desktop app need not put agy on PATH, so only
+# Antigravity's config directory counts.
+antigravity_found() {
+	[ -n "${HOME:-}" ] && [ -d "$HOME/.gemini/config" ]
+}
+
+# Antigravity has no plugin manager, so the skills come from the archive, verified with the binary. Each folder is
+# staged beside its target and swapped in, so a failed copy leaves the one in place, and a dropped file goes with it.
+sync_antigravity() {
+	skills=$HOME/.gemini/config/skills
+	manual="curl -fsSL $script_url | LOUPE_VERSION=$version sh"
+	if ! tar -tzf "$tmp/$archive" | grep -q '^plugin/skills/'; then
+		printf 'Antigravity: skipped, the %s archive has no loupe skills\n' "$tag"
+		return 0
+	fi
+	out=$({ tar -xzf "$tmp/$archive" -C "$tmp" plugin/skills && mkdir -p "$skills"; } 2>&1) || {
+		agent_failed "Antigravity" "$out" "$manual"
+		return 0
+	}
+	for name in $loupe_skills; do
+		staged_skill=$(mktemp -d "$skills/.$name.XXXXXX" 2>&1) || {
+			agent_failed "Antigravity" "$staged_skill" "$manual"
+			staged_skill=
+			return 0
+		}
+		out=$({ chmod 755 "$staged_skill" && cp -R "$tmp/plugin/skills/$name/." "$staged_skill" &&
+			rm -rf "${skills:?}/$name" && mv "$staged_skill" "$skills/$name"; } 2>&1) || {
+			rm -rf "$staged_skill"
+			staged_skill=
+			agent_failed "Antigravity" "$out" "$manual"
+			return 0
+		}
+		staged_skill=
+	done
+	printf 'Antigravity: loupe skills %s\n' "$tag"
+}
+
 # Pins each agent's plugin to the tag of the binary just installed, so a skill never names a flag the binary lacks.
 sync_plugins() {
 	if [ -n "${CI:-}" ] || [ -n "${LOUPE_NO_PLUGINS:-}" ]; then
@@ -303,7 +346,11 @@ sync_plugins() {
 		found=1
 		sync_pi
 	fi
-	[ -n "$found" ] || printf 'No Claude Code, Codex or Pi found. To add the agent plugin later, see %s\n' "$plugin_docs"
+	if antigravity_found; then
+		found=1
+		sync_antigravity
+	fi
+	[ -n "$found" ] || printf 'No Claude Code, Codex, Pi or Antigravity found. To add the agent plugin later, see %s\n' "$plugin_docs"
 	[ "$failed_agents" = 0 ] || exit 1
 }
 
@@ -382,6 +429,27 @@ remove_pi() {
 	printf 'Pi: removed the loupe plugin\n'
 }
 
+# Only loupe's own skill folders go, so a skill of the user's beside them stays.
+remove_antigravity() {
+	skills=$HOME/.gemini/config/skills
+	manual=rm\ -rf
+	for name in $loupe_skills; do manual="$manual $skills/$name"; done
+	removed=
+	for name in $loupe_skills; do
+		[ -e "$skills/$name" ] || [ -L "$skills/$name" ] || continue
+		out=$(rm -rf "${skills:?}/$name" 2>&1) || {
+			agent_failed "Antigravity" "$out" "$manual"
+			return 0
+		}
+		removed=1
+	done
+	if [ -z "$removed" ]; then
+		printf 'Antigravity: no loupe skills\n'
+		return 0
+	fi
+	printf 'Antigravity: removed the loupe skills\n'
+}
+
 # loupe uninstall runs this mode. The plugins go first, so a failure leaves the binary that can retry.
 uninstall() {
 	choose_dir
@@ -390,6 +458,7 @@ uninstall() {
 		! command -v claude >/dev/null 2>&1 || remove_claude
 		! command -v codex >/dev/null 2>&1 || remove_codex
 		! command -v pi >/dev/null 2>&1 || remove_pi
+		! antigravity_found || remove_antigravity
 	else
 		printf 'Skipped the agent plugins, which stay installed. To remove them, see %s\n' "$removal_docs"
 	fi

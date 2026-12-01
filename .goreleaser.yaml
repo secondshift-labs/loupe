@@ -25,6 +25,13 @@ archives:
     formats:
       - tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # install.sh copies the skills into Antigravity, which has no plugin manager, so they come checksum-verified with
+    # the binary they match. A files list replaces goreleaser's default one, so the first three keep what it held.
+    files:
+      - LICENSE*
+      - README*
+      - CHANGELOG*
+      - plugin/skills/**/*
 
 checksum:
   name_template: checksums.txt

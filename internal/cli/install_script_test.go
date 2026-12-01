@@ -94,16 +94,29 @@ func standInBinary(version string) string {
 	return "#!/bin/sh\necho 'loupe version " + version + "'\n"
 }
 
+type archiveFile struct {
+	name, content string
+	mode          int64
+}
+
+// The skills a release archive carries for Antigravity, as goreleaser lays them out from plugin/skills.
+var standInSkills = []archiveFile{
+	{"plugin/skills/human-decide/SKILL.md", "---\nname: human-decide\n---\n", 0o644},
+	{"plugin/skills/human-review/SKILL.md", "---\nname: human-review\n---\n", 0o644},
+}
+
 // A goreleaser archive also carries the license and readme, which the script MUST leave behind.
 func standInArchive(t *testing.T, binary string) []byte {
+	t.Helper()
+	return standInArchiveOf(t, binary, standInSkills...)
+}
+
+func standInArchiveOf(t *testing.T, binary string, extra ...archiveFile) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	for _, file := range []struct {
-		name, content string
-		mode          int64
-	}{{"LICENSE", "license\n", 0o644}, {"loupe", binary, 0o755}} {
+	for _, file := range append([]archiveFile{{"LICENSE", "license\n", 0o644}, {"loupe", binary, 0o755}}, extra...) {
 		if err := tw.WriteHeader(&tar.Header{Name: file.name, Mode: file.mode, Size: int64(len(file.content))}); err != nil {
 			t.Fatal(err)
 		}
@@ -138,10 +151,14 @@ func (f *installFixture) writeRelease(t *testing.T, path string, content []byte)
 
 func (f *installFixture) publish(t *testing.T, version, binary string, targets ...string) (archive, digest string) {
 	t.Helper()
+	return f.publishArchive(t, version, standInArchive(t, binary), targets...)
+}
+
+func (f *installFixture) publishArchive(t *testing.T, version string, data []byte, targets ...string) (archive, digest string) {
+	t.Helper()
 	if len(targets) == 0 {
 		targets = []string{"linux_amd64"}
 	}
-	data := standInArchive(t, binary)
 	digest = sha256Hex(data)
 	var sums strings.Builder
 	for _, target := range targets {
@@ -811,6 +828,7 @@ func TestInstallScriptMatchesReleaseArchives(t *testing.T) {
 		"name_template: checksums.txt",
 		"- tar.gz",
 		"binary: loupe",
+		"- plugin/skills/**/*",
 	} {
 		if !strings.Contains(goreleaser, want) {
 			t.Errorf(".goreleaser.yaml no longer carries %q, which install.sh depends on", want)

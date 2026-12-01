@@ -35,6 +35,8 @@ const (
 	Applier
 	// ReturnNote is the human's closing note when they return a local run, at the body's depth.
 	ReturnNote
+	// RiskReason is one reason for the reviewer's risk tier, a list item in the review's context block.
+	RiskReason
 )
 
 const maxBytes = 64 * 1024
@@ -98,6 +100,8 @@ func (k Kind) field() string {
 		return "applier"
 	case ReturnNote:
 		return "closing note"
+	case RiskReason:
+		return "risk.reasons"
 	}
 	return "body"
 }

@@ -24,7 +24,9 @@ An unattended publication has no such person, and there the summary is the revie
 
 Input (--from <file>, or --from - for stdin):
 
-  {"summary": "Markdown", "verdict": "approve"}
+  {"summary": "Markdown", "verdict": "approve",
+   "lenses": ["security", "correctness"],
+   "risk": {"tier": "high", "reasons": ["Changes how code is deployed"]}}
 
 --body <text> sets the summary directly and cannot be combined with --from. The summary must
 pass the Markdown allowlist and may be empty. On every run it refuses a finding id, f- and
@@ -43,6 +45,16 @@ request-changes, and request-changes with no blocking finding left turns into co
 sets the action that is published. Each agent call sets the summary and the verdict together,
 so a call without a verdict clears the one before. A --by human call cannot set one and keeps
 the agent's. A local run takes no verdict.
+
+"lenses" and "risk" in the input are the review's context, which the published review shows in
+one block above its footer and the review window's header shows while the human decides.
+lenses are the ways of reviewing that ran: at most 8, each matching ^[a-z0-9][a-z0-9-]{0,39}$,
+repeats dropped and order kept. risk is the reviewer's verdict on the whole change: tier is
+high, not-high or unknown, and reasons holds at most 10 entries, each one line of at most 200
+characters that passes the Markdown allowlist and names no finding id. loupe gives neither a
+meaning. Like the verdict, each agent call sets them, so a call without them clears the ones
+before, and a --by human call cannot set them and keeps the agent's. They have no flag, and a
+local run takes them too.
 
 Result (--json):
   {"loupe": 1, "ok": true, "command": "summary", "run": "owner/repo#123@1",
@@ -69,8 +81,10 @@ func newSummaryCmd(deps Deps) *cobra.Command {
 }
 
 type summaryInput struct {
-	Summary *string `json:"summary"`
-	Verdict *string `json:"verdict"`
+	Summary *string     `json:"summary"`
+	Verdict *string     `json:"verdict"`
+	Lenses  []string    `json:"lenses"`
+	Risk    *draft.Risk `json:"risk"`
 }
 
 var verdictValues = strings.Join(publish.Actions[:len(publish.Actions)-1], ", ") + " or " + publish.Actions[len(publish.Actions)-1]
@@ -116,6 +130,8 @@ func runSummary(cmd *cobra.Command, deps Deps) error {
 		return err
 	}
 	summary, _ := cmd.Flags().GetString("body")
+	var lenses []string
+	var risk *draft.Risk
 	if cmd.Flags().Changed("from") {
 		from, _ := cmd.Flags().GetString("from")
 		var in summaryInput
@@ -132,8 +148,16 @@ func runSummary(cmd *cobra.Command, deps Deps) error {
 			}
 			verdict = *in.Verdict
 		}
+		if by == draft.ByHuman && (in.Lenses != nil || in.Risk != nil) {
+			return refusal.New(refusal.Input, `"lenses" and "risk" are the reviewer's context and cannot be set with --by human`,
+				`drop "lenses" and "risk"; the agent sets them with its summary`)
+		}
+		lenses, risk = in.Lenses, in.Risk
 	}
 	d, err := draft.Mutate(dir, "summary", expectVersion, deps.Getenv, func(d *draft.Draft) error {
+		if err := draft.SetContext(d, lenses, risk, by); err != nil {
+			return err
+		}
 		return draft.SetSummary(d, summary, verdict, expectFindings, by)
 	})
 	if err != nil {

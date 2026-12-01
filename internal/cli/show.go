@@ -675,6 +675,16 @@ func printShow(deps Deps, ref run.Ref, target run.Target, d *draft.Draft, dispos
 	} else {
 		fmt.Fprintf(&b, "%s\n", s.Wrap(summary, width, "  "))
 	}
+	// The review window sends a human here when its summary pane clips, so the context the pane holds is printed too.
+	if r := d.Risk; r != nil {
+		fmt.Fprintf(&b, "%s\n", s.Wrap("risk "+oneLine(r.Tier), width, "  "))
+		for _, reason := range r.Reasons {
+			fmt.Fprintf(&b, "%s\n", s.Wrap("- "+oneLine(reason), width, "    "))
+		}
+	}
+	if len(d.Lenses) > 0 {
+		fmt.Fprintf(&b, "%s\n", s.Dim.Render(s.Wrap("lenses "+oneLine(strings.Join(d.Lenses, " · ")), width, "  ")))
+	}
 
 	fmt.Fprintf(&b, "\n%s\n", s.Heading("findings"))
 	if len(d.Findings) == 0 {

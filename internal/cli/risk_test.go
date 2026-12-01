@@ -90,3 +90,28 @@ func TestSummaryHelpShowsTheContextKeys(t *testing.T) {
 		}
 	}
 }
+
+// The review window points at loupe show when the summary pane clips, so show prints the context the pane holds.
+func TestShowTextPrintsTheReviewsContext(t *testing.T) {
+	home, _ := sendBackRun(t)
+	if code, s := runWithStdin(t, home, contextInput, "summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"); code != 0 {
+		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
+	}
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
+		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
+	}
+	got := st.stdout.String()
+	lower := strings.ToLower(got)
+	start := strings.Index(lower, "summary")
+	end := start + strings.Index(lower[start:], "\nfindings")
+	if start < 0 || end < start {
+		t.Fatalf("show has no summary section before its findings:\n%s", got)
+	}
+	got = got[start:end]
+	for _, want := range []string{"Two findings.", "risk high", "Changes how code is deployed", "lenses security · correctness"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("show's summary section lacks %q:\n%s", want, got)
+		}
+	}
+}

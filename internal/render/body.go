@@ -613,9 +613,10 @@ func metaBlock(f Finding, in Input, inBody bool) string {
 	if f.Verified != "" {
 		lines = append(lines, "**Verified:** "+EscapeHTML(OneLine(f.Verified)))
 	}
-	// Publish checks every lens against the slug pattern, so a lens needs no escaping.
+	// Each lens is a code chip, as GitHub draws one, so a long list wraps between chips like the review's other chips.
+	// Publish checks every lens against the slug pattern, so no lens holds a backtick.
 	if len(f.Lenses) > 0 {
-		lines = append(lines, "**Lenses:** "+strings.Join(f.Lenses, " · "))
+		lines = append(lines, "**Lenses:** "+lensChips(f.Lenses))
 	}
 	if len(lines) == 0 {
 		return ""
@@ -693,4 +694,12 @@ func sinceLink(in Input) string {
 		return ""
 	}
 	return fmt.Sprintf("[changes since round %d](https://github.com/%s/%s/compare/%s...%s)", round, in.Owner, in.Repo, sha, in.HeadSHA)
+}
+
+func lensChips(lenses []string) string {
+	chips := make([]string, len(lenses))
+	for i, lens := range lenses {
+		chips[i] = "`" + lens + "`"
+	}
+	return strings.Join(chips, " ")
 }

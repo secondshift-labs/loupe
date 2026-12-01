@@ -171,7 +171,7 @@ A blockquote at the top of the disclosure body, present only when at least one p
 | Confidence | the bold label `**Confidence:**` then the escaped level word | `**Confidence:** high` |
 | Severity | the bold label `**Severity:**` then the enum word as text, or a value outside the enum in a code span | `**Severity:** major`, `` **Severity:** `P2` `` |
 | Verified | the bold label `**Verified:**` then the escaped word | `**Verified:** reproduced` |
-| Lenses | the bold label `**Lenses:**` then the lenses in the reviewer's order, joined by ` · ` | `**Lenses:** security · correctness` |
+| Lenses | the bold label `**Lenses:**` then each lens as a code span, in the reviewer's order, joined by a space | ``**Lenses:** `security` `correctness` `` |
 
 - **Location is rendered in full**, path and range, because with `--inline none` this is the only place it survives. `src/a.go:88` for a single line, `src/a.go:10–14` for a range. **The side is shown only when it is `LEFT`**, appended as ` (LEFT)`.
 - **In the review body the location links to the PR's files view**, not to a review thread: GitHub assigns no inline-comment URL until the review is submitted. The anchor is `#diff-` followed by the SHA-256 hex of the path, then `L` or `R` for the side and the line, with `R21-R24` for a range. This is observed behavior, see github-facts.md.
@@ -180,6 +180,7 @@ A blockquote at the top of the disclosure body, present only when at least one p
 - **Code-span contents MUST NOT be HTML-escaped.** A code span is already inert, and GitHub shows character references inside one literally. Escaping is for text interpolated outside a span.
 - **Every generated inline field MUST be collapsed to a single line before interpolation**, with runs of whitespace becoming one space. A newline in a title breaks the summary line out of its tag; a newline in `severity` would end the meta block's blockquote and leave the rest of the line as body text.
 - Confidence, severity, verified and lenses render only when the reviewer supplied them. None of them decides section placement.
+- **Each lens is a code span**, so GitHub draws it as a chip and a long list wraps between chips. A slug holds no backtick, so a single backtick delimits it.
 - **Lenses are written without escaping**, because each one is a slug that no Markdown, HTML or code span reads as syntax. Publish checks every lens against the pattern again before it composes the review, as it checks references, and refuses `input` with the fix `loupe edit <id> --from -`, so a draft edited by hand cannot put other text there.
 - **An enum severity is repeated here as text.** The row carries it only as a pill image, and anything that reads the review as plain text drops images: a terminal Markdown renderer such as `gh pr view` shows the row with no severity at all (github-facts.md). So the meta line, which such a reader shows right under the row, carries the word.
 

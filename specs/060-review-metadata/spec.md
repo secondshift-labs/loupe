@@ -36,14 +36,14 @@
 - Q: Is an empty list refused? → A: No. It is stored as absent, as an empty `references` list is.
 - Q: Does a change to the lenses count as a publishable change? → A: Yes. The lenses render in the published finding, so a change bumps `rev`, clears the decision and enters the digest, as a change to confidence does.
 - Q: Can the human change the lenses? → A: Through `loupe edit --from` with `"lenses"`, as for every other finding field. `null` or `[]` clears them. There is no flag for them on `add` or `edit`, since they come from a reviewer's batch input, and the review interface's edit composer does not offer them.
-- Q: Where does the lens line go in the published finding? → A: In the meta block, after `Verified`, as `**Lenses:** security · correctness`. The meta block is already where the reviewer's own attributes go, it already reaches the inline comment, and a reader of `gh pr view` sees it as text. A line of its own outside the block would add a second place for attributes.
+- Q: Where does the lens line go in the published finding? → A: In the meta block, after `Verified`, as ``**Lenses:** `security` `correctness` ``, one code chip per lens (owner, 2026-12-01, from the mockups). The meta block is already where the reviewer's own attributes go, it already reaches the inline comment, and a reader of `gh pr view` sees it as text. A line of its own outside the block would add a second place for attributes.
 - Q: Does `loupe-meta` record the lenses? → A: No. A slug may hold `--`, which the marker's other values refuse, and nothing reads per-finding lenses back from GitHub.
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The published finding names its lenses (Priority: P1)
 
-A team review finds one bug through the security and correctness lenses. The agent files it with `"lenses": ["security", "correctness"]`. The human accepts it and publishes with `--inline blocking`. The finding's disclosure in the review body and its inline comment each show `**Lenses:** security · correctness` on the meta block.
+A team review finds one bug through the security and correctness lenses. The agent files it with `"lenses": ["security", "correctness"]`. The human accepts it and publishes with `--inline blocking`. The finding's disclosure in the review body and its inline comment each show ``**Lenses:** `security` `correctness` `` on the meta block.
 
 **Why this priority**: This is the ask. A reader sees which kind of review found each finding.
 
@@ -51,7 +51,7 @@ A team review finds one bug through the security and correctness lenses. The age
 
 **Acceptance Scenarios**:
 
-1. **Given** a finding with lenses `security` and `correctness`, **When** the review publishes, **Then** its meta block in the body ends with `**Lenses:** security · correctness`, and its inline comment's meta block does too.
+1. **Given** a finding with lenses `security` and `correctness`, **When** the review publishes, **Then** its meta block in the body ends with ``**Lenses:** `security` `correctness` ``, and its inline comment's meta block does too.
 2. **Given** a finding with lenses and no confidence, severity or verified, **When** the review publishes, **Then** the inline comment's meta block holds the lens line alone.
 3. **Given** a finding without lenses, **When** the review publishes, **Then** its rendering is byte for byte what loupe 0.26.0 sends. Only the digest in the reconciliation marker differs, because the digest gains a key (FR-007).
 
@@ -110,7 +110,7 @@ The human opens a finding in `loupe review` and sees `lenses security · correct
 - **FR-005**: `loupe edit` input MUST accept `lenses` with the same rules. `null` or `[]` MUST clear them. A change MUST be a publishable change: it bumps `rev`, clears the decision and is recorded in the history.
 - **FR-006**: The draft MUST gain an optional `findings.lenses` field, and the draft `schema` MUST go from 8 to 9 under `docs/versioning.md`. The schema test MUST pin the schema 9 field set.
 - **FR-007**: The digest document MUST gain a `lenses` key on each finding, last, always present, `[]` when there are none.
-- **FR-008**: The meta block of a published finding MUST end with `**Lenses:** ` and the lenses joined by ` · `, when the finding has lenses. The line MUST appear in the review body and in an inline comment. A finding without lenses MUST render unchanged.
+- **FR-008**: The meta block of a published finding MUST end with `**Lenses:** ` and each lens as a code span, joined by a space, when the finding has lenses. The line MUST appear in the review body and in an inline comment. A finding without lenses MUST render unchanged.
 - **FR-009**: Publish MUST check each lens again before it composes the review, and refuse `input` with the fix `loupe edit <id> --from -` when one fails.
 - **FR-010**: The review interface MUST show `lenses` and the lenses joined by the separator glyph in a finding's meta, after verified. `loupe show` MUST show them in a finding's meta, after verified.
 - **FR-011**: `loupe show --json` MUST carry the lenses on each finding that has them.

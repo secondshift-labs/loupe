@@ -316,12 +316,12 @@ func TestBuildCarriesLensesAndRechecksThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(env.Body, "> **Lenses:** security · correctness") {
+	if !strings.Contains(env.Body, "> **Lenses:** `security` `correctness`") {
 		t.Fatalf("lenses missing from the body\n%s", env.Body)
 	}
 	inline := false
 	for _, c := range env.Comments {
-		inline = inline || strings.Contains(c.Body, "> **Lenses:** security · correctness")
+		inline = inline || strings.Contains(c.Body, "> **Lenses:** `security` `correctness`")
 	}
 	if !inline {
 		t.Fatalf("lenses missing from the inline comments %#v", env.Comments)

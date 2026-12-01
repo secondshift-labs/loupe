@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -53,8 +55,9 @@ repeats dropped and order kept. risk is the reviewer's verdict on the whole chan
 high, not-high or unknown, and reasons holds at most 10 entries, each one line of at most 200
 characters that passes the Markdown allowlist and names no finding id. loupe gives neither a
 meaning. Like the verdict, each agent call sets them, so a call without them clears the ones
-before, and a --by human call cannot set them and keeps the agent's. They have no flag, and a
-local run takes them too.
+before. A --by human call changes only the keys it names: a value replaces the agent's, null
+clears it, and an absent key keeps it, so the human can correct what publishes under their
+name. They have no flag, and a local run takes them too.
 
 Result (--json):
   {"loupe": 1, "ok": true, "command": "summary", "run": "owner/repo#123@1",
@@ -80,11 +83,36 @@ func newSummaryCmd(deps Deps) *cobra.Command {
 	return cmd
 }
 
+// Lenses and Risk stay raw so a human call can tell a null, which clears, from an absent key, which keeps.
 type summaryInput struct {
-	Summary *string     `json:"summary"`
-	Verdict *string     `json:"verdict"`
-	Lenses  []string    `json:"lenses"`
-	Risk    *draft.Risk `json:"risk"`
+	Summary *string         `json:"summary"`
+	Verdict *string         `json:"verdict"`
+	Lenses  json.RawMessage `json:"lenses"`
+	Risk    json.RawMessage `json:"risk"`
+}
+
+// contextOf decodes the context keys with the same strict rules as the rest of the input.
+func contextOf(in summaryInput) (draft.Context, error) {
+	c := draft.Context{SetLenses: in.Lenses != nil, SetRisk: in.Risk != nil}
+	decode := func(raw json.RawMessage, dst any) error {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(dst); err != nil {
+			return malformed(err, len(raw), "see loupe summary --help for the input shape")
+		}
+		return nil
+	}
+	if c.SetLenses {
+		if err := decode(in.Lenses, &c.Lenses); err != nil {
+			return c, err
+		}
+	}
+	if c.SetRisk {
+		if err := decode(in.Risk, &c.Risk); err != nil {
+			return c, err
+		}
+	}
+	return c, nil
 }
 
 var verdictValues = strings.Join(publish.Actions[:len(publish.Actions)-1], ", ") + " or " + publish.Actions[len(publish.Actions)-1]
@@ -130,8 +158,7 @@ func runSummary(cmd *cobra.Command, deps Deps) error {
 		return err
 	}
 	summary, _ := cmd.Flags().GetString("body")
-	var lenses []string
-	var risk *draft.Risk
+	var context draft.Context
 	if cmd.Flags().Changed("from") {
 		from, _ := cmd.Flags().GetString("from")
 		var in summaryInput
@@ -148,14 +175,12 @@ func runSummary(cmd *cobra.Command, deps Deps) error {
 			}
 			verdict = *in.Verdict
 		}
-		if by == draft.ByHuman && (in.Lenses != nil || in.Risk != nil) {
-			return refusal.New(refusal.Input, `"lenses" and "risk" are the reviewer's context and cannot be set with --by human`,
-				`drop "lenses" and "risk"; the agent sets them with its summary`)
+		if context, err = contextOf(in); err != nil {
+			return err
 		}
-		lenses, risk = in.Lenses, in.Risk
 	}
 	d, err := draft.Mutate(dir, "summary", expectVersion, deps.Getenv, func(d *draft.Draft) error {
-		if err := draft.SetContext(d, lenses, risk, by); err != nil {
+		if err := draft.SetContext(d, context, by); err != nil {
 			return err
 		}
 		return draft.SetSummary(d, summary, verdict, expectFindings, by)

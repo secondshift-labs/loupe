@@ -66,21 +66,32 @@ func CheckRisk(r *Risk, fix string) (*Risk, error) {
 	return out, nil
 }
 
-// SetContext stores the lenses that ran and the risk. Like the verdict, they are the agent's view of the round: its
-// call replaces both, and a human call keeps them.
-func SetContext(d *Draft, lenses []string, risk *Risk, by string) error {
-	if by == ByHuman {
-		return nil
-	}
+// Context is what one summary call says about the review's context. SetLenses and SetRisk record whether the call
+// named each key, which only a human call needs: an agent call sets its whole view of the round.
+type Context struct {
+	Lenses             []string
+	Risk               *Risk
+	SetLenses, SetRisk bool
+}
+
+// SetContext stores the lenses that ran and the risk. An agent call replaces both, so a call without them clears a
+// stale risk, as it clears a stale verdict. A human call changes only the keys it names, so the human can drop or
+// correct the agent's words before they publish under the human's name.
+func SetContext(d *Draft, c Context, by string) error {
 	const fix = "see loupe summary --help for the input shape"
-	normalized, err := NormalizeLenses(lenses, "lenses", fix)
-	if err != nil {
-		return err
+	setLenses, setRisk := c.SetLenses || by != ByHuman, c.SetRisk || by != ByHuman
+	lenses, risk := d.Lenses, d.Risk
+	var err error
+	if setLenses {
+		if lenses, err = NormalizeLenses(c.Lenses, "lenses", fix); err != nil {
+			return err
+		}
 	}
-	checked, err := CheckRisk(risk, fix)
-	if err != nil {
-		return err
+	if setRisk {
+		if risk, err = CheckRisk(c.Risk, fix); err != nil {
+			return err
+		}
 	}
-	d.Lenses, d.Risk = normalized, checked
+	d.Lenses, d.Risk = lenses, risk
 	return nil
 }

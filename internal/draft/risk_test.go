@@ -12,30 +12,42 @@ import (
 func TestSetContextStoresAndClearsForTheAgent(t *testing.T) {
 	d := NewEmpty()
 	risk := &Risk{Tier: RiskHigh, Reasons: []string{"Changes how code is deployed"}}
-	if err := SetContext(d, []string{"security", "security", "correctness"}, risk, ByAgent); err != nil {
+	if err := SetContext(d, Context{Lenses: []string{"security", "security", "correctness"}, Risk: risk}, ByAgent); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(d.Lenses, []string{"security", "correctness"}) || !reflect.DeepEqual(d.Risk, risk) {
 		t.Fatalf("lenses %#v risk %#v", d.Lenses, d.Risk)
 	}
-	if err := SetContext(d, nil, nil, ByAgent); err != nil || d.Lenses != nil || d.Risk != nil {
+	if err := SetContext(d, Context{}, ByAgent); err != nil || d.Lenses != nil || d.Risk != nil {
 		t.Fatalf("an agent call without context kept it: err %v lenses %#v risk %#v", err, d.Lenses, d.Risk)
 	}
 }
 
-func TestSetContextKeepsTheAgentsForTheHuman(t *testing.T) {
+// A human call changes only what it names, so the human can drop the agent's risk without restating the lenses.
+func TestSetContextChangesOnlyWhatTheHumanNames(t *testing.T) {
 	d := NewEmpty()
-	if err := SetContext(d, []string{"a"}, &Risk{Tier: RiskUnknown}, ByAgent); err != nil {
+	if err := SetContext(d, Context{Lenses: []string{"a"}, Risk: &Risk{Tier: RiskHigh}}, ByAgent); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetContext(d, nil, nil, ByHuman); err != nil || d.Lenses == nil || d.Risk == nil {
-		t.Fatalf("a human call dropped the context: err %v lenses %#v risk %#v", err, d.Lenses, d.Risk)
+	if err := SetContext(d, Context{}, ByHuman); err != nil || d.Lenses == nil || d.Risk == nil {
+		t.Fatalf("a human call naming nothing dropped the context: err %v lenses %#v risk %#v", err, d.Lenses, d.Risk)
+	}
+	if err := SetContext(d, Context{SetRisk: true}, ByHuman); err != nil || d.Risk != nil || !reflect.DeepEqual(d.Lenses, []string{"a"}) {
+		t.Fatalf("clearing the risk: err %v lenses %#v risk %#v", err, d.Lenses, d.Risk)
+	}
+	if err := SetContext(d, Context{SetLenses: true, Lenses: []string{"b"}, SetRisk: true, Risk: &Risk{Tier: RiskNotHigh}}, ByHuman); err != nil ||
+		!reflect.DeepEqual(d.Lenses, []string{"b"}) || d.Risk.Tier != RiskNotHigh {
+		t.Fatalf("replacing both: err %v lenses %#v risk %#v", err, d.Lenses, d.Risk)
+	}
+	r := refusaltest.Want(t, SetContext(d, Context{SetRisk: true, Risk: &Risk{Tier: "medium"}}, ByHuman), refusal.Input)
+	if d.Risk.Tier != RiskNotHigh || !strings.Contains(r.Message, "risk.tier") {
+		t.Fatalf("a bad human risk: message %q risk %#v", r.Message, d.Risk)
 	}
 }
 
 func TestSetContextStoresEmptyReasonsAsAbsent(t *testing.T) {
 	d := NewEmpty()
-	if err := SetContext(d, nil, &Risk{Tier: RiskNotHigh, Reasons: []string{}}, ByAgent); err != nil {
+	if err := SetContext(d, Context{Risk: &Risk{Tier: RiskNotHigh, Reasons: []string{}}}, ByAgent); err != nil {
 		t.Fatal(err)
 	}
 	if d.Risk.Reasons != nil {
@@ -66,7 +78,7 @@ func TestSetContextRefusesABadRisk(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			d := NewEmpty()
-			r := refusaltest.Want(t, SetContext(d, nil, &c.risk, ByAgent), c.code)
+			r := refusaltest.Want(t, SetContext(d, Context{Risk: &c.risk}, ByAgent), c.code)
 			if !strings.Contains(r.Message, c.want) || d.Risk != nil {
 				t.Fatalf("message %q risk %#v", r.Message, d.Risk)
 			}
@@ -75,14 +87,14 @@ func TestSetContextRefusesABadRisk(t *testing.T) {
 }
 
 func TestSetContextAcceptsTheLongestReason(t *testing.T) {
-	if err := SetContext(NewEmpty(), nil, &Risk{Tier: RiskHigh, Reasons: []string{strings.Repeat("a", 200)}}, ByAgent); err != nil {
+	if err := SetContext(NewEmpty(), Context{Risk: &Risk{Tier: RiskHigh, Reasons: []string{strings.Repeat("a", 200)}}}, ByAgent); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestSetContextRefusesABadLens(t *testing.T) {
 	d := NewEmpty()
-	r := refusaltest.Want(t, SetContext(d, []string{"Bad"}, nil, ByAgent), refusal.Input)
+	r := refusaltest.Want(t, SetContext(d, Context{Lenses: []string{"Bad"}}, ByAgent), refusal.Input)
 	if !strings.Contains(r.Message, "lenses[0]") || d.Lenses != nil {
 		t.Fatalf("message %q lenses %#v", r.Message, d.Lenses)
 	}

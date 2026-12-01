@@ -46,7 +46,7 @@ func TestSummaryStoresTheContextAndShowReportsIt(t *testing.T) {
 	}
 }
 
-func TestSummaryByHumanKeepsTheContextAndCannotSetIt(t *testing.T) {
+func TestSummaryByHumanChangesOnlyTheContextItNames(t *testing.T) {
 	home, dir := sendBackRun(t)
 	if code, s := runWithStdin(t, home, contextInput, "summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"); code != 0 {
 		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
@@ -55,12 +55,23 @@ func TestSummaryByHumanKeepsTheContextAndCannotSetIt(t *testing.T) {
 		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
 	}
 	if d, err := draft.Load(dir); err != nil || d.Lenses == nil || d.Risk == nil || d.Summary != "Mine." {
-		t.Fatalf("a human call dropped the context: %+v err %v", d, err)
+		t.Fatalf("a human call naming nothing dropped the context: %+v err %v", d, err)
+	}
+	if code, s := runWithStdin(t, home, `{"summary": "Mine.", "risk": null}`, "summary", "--run", "o/r#1", "--by", "human", "--from", "-"); code != 0 {
+		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
+	}
+	if d, err := draft.Load(dir); err != nil || d.Risk != nil || !reflect.DeepEqual(d.Lenses, []string{"security", "correctness"}) {
+		t.Fatalf("a human null cleared the wrong thing: lenses %#v risk %#v err %v", d.Lenses, d.Risk, err)
+	}
+	if code, s := runWithStdin(t, home, `{"summary": "Mine.", "lenses": [], "risk": {"tier": "unknown"}}`, "summary", "--run", "o/r#1", "--by", "human", "--from", "-"); code != 0 {
+		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
+	}
+	if d, err := draft.Load(dir); err != nil || d.Lenses != nil || d.Risk == nil || d.Risk.Tier != "unknown" {
+		t.Fatalf("a human call did not set what it named: lenses %#v risk %#v err %v", d.Lenses, d.Risk, err)
 	}
 	checkRefusals(t, home, []refusalCase{
-		{"human lenses", `{"summary": "x", "lenses": ["a"]}`, []string{"summary", "--run", "o/r#1", "--by", "human", "--from", "-"}, refusal.Input, "--by human"},
-		{"human risk", `{"summary": "x", "risk": {"tier": "high"}}`, []string{"summary", "--run", "o/r#1", "--by", "human", "--from", "-"}, refusal.Input, "--by human"},
 		{"bad tier", `{"summary": "x", "risk": {"tier": "medium"}}`, []string{"summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"}, refusal.Input, `risk.tier "medium"`},
+		{"bad human tier", `{"summary": "x", "risk": {"tier": "medium"}}`, []string{"summary", "--run", "o/r#1", "--by", "human", "--from", "-"}, refusal.Input, `risk.tier "medium"`},
 		{"unknown risk key", `{"summary": "x", "risk": {"tier": "high", "score": 3}}`, []string{"summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"}, refusal.Input, `"score"`},
 		{"bad lens", `{"summary": "x", "lenses": ["A"]}`, []string{"summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"}, refusal.Input, "lenses[0]"},
 	})

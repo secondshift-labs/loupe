@@ -16,7 +16,7 @@ const (
 	RiskUnknown = "unknown"
 )
 
-// RiskTiers are the tiers a reviewer reports. loupe gives them no meaning beyond showing high in the warn tone.
+// RiskTiers are the tiers a reviewer reports. loupe gives them no meaning beyond the color each is drawn in.
 var RiskTiers = []string{RiskHigh, RiskNotHigh, RiskUnknown}
 
 const (

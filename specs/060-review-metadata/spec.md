@@ -12,7 +12,7 @@
 
 - **Subject**: two optional pieces of review metadata. Part 1: a `lenses` list on each finding, from `loupe add` and `loupe edit`. Part 2: the review's context, the `lenses` that ran and a `risk` verdict, from `loupe summary`.
 - **Shape**: a lens is a slug, `^[a-z0-9][a-z0-9-]{0,39}$`, at most 8 to a list, repeats dropped. A risk is `{"tier": "high" | "not-high" | "unknown", "reasons": [...]}` with at most 10 one-line reasons. Absent means not stated, and nothing renders.
-- **Rendering**: a finding names its lenses as code chips on its meta block. A risk gauge (red, green or gray by tier) ends the review's top line, and the review body shows the context in one block before the footer, from the structured fields, on attended and unattended reviews alike. The footer does not change. `loupe-meta` gains `risk=<tier>`. The review window shows a finding's lenses in its meta, and the risk, its reasons and the lenses that ran in the summary pane.
+- **Rendering**: a finding names its lenses as code chips on its meta block. A risk gauge (red, green or gray by tier) ends the review's top line, and the review body shows the context in one block before the footer, from the structured fields, on attended and unattended reviews alike. The footer does not change. `loupe-meta` gains `risk=<tier>`. The review window shows a finding's lenses in a `Lenses` section after its references, and the risk, its reasons and the lenses that ran in the summary pane.
 - **Size**: draft schemas 9 (part 1) and 10 (part 2), keys in the digest, help, contract and format text. No new command, flag or refusal code.
 - **Open**: nothing. The two parts land as two stacked branches, `feat/review-metadata` and `feat/review-risk`.
 
@@ -22,7 +22,7 @@
 - It adds `findings.lenses` to the draft, which bumps the draft `schema` from 8 to 9 under `docs/versioning.md`. The bump only adds a field, so no reader migrates.
 - It adds a `Lenses` part to the meta block in `docs/comment-format.md`, after `Verified`. An inline comment carries the meta block without its location, so the inline comment names the lenses too. A finding without lenses renders byte for byte as before.
 - It appends a `lenses` key to each finding of the digest document (`internal/draft/digest.go`), as the digest's append-only rule requires. Every digest value changes, including a draft without lenses. That is safe: reconciliation searches GitHub for the digest the attempt recorded, and the confirmation compares two digests that one binary computed, so no reader compares a digest across versions.
-- It adds a `lenses` part to a finding's meta in `docs/tui-design.md`.
+- It adds a `Lenses` section to a finding's document in `docs/tui-design.md`, after `References`.
 - The findings record (`loupe-findings`), the attempt, the receipt, `loupe-meta` and `loupe stats` do not change. The record holds only the fields a previous round needs to be read back, and confidence and severity are not there either. `loupe stats` counts the human gate, which lenses do not change.
 - Constitution 4.0.0 is unchanged.
 
@@ -77,7 +77,7 @@ The agent passes `"lenses"` in `loupe add` input. loupe drops duplicates, keeps 
 
 ### User Story 3 - The human sees and changes the lenses (Priority: P2)
 
-The human opens a finding in `loupe review` and sees `lenses security · correctness` in its meta line. `loupe show` lists them too. An agent or the human changes them with `loupe edit <id> --from -`.
+The human opens a finding in `loupe review` and sees `security · correctness` in its `Lenses` section. `loupe show` lists them too. An agent or the human changes them with `loupe edit <id> --from -`.
 
 **Why this priority**: The human decides each finding and should see what the review publishes. Editing is a convenience.
 
@@ -114,7 +114,7 @@ The human opens a finding in `loupe review` and sees `lenses security · correct
 - **FR-009**: Publish MUST check each lens again before it composes the review, and refuse `input` with the fix `loupe edit <id> --from -` when one fails.
 - **FR-010**: The review interface MUST show a finding's lenses in a `Lenses` section after its references, in the accent tone with a dimmed body, joined by the separator glyph and wrapped only between lenses (owner, 2026-12-01: the meta line read oddly as `lenses correctness` and wrapped too soon). `loupe show` MUST show them in a finding's meta, after verified.
 - **FR-011**: `loupe show --json` MUST carry the lenses on each finding that has them.
-- **FR-012**: `loupe add --help`, `loupe edit --help`, the `loupe add` and `loupe edit` sections of `specs/001-loupe-v1/contracts/cli.md`, the meta block of `docs/comment-format.md`, the meta parts of `docs/tui-design.md` and the draft row of `docs/versioning.md` MUST describe the field. The help MUST name the field with the bare word `lenses`, which a reviewer can check for.
+- **FR-012**: `loupe add --help`, `loupe edit --help`, the `loupe add` and `loupe edit` sections of `specs/001-loupe-v1/contracts/cli.md`, the meta block of `docs/comment-format.md`, the section order and tones of `docs/tui-design.md` and the draft row of `docs/versioning.md` MUST describe the field. The help MUST name the field with the bare word `lenses`, which a reviewer can check for.
 - **FR-013**: Tests MUST use local Git repositories, the fake GitHub and injected terminal input (Principle VII).
 
 ### Key Entities
@@ -133,7 +133,7 @@ The human opens a finding in `loupe review` and sees `lenses security · correct
 1. `internal/draft`: add `Lenses` to `Finding`, `FindingInput`, `EditInput` and the digest. Validate and dedupe in one function that add, edit and publish share. Bump `SchemaVersion` to 9 and pin the field set in `internal/publish/schema_test.go`.
 2. `internal/render`: add `Lenses` to `render.Finding`, and the lens line to `metaBlock`.
 3. `internal/publish`: copy the lenses into the render input, and check them in `Build`.
-4. `internal/tui` and `internal/cli/show.go`: add the meta part.
+4. `internal/tui`: the `Lenses` section. `internal/cli/show.go`: the meta part.
 5. Help, contract, `docs/comment-format.md`, `docs/tui-design.md` and `docs/versioning.md`.
 
 Each step is test-first.
@@ -205,10 +205,9 @@ The agent sets the summary with `"lenses": ["security", "correctness"]` and `"ri
 
 **Acceptance Scenarios**:
 
-3. **Given** a draft with a risk, reasons and lenses, **When** the human opens `loupe review`, **Then** the summary pane shows the tier, each reason and the lenses under the summary.
-
 1. **Given** a draft with a risk, **When** the human opens `loupe review`, **Then** the header is unchanged, and the summary pane shows `risk` and the tier in the gauge's color: `high` bold red, `not-high` green, `unknown` gray.
 2. **Given** the summary pane collapsed, by `tab` or to fit, **When** the draft has a risk, **Then** the pane's one line leads with the tier.
+3. **Given** a draft with a risk, reasons and lenses, **When** the human opens `loupe review`, **Then** the summary pane shows the tier, each reason and the lenses under the summary.
 
 ### Edge Cases
 

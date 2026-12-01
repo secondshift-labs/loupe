@@ -48,6 +48,27 @@ func TestReviewHeaderShowsTheRiskAfterTheAuthor(t *testing.T) {
 	}
 }
 
+// A local header measures its place and badge after the round, the risk and the author have given way, so the sweep
+// checks that a risk never widens the line or pushes out the count.
+func TestLocalHeaderWithARiskFitsEveryWidth(t *testing.T) {
+	s := reviewStyle(t, false, nil)
+	h := heading()
+	h.Local = &LocalPlace{Repo: "loupe", Branch: "feat/review-risk", Capture: "uncommitted changes"}
+	h.Badges = []string{"local · returns to Claude", "local · Claude", "local"}
+	for _, tier := range []string{"high", "not-high", "unknown"} {
+		h.Risk = tier
+		for w := 1; w <= 124; w++ {
+			got := s.ReviewHeader(h, w)
+			if Width(got) != w {
+				t.Fatalf("%s %d: header is %d cells: %q", tier, w, Width(got), got)
+			}
+			if w >= 40 && !strings.Contains(got, "3/6 decided") {
+				t.Errorf("%s %d: the risk pushed out the count: %q", tier, w, got)
+			}
+		}
+	}
+}
+
 func TestLocalHeaderShowsTheRiskAfterThePlace(t *testing.T) {
 	s := reviewStyle(t, false, nil)
 	h := heading()

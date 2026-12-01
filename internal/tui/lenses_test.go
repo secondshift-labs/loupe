@@ -2,6 +2,7 @@ package tui
 
 import (
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -141,7 +142,15 @@ func TestSummaryPaneShowsTheReviewsContext(t *testing.T) {
 	if strings.Contains(view, "  lenses") {
 		t.Fatalf("the lenses line is indented:\n%s", view)
 	}
-	order := []string{"One finding.", "risk high", "Changes how code is deployed", "Touches the signing token", "lenses security " + m.glyphs.Sep + " correctness"}
+	// A blank line parts the context from the summary, and the context is a labeled block: the reasons hang under the
+	// tier, and the lenses line up with them.
+	if !regexp.MustCompile(`One finding\. *\|\n\| +\|\n\| risk    high`).MatchString(view) {
+		t.Fatalf("the context is not parted from the summary by a blank line:\n%s", view)
+	}
+	if !strings.Contains(view, "|         * Changes how code is deployed") || !strings.Contains(view, "| lenses  security "+m.glyphs.Sep+" correctness") {
+		t.Fatalf("the context's columns do not line up:\n%s", view)
+	}
+	order := []string{"One finding.", "risk    high", "Changes how code is deployed", "Touches the signing token", "lenses  security " + m.glyphs.Sep + " correctness"}
 	last := -1
 	for _, want := range order {
 		i := strings.Index(view, want)

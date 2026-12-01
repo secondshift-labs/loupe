@@ -511,19 +511,27 @@ func (m *Model) summaryLines(width int) []string {
 	return append(out, m.contextLines(width)...)
 }
 
-// contextLines are the review's context under the summary: the risk tier in the gauge's color, its reasons as bullets,
-// then the lenses that ran. The reasons publish under the human's name, so they are read here while the human
-// decides, not first at the confirmation.
+// contextLines are the review's context under the summary, parted from it by a blank line, as the review window parts
+// its sections, so it does not read as more summary: a labeled block whose reasons hang under the risk tier, in the gauge's color, and whose lenses line up with
+// them. The reasons publish under the human's name, so they are read here while the human decides, not first at the
+// confirmation.
 func (m *Model) contextLines(width int) []string {
 	s, d := m.styles, m.draft
-	var out []string
-	if d.Risk != nil {
-		out = append(out, s.Overlay().Render("risk ")+s.RiskTone(d.Risk.Tier).Render(render.ForDisplay(render.OneLine(d.Risk.Tier))))
-		for _, reason := range d.Risk.Reasons {
-			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+render.OneLine(reason)), width, "  "), "\n")
+	if d.Risk == nil && len(d.Lenses) == 0 {
+		return nil
+	}
+	const label = 8
+	pad := strings.Repeat(" ", label)
+	room := max(1, width-label)
+	head := func(name string) string { return s.Overlay().Render(name + strings.Repeat(" ", label-len(name))) }
+	out := []string{""}
+	if r := d.Risk; r != nil {
+		out = append(out, head("risk")+s.RiskTone(r.Tier).Render(render.ForDisplay(render.OneLine(r.Tier))))
+		for _, reason := range r.Reasons {
+			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+render.OneLine(reason)), room, "  "), "\n")
 			wrapped[0] = strings.TrimPrefix(wrapped[0], "  ")
 			for _, w := range wrapped {
-				out = append(out, s.Text().Render(w))
+				out = append(out, pad+s.Text().Render(w))
 			}
 		}
 	}
@@ -532,10 +540,12 @@ func (m *Model) contextLines(width int) []string {
 		for i, lens := range d.Lenses {
 			names[i] = render.ForDisplay(render.OneLine(lens))
 		}
-		wrapped := strings.Split(s.Wrap("lenses "+strings.Join(names, " "+m.glyphs.Sep+" "), width, "  "), "\n")
-		wrapped[0] = strings.TrimPrefix(wrapped[0], "  ")
-		for _, w := range wrapped {
-			out = append(out, s.Secondary().Render(w))
+		for n, w := range strings.Split(s.Wrap(strings.Join(names, " "+m.glyphs.Sep+" "), room, ""), "\n") {
+			lead := pad
+			if n == 0 {
+				lead = head("lenses")
+			}
+			out = append(out, lead+s.Secondary().Render(w))
 		}
 	}
 	return out

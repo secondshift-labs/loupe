@@ -36,6 +36,7 @@ type FindingInput struct {
 	SuggestedFix string         `json:"suggestedFix,omitempty"`
 	Proposal     string         `json:"proposal,omitempty"`
 	Options      []OptionInput  `json:"options,omitempty"`
+	Lenses       []string       `json:"lenses,omitempty"`
 }
 
 // OptionInput is one option as add and edit read it. Loupe assigns the key.
@@ -156,6 +157,7 @@ func Add(d *Draft, inputs []FindingInput, dif *diff.Diff, rules Rules, by string
 		if len(in.References) > 0 {
 			f.References = slices.Clone(in.References)
 		}
+		f.Lenses, _ = NormalizeLenses(in.Lenses, "lenses", inputFix)
 		for k, o := range in.Options {
 			f.Options = append(f.Options, Option{Key: strconv.Itoa(k + 1), Label: o.Label, Proposal: o.Proposal, Recommended: o.Recommended})
 		}
@@ -224,6 +226,9 @@ func validateFields(in FindingInput, rules Rules) error {
 		return refusal.New(refusal.Input, fmt.Sprintf("verified %q must be reproduced or plausible", in.Verified), inputFix)
 	}
 	if err := ValidateReferences(in.References, inputFix); err != nil {
+		return err
+	}
+	if _, err := NormalizeLenses(in.Lenses, "lenses", inputFix); err != nil {
 		return err
 	}
 	if err := markdown.Check(in.Body, markdown.Body, "loupe edit <id> --from -"); err != nil {
@@ -679,6 +684,7 @@ type EditInput struct {
 	SuggestedFix json.RawMessage `json:"suggestedFix"`
 	Proposal     json.RawMessage `json:"proposal"`
 	Options      json.RawMessage `json:"options"`
+	Lenses       json.RawMessage `json:"lenses"`
 	// WithdrawReason is not a finding field: it goes on the history entry, and only with --exclude.
 	WithdrawReason json.RawMessage `json:"withdrawReason"`
 }
@@ -781,6 +787,7 @@ func Edit(d *Draft, findingID string, in EditInput, included *bool, dif *diff.Di
 	note("suggestedFix", next.SuggestedFix != stored.SuggestedFix, stored.SuggestedFix)
 	note("proposal", next.Proposal != stored.Proposal, stored.Proposal)
 	note("options", !slices.Equal(next.Options, stored.Options), stored.Options)
+	note("lenses", !slices.Equal(next.Lenses, stored.Lenses), stored.Lenses)
 	publishable := len(changed) > 0
 	note("included", next.Included != stored.Included, stored.Included)
 	if len(changed) == 0 {
@@ -1002,6 +1009,21 @@ func applyEdit(f *Finding, in EditInput) (anchor *LocationInput, err error) {
 		}
 		f.References = refs
 	}
+	switch {
+	case in.Lenses == nil:
+	case isNull(in.Lenses):
+		f.Lenses = nil
+	default:
+		var lenses []string
+		if err := decodeValue("lenses", in.Lenses, &lenses); err != nil {
+			return nil, err
+		}
+		normalized, err := NormalizeLenses(lenses, "lenses", editFix)
+		if err != nil {
+			return nil, err
+		}
+		f.Lenses = normalized
+	}
 
 	switch {
 	case in.Location == nil:
@@ -1063,7 +1085,7 @@ func decodeRequired(field string, raw json.RawMessage, dst any) error {
 		return nil
 	}
 	if isNull(raw) {
-		return refusal.New(refusal.Input, fmt.Sprintf("%s cannot be null; only location, label, confidence, severity, verified, impact, references, suggestedFix, proposal and options can be cleared", field), editFix)
+		return refusal.New(refusal.Input, fmt.Sprintf("%s cannot be null; only location, label, confidence, severity, verified, impact, references, suggestedFix, proposal, options and lenses can be cleared", field), editFix)
 	}
 	return decodeValue(field, raw, dst)
 }

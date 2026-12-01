@@ -44,6 +44,7 @@ type digestFinding struct {
 	Impact       string          `json:"impact"`
 	Verified     string          `json:"verified"`
 	References   []string        `json:"references"`
+	Lenses       []string        `json:"lenses"`
 }
 
 type digestLocation struct {
@@ -60,7 +61,7 @@ func Digest(d *Draft) string {
 	for _, f := range PublishableSet(d) {
 		df := digestFinding{ID: f.ID, Title: f.Title, Body: f.Body, General: f.General, Label: f.Label, Blocking: f.Blocking,
 			Confidence: f.Confidence, Severity: f.Severity, SuggestedFix: f.SuggestedFix, Impact: f.Impact, Verified: f.Verified,
-			References: append([]string{}, f.References...)}
+			References: append([]string{}, f.References...), Lenses: append([]string{}, f.Lenses...)}
 		if f.Location != nil {
 			df.Location = &digestLocation{Path: f.Location.Path, Side: f.Location.Side, Line: f.Location.Line, StartLine: f.Location.StartLine}
 		}

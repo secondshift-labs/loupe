@@ -1,4 +1,4 @@
-# Feature Specification: Carry the reviewer's lenses on each finding
+# Feature Specification: Carry the reviewer's lenses and risk verdict
 
 **Feature Branch**: `feat/review-metadata`
 
@@ -10,11 +10,11 @@
 
 ## At a glance
 
-- **Subject**: an optional `lenses` list on each finding. `loupe add` and `loupe edit` accept it, the draft stores it, the review interface shows it, and the published finding names it on one meta line.
-- **Shape**: short slugs, `^[a-z0-9][a-z0-9-]{0,39}$`, at most 8, duplicates dropped with order kept. Absent or empty means not stated, and nothing renders.
-- **Size**: one finding field (draft schema 9), one digest key, one meta line in `docs/comment-format.md`, one meta part in the review interface, help and contract text. No new command, flag or refusal code.
-- **Not here**: the lenses that ran for the whole review and a risk verdict. A second change, stacked on this one, adds them to `loupe summary` and amends this spec.
-- **Open**: nothing.
+- **Subject**: two optional pieces of review metadata. Part 1: a `lenses` list on each finding, from `loupe add` and `loupe edit`. Part 2: the review's context, the `lenses` that ran and a `risk` verdict, from `loupe summary`.
+- **Shape**: a lens is a slug, `^[a-z0-9][a-z0-9-]{0,39}$`, at most 8 to a list, repeats dropped. A risk is `{"tier": "high" | "not-high" | "unknown", "reasons": [...]}` with at most 10 one-line reasons. Absent means not stated, and nothing renders.
+- **Rendering**: a finding names its lenses on its meta block. The review body shows the context in one block before the footer, from the structured fields, on attended and unattended reviews alike. The footer does not change. `loupe-meta` gains `risk=<tier>`. The review window shows a finding's lenses in its meta and the risk tier in the header.
+- **Size**: draft schemas 9 (part 1) and 10 (part 2), keys in the digest, help, contract and format text. No new command, flag or refusal code.
+- **Open**: nothing. The two parts land as two stacked branches, `feat/review-metadata` and `feat/review-risk`.
 
 ## Relationship to earlier specifications
 
@@ -151,3 +151,89 @@ Each step is test-first.
 ### Complexity Tracking
 
 None.
+
+## Part 2: the review's context
+
+Amended on 2026-12-01 for `feat/review-risk`. gadfly runs several lenses over a change and computes a risk verdict for the whole change. Its users want the published review to say which lenses ran and what the verdict was. loupe stores and renders both and gives neither a meaning.
+
+### Relationship to earlier specifications
+
+- It adds `"lenses"` and `"risk"` to the `loupe summary` input in `specs/001-loupe-v1/contracts/cli.md`, and both keys to the `loupe show --json` result. It removes and renames nothing.
+- It adds `lenses` and `risk` to the draft, which bumps the draft `schema` from 9 to 10. The bump only adds fields.
+- It appends `lenses` and `risk` to the digest document, after `findings`.
+- It adds the context block to the body composition of `docs/comment-format.md`, and the `risk=` key to `loupe-meta`. The footer and its read-back are unchanged.
+- It adds a risk part to the header in `docs/tui-design.md`.
+- `specs/059-recommended-verdict` does not change. The risk is not the verdict and does not move the publish step's start.
+
+### Clarifications
+
+- Q: Who may set the context? → A: The agent, with `loupe summary`, as it sets the verdict. Each agent call sets the summary, the verdict and the context together, so a call without `"lenses"` or `"risk"` clears the one before. A stale verdict is worse than none, and the same holds for a risk. A `--by human` call cannot set them and keeps the agent's, because the review shows them as the reviewer's context, not the human's words.
+- Q: Does a local run take them? → A: Yes, unlike the verdict. A local run has no publish step, but the human still reads the risk tier in the header while deciding, and a reviewer that files local runs need not tell the two kinds apart.
+- Q: Why not in the footer? → A: The footer is one line that a reader acts on, and `internal/render/sticky_legacy.go` reads old footers by their shape. A longer footer would make the risk reasons a run-on line and risk a footer that read-back no longer recognizes. A block of its own leaves the footer byte for byte as it was.
+- Q: Where does the block go? → A: Last among the round's sections, after `### Still open from earlier rounds` and before the footer's divider. It describes the review, not a finding, so it does not interrupt the findings, and it sits beside the footer, which says who reviewed. A sticky round that collapses keeps its sections, so the collapsed round keeps its block with no change to the read-back.
+- Q: Why a `<details>`? → A: The tier and the lenses are one line a reader scans. Up to ten reasons are evidence a reader opens on demand. A round with no reasons shows a single line, not an empty disclosure.
+- Q: Does the human see the block before it posts? → A: Yes. The publish confirmation shows the whole body. The review window's header shows the tier from the start. This is text the agent wrote, published under the human's name on an attended review, like the findings the human accepts. The human reads it at the confirmation and can decline to publish. Changing it means a new agent `summary` call.
+- Q: Does `loupe-meta` record the lenses that ran? → A: No, only `risk=<tier>`. A tier is one of three fixed words. A slug MAY hold `--`, which the marker's other free values refuse.
+- Q: Does `loupe stats` count the risk? → A: No. `loupe stats` reads the human gate from drafts. Counting reviews by risk tier is a feature of its own.
+
+### User Story 4 - The published review shows the review's context (Priority: P1)
+
+The agent sets the summary with `"lenses": ["security", "correctness"]` and `"risk": {"tier": "high", "reasons": ["Changes how code is deployed"]}`. The human publishes. Above the footer, the body shows a disclosure whose summary reads `Risk: high · lenses: security · correctness` and whose content lists the reason.
+
+**Acceptance Scenarios**:
+
+1. **Given** a risk with reasons and lenses, **When** the review publishes, attended or unattended, **Then** the body holds the block described in FR-019, after the last section and before the footer's divider, and the attended human's message does not change it.
+2. **Given** a risk with no reasons, **When** the review publishes, **Then** the block is the single line of FR-019, with no disclosure.
+3. **Given** lenses and no risk, **When** the review publishes, **Then** the block is the line `Lenses: security · correctness`.
+4. **Given** neither, **When** the review publishes, **Then** the body holds no block, and `loupe-meta` has no `risk=` key.
+5. **Given** a risk, **When** the review publishes, **Then** `loupe-meta` carries `risk=<tier>` after the carried keys and before `sticky=`.
+6. **Given** a sticky review whose newest round has a block, **When** a later round publishes, **Then** the collapsed round keeps the block inside its quote, and the series reads back.
+
+### User Story 5 - The agent sets the context (Priority: P1)
+
+**Acceptance Scenarios**:
+
+1. **Given** a run, **When** the agent passes `"lenses"` and `"risk"` to `loupe summary --from`, **Then** the draft stores them in the same mutation as the summary.
+2. **Given** a draft with a context, **When** the agent runs `summary` again without them, **Then** the draft has neither.
+3. **Given** `--by human`, **When** the input carries `"lenses"` or `"risk"`, **Then** loupe refuses `input` and leaves the draft unchanged. **When** it carries neither, **Then** the stored context stays.
+4. **Given** a tier outside the three words, more than 10 reasons, or a reason that is empty, holds a line break, passes 200 characters, fails the allowlist or names a finding id, **When** the agent runs `summary`, **Then** loupe refuses with `input`, or `markdown` for the allowlist and the finding id, names `risk.tier` or `risk.reasons[N]`, and leaves the draft unchanged.
+5. **Given** no run, **When** the agent runs `loupe summary --help`, **Then** the JSON input sample shows `"lenses"` and `"risk"` as keys, and the help states the rules.
+6. **Given** a draft with a context, **When** the agent runs `loupe show --json`, **Then** the result carries `lenses` and `risk`, and omits each key the draft lacks.
+
+### User Story 6 - The human sees the risk while deciding (Priority: P2)
+
+**Acceptance Scenarios**:
+
+1. **Given** a draft with a risk, **When** the human opens `loupe review`, **Then** the header shows `risk` and the tier after the author, with `high` in the warn tone.
+2. **Given** a narrow window, **When** the header does not fit, **Then** the risk gives way after the round and before the author.
+
+### Edge Cases
+
+- A schema 9 draft has no context. It reads as none. An older loupe refuses a schema 10 draft with `record`.
+- An older loupe receives `"lenses"` or `"risk"` in `summary` input. It refuses `input` with `input has unknown field`. A reviewer gates on `loupe summary --help` showing `"risk"` and `"lenses"`.
+- A draft edited by hand holds a bad lens, tier or reason. Publish refuses before composing, with the fix `loupe summary --from -`.
+- A reason holds Markdown. It passes the allowlist that a withdrawal reason passes and renders as Markdown in a list item.
+
+### Functional Requirements
+
+- **FR-014**: `loupe summary` input MUST accept optional `"lenses"`, with the rules of FR-002 to FR-004, and optional `"risk"`, an object with a required `tier` and optional `reasons`. There MUST be no flag for either.
+- **FR-015**: `tier` MUST be `high`, `not-high` or `unknown`. `reasons` MUST hold at most 10 entries, each non-empty, on one line, at most 200 characters, passing the Markdown allowlist of a withdrawal reason and free of finding ids. An empty `reasons` MUST be stored as absent.
+- **FR-016**: An agent's `summary` call MUST set the summary, the verdict, the lenses and the risk in one mutation, clearing whichever it omits. A `--by human` call MUST refuse `input` when the input carries `"lenses"` or `"risk"`, and MUST keep the stored ones otherwise.
+- **FR-017**: The draft MUST gain optional `lenses` and `risk` fields, and the draft `schema` MUST go from 9 to 10.
+- **FR-018**: The digest document MUST gain `lenses` (`[]` for none) and `risk` (`null` for none) after `findings`.
+- **FR-019**: When the draft has a risk or lenses, the body MUST end its sections with one context block, before the footer's divider. The head reads `Risk: <tier>` and `lenses: <lenses joined by " · ">`, joined by ` · `, with `Lenses:` capitalized when there is no risk. With reasons, the block is a `<details>` whose `<summary>` is the head with the tier in `<b>`, holding a Markdown list of the reasons. Without reasons, it is the head as a paragraph with the tier in `**`. The footer MUST NOT change.
+- **FR-020**: `loupe-meta` MUST carry `risk=<tier>` after `carried=` and `carriedblocking=` and before `sticky=`, only when the draft has a risk.
+- **FR-021**: Publish MUST check the lenses and the risk again before composing, and refuse with the fix `loupe summary --from -`.
+- **FR-022**: `loupe show --json` MUST carry `lenses` and `risk` when the draft has them.
+- **FR-023**: The review window's header MUST show `risk <tier>` after the author on a pull request run and after the place on a local run, `high` in the warn tone and the other tiers in the text color. It MUST give way after the round and before the author.
+- **FR-024**: `loupe summary --help` and `loupe show --help`, the `loupe summary` and `loupe show` sections of `contracts/cli.md`, the body composition and markers of `docs/comment-format.md`, the header of `docs/tui-design.md` and the draft row of `docs/versioning.md` MUST describe the context. The JSON input sample of `loupe summary --help` MUST show `"lenses"` and `"risk"`.
+
+### How
+
+1. `internal/draft`: `Risk`, its check, the two draft fields, `SetSummary`, the digest and schema 10.
+2. `internal/cli`: `summary` input and help, `show --json`.
+3. `internal/render` and `internal/publish`: the context block, the marker key and the recheck.
+4. `internal/style` and `internal/tui`: the header part.
+5. Contract and docs.
+
+The Constitution Check of part 1 holds. Principle II: the block is agent text that an attended review posts under the human's name. The human reads it in the confirmation, which shows the whole body, and the header shows the tier from the start, so nothing posts unread. Principle VI: no new package or dependency.

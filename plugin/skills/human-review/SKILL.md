@@ -81,7 +81,7 @@ If `loupe publish` later refuses with `previous-moved`, run `loupe show --previo
 
 ## 5. Set the summary
 
-Write `{"summary": "Markdown", "verdict": "<action>"}` to a file and run `loupe summary --expect-findings <n> --from <file> --run <ref> --json`, where `<n>` is the number of findings you filed. On a `count` refusal, `error.details.included` lists the findings that landed; file the missing ones and run `summary` again.
+Write `{"summary": "Markdown", "verdict": "<action>"}` to a file, with `"lenses"` and `"risk"` when your review has them (below), and run `loupe summary --expect-findings <n> --from <file> --run <ref> --json`, where `<n>` is the number of findings you filed. On a `count` refusal, `error.details.included` lists the findings that landed; file the missing ones and run `summary` again.
 
 **The summary is not published.** It orients the human while they sort findings, in the bullets below. The review's own opening prose is written by the human at the publish confirmation, in their words, so write the summary for the one person who reads it before deciding, not for the pull request's author. Say plainly what the round did and did not cover; a caveat you leave out is one nobody sees.
 
@@ -90,6 +90,8 @@ Write the summary as at most four short Markdown bullets: what the pull request 
 The summary MUST NOT cite a finding id either. `loupe summary` refuses one with `markdown` and `error.details.rule` `finding-id` on every run. Name a finding by its subject.
 
 Put your verdict in `verdict`: the action you would publish with, `comment`, `approve` or `request-changes`. It sets only where the human's publish step starts, and the human's decisions override it there: an accepted blocking finding turns `approve` into `request-changes`, and `request-changes` with no blocking finding left turns into `comment`. It never publishes anything. Each `summary` call sets the summary and the verdict together, so when you run `summary` again, pass the verdict again or it is cleared.
+
+When your review runs separate passes, put the ones that ran in `lenses`, with the slug rules of a finding's `lenses`. When it rates the risk of the whole change, put that in `risk`: `{"tier": "high" | "not-high" | "unknown", "reasons": [...]}`, with at most 10 reasons, each one line of at most 200 characters, under the allowlist and free of finding ids. The published review shows the tier as a gauge in its top line, and the lenses and reasons in a block above its footer, on attended and unattended reviews alike. Report a tier only when your review computed one, and leave both keys out otherwise. Like the verdict, each `summary` call sets them, so pass them again or they are cleared. The human MAY correct or clear them with a `--by human` call.
 
 ## 6. Hand off
 

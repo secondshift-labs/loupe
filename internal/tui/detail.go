@@ -118,31 +118,59 @@ func (m *Model) pinnedHead(rows, notice int) []string {
 }
 
 // metaLines are the finding's attributes in reading order, broken only between them so a narrow window never clips
-// one: severity, blocking, label, confidence, verification, and general for a finding with no location.
+// one: severity, blocking, label, confidence, verification, lenses, and general for a finding with no location. Each
+// lens is a part of its own, so a long list breaks between lenses, and the separator joins two lenses on one line.
 func (m *Model) metaLines(f draft.Finding, width int) []string {
 	s := m.styles
-	var parts []string
+	var parts []metaPart
+	add := func(text string) { parts = append(parts, metaPart{text: text, join: "  "}) }
 	if f.Severity != "" {
-		parts = append(parts, s.SeverityPill(render.ForDisplay(render.OneLine(f.Severity)), 0))
+		add(s.SeverityPill(render.ForDisplay(render.OneLine(f.Severity)), 0))
 	}
 	if f.Blocking {
-		parts = append(parts, s.Tag(m.glyphs.Blocking+" blocking", true))
+		add(s.Tag(m.glyphs.Blocking+" blocking", true))
 	}
 	if f.Label != "" {
-		parts = append(parts, s.Tag(render.ForDisplay(render.OneLine(f.Label)), false))
+		add(s.Tag(render.ForDisplay(render.OneLine(f.Label)), false))
 	}
 	if scale := s.ConfidenceScale(f.Confidence); scale != "" {
-		parts = append(parts, s.Secondary().Render("confidence ")+scale)
+		add(s.Secondary().Render("confidence ") + scale)
 	} else if f.Confidence != "" {
-		parts = append(parts, s.Secondary().Render("confidence "+render.ForDisplay(f.Confidence)))
+		add(s.Secondary().Render("confidence " + render.ForDisplay(f.Confidence)))
 	}
 	if f.Verified != "" {
-		parts = append(parts, s.Verified(render.ForDisplay(f.Verified)))
+		add(s.Verified(render.ForDisplay(f.Verified)))
+	}
+	for i, lens := range f.Lenses {
+		lens = render.ForDisplay(render.OneLine(lens))
+		if i == 0 {
+			add(s.Secondary().Render("lenses " + lens))
+			continue
+		}
+		parts = append(parts, metaPart{text: s.Secondary().Render(lens), join: s.Secondary().Render(" " + m.glyphs.Sep + " ")})
 	}
 	if f.Location == nil {
-		parts = append(parts, s.Tag("general", false))
+		add(s.Tag("general", false))
 	}
-	return m.partLines(parts, 2, width)
+	var lines []string
+	line := ""
+	for _, p := range parts {
+		switch {
+		case line == "":
+			line = p.text
+		case style.Width(line)+style.Width(p.join)+style.Width(p.text) <= width:
+			line += p.join + p.text
+		default:
+			lines = append(lines, line)
+			line = p.text
+		}
+	}
+	return append(lines, line)
+}
+
+// metaPart is one attribute of a finding's meta and what joins it to the attribute before it on the same line.
+type metaPart struct {
+	text, join string
 }
 
 // codePane is a location's lines in a nested pane: the path in its border, the filename bright, and what the

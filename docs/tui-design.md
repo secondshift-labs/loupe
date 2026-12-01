@@ -50,6 +50,7 @@ A finding's document has one order in both modes:
 8. `References`.
 9. Notes.
 
+- The meta under the title holds, in order: the severity pill, the blocking tag, the label, the confidence scale, the verified mark, `lenses` and the reviewer's lenses joined by the separator glyph in the secondary color (`specs/060-review-metadata`), and `general` for a finding with no location. An absent part leaves nothing, and the meta breaks only between parts.
 - A missing section collapses. The rest keep their order.
 - Importance MUST NOT move a section. Severity, the blocking mark and the list order already carry importance.
 - `Withdrawn` is a state, not content. It sits above the evidence so the human judges the withdrawal before reinstating the finding. A finding that shows `Withdrawn` is muted throughout, including after the human excludes it.

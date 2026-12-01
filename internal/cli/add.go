@@ -31,7 +31,8 @@ Input (--from <file>, or --from - for stdin): one finding object or an array of 
     "verified": "reproduced",
     "impact": "Markdown. A 502 on the first send leaves two reviews on the pull request.",
     "references": ["https://github.com/o/r/issues/12"],
-    "suggestedFix": "Return the original error."
+    "suggestedFix": "Return the original error.",
+    "lenses": ["security", "correctness"]
   }
 
 On a local run, "options" takes the place of "proposal" when the human has to pick one of 2 or 3
@@ -64,6 +65,10 @@ must pass the Markdown allowlist, and code in a suggestedFix belongs in a fence,
 is published as Markdown. references holds at most six http or https URLs with a host and no
 userinfo, each at most 200 bytes with no whitespace, control or format characters, <, > or
 backticks; an empty list is stored as absent; they are never fetched.
+lenses names the ways of reviewing that found the finding, as the reviewer calls them: at most 8
+entries, each matching ^[a-z0-9][a-z0-9-]{0,39}$. A repeated lens is dropped and the order kept;
+an empty list is stored as absent. loupe gives a lens no meaning, and the published finding
+names the lenses on its meta lines.
 title, body, impact and suggestedFix refuse a finding id, f- and three or more digits such as
 f-002, with markdown and details.rule finding-id. Ids restart at f-001 every round and the review
 shows none, so name an earlier finding by its subject. A fence or an http or https URL is exempt;

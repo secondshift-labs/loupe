@@ -18,6 +18,7 @@ Findings carry a reduced [Conventional Comments](https://conventionalcomments.or
 | `verified` | `reproduced`, `plausible` | Whether the reviewer ran the failure or reasoned to it. Optional |
 | `impact` | Markdown | What goes wrong and under what input. Optional, allowlist-checked like `body` |
 | `references` | list of `http` or `https` URLs | What the reviewer looked at. At most six, never fetched. Optional |
+| `lenses` | list of slugs, `^[a-z0-9][a-z0-9-]{0,39}$` | The ways of reviewing that found the finding, as the reviewer names them. At most 8, no repeats. loupe gives them no meaning. Optional (`specs/060-review-metadata`) |
 
 - **Label and blocking are independent.** A small required mechanical change is a blocking `suggestion`, not an `issue`. A blocking `question` is valid: a question whose answer determines whether the change is correct does block.
 - **Unknown labels are never refused.** An unrecognized label renders verbatim in the finding's own summary line (`<b>perf-nit</b>`), and a nonblocking one leads its row with the `⚪` dot and counts in the `⚪ other` chip. A finding with an unknown label and `blocking` set is placed in `Must fix` and counted in the `⛔` chip, like every other blocking finding, while still counting in `loupe-meta`'s census under `other`, the group of every unknown label. `other` is a bucket, never a rewrite of the label.
@@ -161,7 +162,7 @@ The severity word is drawn as a colored pill, an SVG image. This is the one exce
 
 A blockquote at the top of the disclosure body, present only when at least one part exists.
 
-- One part per line, each line separated from the next by a backslash hard break: the location first, then confidence, severity and verified, in that order. An absent part leaves no line.
+- One part per line, each line separated from the next by a backslash hard break: the location first, then confidence, severity, verified and lenses, in that order. An absent part leaves no line.
 - A finding with no location starts at its first present part; one with only a location has that line alone.
 
 | Part | Rendering | Example |
@@ -170,6 +171,7 @@ A blockquote at the top of the disclosure body, present only when at least one p
 | Confidence | the bold label `**Confidence:**` then the escaped level word | `**Confidence:** high` |
 | Severity | the bold label `**Severity:**` then the enum word as text, or a value outside the enum in a code span | `**Severity:** major`, `` **Severity:** `P2` `` |
 | Verified | the bold label `**Verified:**` then the escaped word | `**Verified:** reproduced` |
+| Lenses | the bold label `**Lenses:**` then each lens as a code span, in the reviewer's order, joined by a space | ``**Lenses:** `security` `correctness` `` |
 
 - **Location is rendered in full**, path and range, because with `--inline none` this is the only place it survives. `src/a.go:88` for a single line, `src/a.go:10–14` for a range. **The side is shown only when it is `LEFT`**, appended as ` (LEFT)`.
 - **In the review body the location links to the PR's files view**, not to a review thread: GitHub assigns no inline-comment URL until the review is submitted. The anchor is `#diff-` followed by the SHA-256 hex of the path, then `L` or `R` for the side and the line, with `R21-R24` for a range. This is observed behavior, see github-facts.md.
@@ -177,7 +179,9 @@ A blockquote at the top of the disclosure body, present only when at least one p
 - **A code span MUST be delimited by a backtick run longer than any run inside its content**, padded with a space when the content starts or ends with a backtick. This is the CommonMark rule and it applies to every generated code span, including the footer's.
 - **Code-span contents MUST NOT be HTML-escaped.** A code span is already inert, and GitHub shows character references inside one literally. Escaping is for text interpolated outside a span.
 - **Every generated inline field MUST be collapsed to a single line before interpolation**, with runs of whitespace becoming one space. A newline in a title breaks the summary line out of its tag; a newline in `severity` would end the meta block's blockquote and leave the rest of the line as body text.
-- Confidence, severity and verified render only when the reviewer supplied them. None of the three decides section placement.
+- Confidence, severity, verified and lenses render only when the reviewer supplied them. None of them decides section placement.
+- **Each lens is a code span**, so GitHub draws it as a chip and a long list wraps between chips. A slug holds no backtick, so a single backtick delimits it.
+- **Lenses are written without escaping**, because each one is a slug that no Markdown, HTML or code span reads as syntax. Publish checks every lens against the pattern again before it composes the review, as it checks references, and refuses `input` with the fix `loupe edit <id> --from -`, so a draft edited by hand cannot put other text there.
 - **An enum severity is repeated here as text.** The row carries it only as a pill image, and anything that reads the review as plain text drops images: a terminal Markdown renderer such as `gh pr view` shows the row with no severity at all (github-facts.md). So the meta line, which such a reader shows right under the row, carries the word.
 
 ### Field labels
@@ -363,6 +367,7 @@ The renderer wraps each finding in a generated `<details>`. Authored content tha
 | `title` | Collapsed to one line. Backslash escapes are applied, each backtick code span becomes `<code>` around its HTML-escaped content, and the text between spans is HTML-escaped, so `<code>` is the only tag the title adds. It MUST NOT cite a finding id, per [Finding ids](#finding-ids) |
 | `label` | Collapsed to one line, then HTML-escaped inside a `<b>` tag; inline, ASCII punctuation is also backslash-escaped |
 | `confidence`, `verified` | Collapsed to one line, then HTML-escaped before interpolation |
+| `lenses` | Refused at input, and again at composition, unless each matches `^[a-z0-9][a-z0-9-]{0,39}$`; then emitted as they are |
 | `severity` | Collapsed to one line; an enum word selects a fixed pill on the summary line and is written as text on the meta line, and anything else is emitted inside a code span on the meta line |
 | Location, footer fields | Collapsed to one line and emitted inside a code span whose backtick run is longer than any run in the content |
 | `references` | Refused at input, and again at composition, unless each is a URL free of whitespace, control and format characters, `<`, `>` and backticks; then emitted as a link with escaped text and a `<…>` destination |

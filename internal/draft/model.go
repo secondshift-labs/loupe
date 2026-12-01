@@ -7,7 +7,7 @@ import (
 )
 
 // Bump on any field change, so an older loupe refuses the file instead of dropping fields (docs/versioning.md).
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 // Rules configures which fields and input forms a mutator accepts. The zero value is today's PR behavior.
 type Rules struct {
@@ -136,6 +136,8 @@ type Finding struct {
 	Impact       string   `json:"impact,omitempty"`
 	References   []string `json:"references,omitempty"`
 	SuggestedFix string   `json:"suggestedFix,omitempty"`
+	// Lenses names the ways of looking that found the finding, as the reviewer reports them: slugs without repeats.
+	Lenses []string `json:"lenses,omitempty"`
 	// By is ByAgent or ByHuman; audit only, it does not affect readiness.
 	By string `json:"by"`
 	// Included is never settable from JSON input; only edit --exclude and --include change it.

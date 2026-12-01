@@ -59,7 +59,7 @@ Write the findings to a JSON file, one object or an array, then run `loupe add -
 - Exactly one of `location` or `"general": true`. `location` is `{"path", "line", "startLine"}`, with `path` exactly as `target.local.files` printed it. For a finding about a whole section of a Markdown file, `location` MAY be `{"path", "heading"}` instead, with the heading's text as the file writes it and without its `#` marks. A `--no-files` run takes only general findings. A `location` refusal lists the valid lines or headings in `error.fix`.
 - Optional `label`: `bug`, `risk`, `gap`, `question` or any other word of letters, digits, `_`, `.` or `-`, at most 40 characters.
 - Optional `severity`, how bad the consequence is if the change goes in as it is: `critical` (data loss, a security hole, an outage), `major` (a real defect on a normal path), `minor` (an edge case, or a cost paid later), `trivial` (naming, wording, style). Omit it rather than guess.
-- Optional `confidence` (`high`, `medium` or `low`), `verified` (`reproduced` or `plausible`), `impact` and `references`, as `loupe add --help` describes.
+- Optional `confidence` (`high`, `medium` or `low`), `verified` (`reproduced` or `plausible`), `impact`, `references` and `lenses`, as `loupe add --help` describes. `lenses` names the passes of your review that found the finding, when it runs separate ones.
 
 One finding MUST hold one decision. You MUST NOT bundle unrelated changes into one finding, because the human cannot accept half of one.
 

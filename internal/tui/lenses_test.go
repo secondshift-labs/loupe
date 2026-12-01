@@ -1,0 +1,92 @@
+package tui
+
+import (
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/secondshift-labs/loupe/internal/draft"
+)
+
+func TestDetailMetaNamesTheLensesAfterVerified(t *testing.T) {
+	dir := bigHunkRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, envOf(nil), func(d *draft.Draft) error {
+		d.Findings[0].Verified, d.Findings[0].Lenses = "reproduced", []string{"security", "correctness"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(Config{Dir: dir, Getenv: envOf(testEnv), Now: func() time.Time { return testNow }, Output: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if err := m.openFinding("f-001"); err != nil {
+		t.Fatal(err)
+	}
+	view := m.View().Content
+	verified, lenses := strings.Index(view, "+ reproduced"), strings.Index(view, "lenses security "+m.glyphs.Sep+" correctness")
+	if verified < 0 || lenses < verified {
+		t.Fatalf("lenses missing or before verified:\n%s", view)
+	}
+}
+
+// Eight lenses of the longest kind outgrow an 80-column window, so the list breaks between lenses and none is clipped.
+func TestDetailMetaWrapsALongLensList(t *testing.T) {
+	dir := bigHunkRun(t)
+	var lenses []string
+	for _, c := range "abcdefgh" {
+		lenses = append(lenses, string(c)+strings.Repeat("x", 38)+string(c))
+	}
+	if _, err := draft.Mutate(dir, "review", nil, envOf(nil), func(d *draft.Draft) error {
+		d.Findings[0].Lenses = lenses
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(Config{Dir: dir, Getenv: envOf(testEnv), Now: func() time.Time { return testNow }, Output: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	if err := m.openFinding("f-001"); err != nil {
+		t.Fatal(err)
+	}
+	view := m.View().Content
+	for _, lens := range lenses {
+		if !strings.Contains(view, lens) {
+			t.Fatalf("lens %s is clipped:\n%s", lens, view)
+		}
+	}
+}
+
+// Two lenses that fit on one line keep the separator between them, wherever the line breaks before them.
+func TestDetailMetaKeepsTheSeparatorBetweenJoinedLenses(t *testing.T) {
+	dir := bigHunkRun(t)
+	long, short := strings.Repeat("a", 40), strings.Repeat("b", 27)
+	if _, err := draft.Mutate(dir, "review", nil, envOf(nil), func(d *draft.Draft) error {
+		d.Findings[0].Severity, d.Findings[0].Blocking, d.Findings[0].Label = "major", true, "issue"
+		d.Findings[0].Confidence, d.Findings[0].Verified = "high", "reproduced"
+		d.Findings[0].Lenses = []string{long, short}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, width := range []int{60, 80, 100, 124} {
+		m, err := New(Config{Dir: dir, Getenv: envOf(testEnv), Now: func() time.Time { return testNow }, Output: io.Discard})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		if err := m.openFinding("f-001"); err != nil {
+			t.Fatal(err)
+		}
+		view := m.View().Content
+		if strings.Contains(view, long+"  "+short) || !strings.Contains(view, long) || !strings.Contains(view, short) {
+			t.Fatalf("width %d: the lenses lost their separator or were clipped:\n%s", width, view)
+		}
+	}
+}

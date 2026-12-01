@@ -691,6 +691,9 @@ func printShow(deps Deps, ref run.Ref, target run.Target, d *draft.Draft, dispos
 		if f.Verified != "" {
 			meta = append(meta, dimCell("verified "+oneLine(f.Verified)))
 		}
+		if len(f.Lenses) > 0 {
+			meta = append(meta, dimCell("lenses "+oneLine(strings.Join(f.Lenses, " · "))))
+		}
 		meta = append(meta, dimCell(locationCell(s, published(f.Location))))
 		writeFinding(&b, s, width, findingBlock{
 			glyph: glyph, kind: kind, id: f.ID, blocking: f.Blocking,

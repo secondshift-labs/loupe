@@ -918,7 +918,7 @@ func TestInstallScriptUninstallAntigravityFailureKeepsTheBinary(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the script exited 0, want 1. stderr:\n%s", stderr)
 	}
-	for _, want := range []string{"error: could not remove the loupe plugin from Antigravity", "fix: run rm -rf " + skills + "/human-decide " + skills + "/human-review"} {
+	for _, want := range []string{"error: could not remove the loupe plugin from Antigravity", `fix: run rm -rf "$HOME/.gemini/config/skills/human-decide" "$HOME/.gemini/config/skills/human-review"`} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr does not say %q:\n%s", want, stderr)
 		}

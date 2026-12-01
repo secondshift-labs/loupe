@@ -432,8 +432,9 @@ remove_pi() {
 # Only loupe's own skill folders go, so a skill of the user's beside them stays.
 remove_antigravity() {
 	skills=$HOME/.gemini/config/skills
+	# A literal, quoted $HOME stays one argument when a person pastes it, whatever the home path holds.
 	manual=rm\ -rf
-	for name in $loupe_skills; do manual="$manual $skills/$name"; done
+	for name in $loupe_skills; do manual="$manual \"\$HOME/.gemini/config/skills/$name\""; done
 	removed=
 	for name in $loupe_skills; do
 		[ -e "$skills/$name" ] || [ -L "$skills/$name" ] || continue

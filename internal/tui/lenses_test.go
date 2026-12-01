@@ -90,3 +90,21 @@ func TestDetailMetaKeepsTheSeparatorBetweenJoinedLenses(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderShowsTheRiskTier(t *testing.T) {
+	dir := bigHunkRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, envOf(nil), func(d *draft.Draft) error {
+		d.Risk = &draft.Risk{Tier: draft.RiskHigh}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(Config{Dir: dir, Getenv: envOf(testEnv), Now: func() time.Time { return testNow }, Output: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 124, Height: 30})
+	if view := m.View().Content; !strings.Contains(view, "  risk high  ") {
+		t.Fatalf("the header has no risk:\n%s", view)
+	}
+}

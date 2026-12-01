@@ -833,6 +833,8 @@ type ReviewHeading struct {
 	Badges []string
 	// Local is where a local run's work lives. It replaces the ref, which a local header does not show.
 	Local *LocalPlace
+	// Risk is the reviewer's risk tier, already sanitized for display; empty for none.
+	Risk string
 }
 
 // LocalPlace is the repository, branch and capture summary a local header names. Branch is empty on a detached head.
@@ -920,6 +922,10 @@ func (s Style) ReviewHeader(h ReviewHeading, width int) string {
 	if h.Author != "" && h.Local == nil {
 		author = "by @" + h.Author
 	}
+	risk := ""
+	if h.Risk != "" {
+		risk = "risk " + h.Risk
+	}
 	if width < 80 {
 		title = ""
 	}
@@ -953,7 +959,9 @@ func (s Style) ReviewHeader(h ReviewHeading, width int) string {
 		}
 	}
 	mode := ""
-	used := func() int { return Width(badge) + gap(ref) + gap(author) + gap(mode) + gap(round) + right() }
+	used := func() int {
+		return Width(badge) + gap(ref) + gap(author) + gap(mode) + gap(risk) + gap(round) + right()
+	}
 	titleRoom := 0
 	if title != "" {
 		// The draw below drops a title given fewer than eight cells, so at least that much is kept.
@@ -962,6 +970,10 @@ func (s Style) ReviewHeader(h ReviewHeading, width int) string {
 	// The round is bookkeeping, while the author bears on how the human judges each finding, so the round goes first.
 	if used()+titleRoom > avail {
 		round = ""
+	}
+	// The risk is the reviewer's summary of the change, which the human weighs less than who wrote it.
+	if used()+titleRoom > avail {
+		risk = ""
 	}
 	if used()+titleRoom > avail {
 		author = ""
@@ -1020,6 +1032,13 @@ func (s Style) ReviewHeader(h ReviewHeading, width int) string {
 	if ref != "" && h.Local != nil {
 		// A local run has no page to open, so its place is plain text and never reads as a link.
 		out.WriteString(band(append([]Span{{Text: "  "}}, place...)...))
+	}
+	if risk != "" {
+		tier := text
+		if h.Risk == "high" {
+			tier = s.Emphasis(s.Warn)
+		}
+		out.WriteString(band(Span{Text: "  risk ", Style: s.Overlay()}, Span{Text: h.Risk, Style: tier}))
 	}
 	if round != "" {
 		out.WriteString(band(Span{Text: "  " + round, Style: s.Overlay()}))

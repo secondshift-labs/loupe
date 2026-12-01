@@ -16,7 +16,7 @@ When an earlier round was published, capture reads its findings back. It also re
 
 ### 2. The agent files findings and a summary
 
-The agent files findings with `loupe add`. Each finding has a title and a Markdown body. It points at a line of the captured diff, or it is general. A location outside the captured diff is refused, and the refusal lists the nearest valid lines. Optional fields carry a label, a severity, whether the finding blocks, and how the agent knows.
+The agent files findings with `loupe add`. Each finding has a title and a Markdown body. It points at a line of the captured diff, or it is general. A location outside the captured diff is refused, and the refusal lists the nearest valid lines. Optional fields carry a label, a severity, whether the finding blocks, how the agent knows, and the lenses that found it, when the review runs separate passes such as security and correctness.
 
 The agent then sets a summary with `loupe summary`. The summary is for you. It says what the round looked at and what it could not check. It is not published. The agent can also name the action it would publish with, `--verdict`. That only sets where your publish step starts.
 
@@ -148,6 +148,7 @@ Edit the review skill at <path> so it hands its findings to loupe through the `h
 - Add a step before the review that follows `human-review` sections 1 and 2, and make the review read the change at the `target.headSha` that `loupe capture --json` printed.
 - Add a step after the review that follows `human-review` sections 3 to 7. The edited skill MUST point at `human-review` and `loupe add --help` for the finding fields instead of listing them.
 - Map the skill's own severity or priority words onto loupe's `severity`, `blocking` and `label`. Where a word has no clear match, leave the field unset. MUST NOT guess.
+- If the skill runs separate passes or lenses, pass the ones that found each finding as its `lenses`, as `loupe add --help` describes. If it does not, leave `lenses` out.
 - Where the skill withdraws a finding it filed, pass the reason it already gives as `--reason`, with a `--reason-code` from `loupe edit --help`.
 - If the skill also runs in CI, use the same capture and filing steps in CI and locally, skip `handoff` and `wait` when no human is present (for example when `CI` is set), and write the summary for the pull request's author, because an unattended round publishes it as the review's opening.
 - Show me the diff and the severity mapping before you save anything.

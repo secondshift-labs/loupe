@@ -56,3 +56,22 @@ func TestLocalHeaderShowsTheRiskAfterThePlace(t *testing.T) {
 		t.Errorf("local header %q", got)
 	}
 }
+
+// Each tier takes the published gauge's color, so no two tiers look alike.
+func TestRiskTierColors(t *testing.T) {
+	s := reviewStyle(t, true, nil)
+	h := heading()
+	paint := map[string]string{}
+	for _, tier := range []string{"high", "not-high", "unknown"} {
+		h.Risk = tier
+		got := s.ReviewHeader(h, 124)
+		i := strings.Index(got, tier)
+		if i < 0 {
+			t.Fatalf("%s missing: %q", tier, got)
+		}
+		paint[tier] = got[max(0, i-24):i]
+	}
+	if paint["high"] == paint["not-high"] || paint["not-high"] == paint["unknown"] || paint["high"] == paint["unknown"] {
+		t.Fatalf("tiers share a color: %q", paint)
+	}
+}

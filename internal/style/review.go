@@ -1038,9 +1038,13 @@ func (s Style) ReviewHeader(h ReviewHeading, width int) string {
 		out.WriteString(band(append([]Span{{Text: "  "}}, place...)...))
 	}
 	if risk != "" {
-		tier := text
-		if h.Risk == "high" {
-			tier = s.Emphasis(s.Warn)
+		// The published gauge's colors: red for high, green for not high, gray for unknown.
+		tier := s.Overlay()
+		switch h.Risk {
+		case "high":
+			tier = s.Emphasis(s.Bad)
+		case "not-high":
+			tier = s.Good
 		}
 		out.WriteString(band(Span{Text: "  risk ", Style: s.Overlay()}, Span{Text: h.Risk, Style: tier}))
 	}

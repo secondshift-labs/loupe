@@ -85,7 +85,7 @@ The human opens a finding in `loupe review` and sees `lenses security · correct
 
 **Acceptance Scenarios**:
 
-1. **Given** a finding with lenses, **When** the human opens it in `loupe review`, **Then** its meta line names them after verified and before `general`.
+1. **Given** a finding with lenses, **When** the human opens it in `loupe review`, **Then** a `Lenses` section after the references names them, dimmed like the references.
 2. **Given** a finding with lenses, **When** the human runs `loupe show`, **Then** the finding's meta names them.
 3. **Given** a finding with lenses, **When** `loupe edit` sends `"lenses": ["performance"]`, **Then** the draft stores `["performance"]`, `rev` goes up and the decision is cleared.
 4. **Given** a finding with lenses, **When** `loupe edit` sends `"lenses": null` or `[]`, **Then** the lenses are cleared.
@@ -112,7 +112,7 @@ The human opens a finding in `loupe review` and sees `lenses security · correct
 - **FR-007**: The digest document MUST gain a `lenses` key on each finding, last, always present, `[]` when there are none.
 - **FR-008**: The meta block of a published finding MUST end with `**Lenses:** ` and each lens as a code span, joined by a space, when the finding has lenses. The line MUST appear in the review body and in an inline comment. A finding without lenses MUST render unchanged.
 - **FR-009**: Publish MUST check each lens again before it composes the review, and refuse `input` with the fix `loupe edit <id> --from -` when one fails.
-- **FR-010**: The review interface MUST show `lenses` and the lenses joined by the separator glyph in a finding's meta, after verified. `loupe show` MUST show them in a finding's meta, after verified.
+- **FR-010**: The review interface MUST show a finding's lenses in a `Lenses` section after its references, in the accent tone with a dimmed body, joined by the separator glyph and wrapped only between lenses (owner, 2026-12-01: the meta line read oddly as `lenses correctness` and wrapped too soon). `loupe show` MUST show them in a finding's meta, after verified.
 - **FR-011**: `loupe show --json` MUST carry the lenses on each finding that has them.
 - **FR-012**: `loupe add --help`, `loupe edit --help`, the `loupe add` and `loupe edit` sections of `specs/001-loupe-v1/contracts/cli.md`, the meta block of `docs/comment-format.md`, the meta parts of `docs/tui-design.md` and the draft row of `docs/versioning.md` MUST describe the field. The help MUST name the field with the bare word `lenses`, which a reviewer can check for.
 - **FR-013**: Tests MUST use local Git repositories, the fake GitHub and injected terminal input (Principle VII).

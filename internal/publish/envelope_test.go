@@ -341,7 +341,7 @@ func TestBuildCarriesTheContextOnBothPaths(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(env.Body, "<summary>Risk: <b>high</b> · lenses: security</summary>\n\n- Deploys.\n") || !strings.Contains(env.Body, " risk=high") {
+		if !strings.Contains(env.Body, "risk-high.svg\" alt=\"high risk\" height=\"21\" align=\"absmiddle\"></picture> · 1 reason · 1 lens</summary>\n\n**Lenses:** `security`\n\n- Deploys.\n") || !strings.Contains(env.Body, " risk=high") {
 			t.Fatalf("unattended %v: context missing\n%s", unattended, env.Body)
 		}
 	}

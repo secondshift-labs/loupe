@@ -123,7 +123,11 @@ func Body(in Input) string {
 	if in.Sticky != nil {
 		summary = trimmedLines(summary)
 	}
-	head := []string{chips.row()}
+	row := chips.row()
+	if in.Risk != nil {
+		row += " " + riskGauge(in.Risk.Tier)
+	}
+	head := []string{row}
 	if summary != "" {
 		head = append(head, summary)
 	}
@@ -416,7 +420,24 @@ func pillAt(base, word string) string {
 // Markdown, where a pill would otherwise be a line of HTML. Only the <summary> lines loupe generates are touched, so
 // authored text, fenced or not, keeps its bytes.
 func PillsAsWords(body string) string {
-	return markdown.MapSummaryLines(body, pillWords().Replace)
+	body = markdown.MapSummaryLines(body, pillWords().Replace)
+	// A gauge also sits in the top line, which is no summary, so every line outside a fence is read.
+	gauges := gaugeWords()
+	lines, structural := markdown.StructuralLines(body)
+	for i, line := range lines {
+		if structural[i] {
+			lines[i] = gauges.Replace(line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func gaugeWords() *strings.Replacer {
+	pairs := make([]string, 0, 2*len(riskWords))
+	for tier, word := range riskWords {
+		pairs = append(pairs, riskGauge(tier), "["+word+"]")
+	}
+	return strings.NewReplacer(pairs...)
 }
 
 // CommentPillsAsWords is PillsAsWords for an inline comment, whose row is its first line.
@@ -721,32 +742,44 @@ func lensChips(lenses []string) string {
 	return strings.Join(chips, " ")
 }
 
-// contextBlock is the review's context, one block after the sections so it never sits between findings, and outside
-// the footer so the footer's read-back is unchanged. A collapsed sticky round keeps its sections, so it keeps this too.
-// The reasons are evidence a reader opens on demand; without any, one line is enough.
+// riskWords are each tier's words: the gauge's alt text and what a terminal shows in its place.
+var riskWords = map[string]string{"high": "high risk", "not-high": "risk not high", "unknown": "risk unknown"}
+
+// riskGauge is the tier's gauge, hotlinked beside the severity pills. It is drawn at a code chip's height on a chip's
+// ground, so it lines up with the count chips in the top line. Publish checks the tier, so it names a file that exists.
+func riskGauge(tier string) string {
+	base := pillBase + "risk-" + tier
+	return `<picture><source media="(prefers-color-scheme: dark)" srcset="` + base + `-dark.svg">` +
+		`<img src="` + base + `.svg" alt="` + riskWords[tier] + `" height="21" align="absmiddle"></picture>`
+}
+
+// contextBlock is the review's context, one block after the sections so it never sits ahead of Must fix, and outside
+// the footer so the footer's read-back is unchanged. A collapsed sticky round keeps its sections, so it keeps this too,
+// although it drops the top line's gauge. The summary line holds counts only, so eight long lenses cannot stretch it;
+// the lenses and the reasons wrap freely inside.
 func contextBlock(in Input) string {
-	lenses := strings.Join(in.Lenses, " · ")
+	lensLine := ""
+	if len(in.Lenses) > 0 {
+		lensLine = "**Lenses:** " + lensChips(in.Lenses)
+	}
 	if in.Risk == nil {
-		if lenses == "" {
-			return ""
-		}
-		return "Lenses: " + lenses
+		return lensLine
 	}
-	head := func(tier string) string {
-		text := "Risk: " + tier
-		if lenses != "" {
-			text += " · lenses: " + lenses
-		}
-		return text
+	gauge := riskGauge(in.Risk.Tier)
+	if lensLine == "" && len(in.Risk.Reasons) == 0 {
+		return gauge
 	}
-	if len(in.Risk.Reasons) == 0 {
-		return head("**" + in.Risk.Tier + "**")
+	head := []string{gauge}
+	var inside []string
+	if n := len(in.Risk.Reasons); n > 0 {
+		head = append(head, fmt.Sprintf("%d %s", n, plural(n, "reason", "reasons")))
 	}
-	var b strings.Builder
-	b.WriteString("<details>\n<summary>" + head("<b>"+in.Risk.Tier+"</b>") + "</summary>\n\n")
-	for _, reason := range in.Risk.Reasons {
-		b.WriteString("- " + reason + "\n")
+	if n := len(in.Lenses); n > 0 {
+		head = append(head, fmt.Sprintf("%d %s", n, plural(n, "lens", "lenses")))
+		inside = append(inside, lensLine)
 	}
-	b.WriteString("\n</details>")
-	return b.String()
+	if len(in.Risk.Reasons) > 0 {
+		inside = append(inside, "- "+strings.Join(in.Risk.Reasons, "\n- "))
+	}
+	return "<details>\n<summary>" + strings.Join(head, " · ") + "</summary>\n\n" + strings.Join(inside, "\n\n") + "\n\n</details>"
 }

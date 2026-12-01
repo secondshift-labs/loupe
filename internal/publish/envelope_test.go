@@ -333,6 +333,35 @@ func TestBuildCarriesLensesAndRechecksThem(t *testing.T) {
 	}
 }
 
+func TestBuildCarriesTheContextOnBothPaths(t *testing.T) {
+	for _, unattended := range []bool{false, true} {
+		d := readyDraft()
+		d.Lenses, d.Risk = []string{"security"}, &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{"Deploys."}}
+		env, err := Build(buildInput(fixtureTarget(), d, "comment", "none", unattended))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(env.Body, "<summary>Risk: <b>high</b> · lenses: security</summary>\n\n- Deploys.\n") || !strings.Contains(env.Body, " risk=high") {
+			t.Fatalf("unattended %v: context missing\n%s", unattended, env.Body)
+		}
+	}
+}
+
+func TestBuildRechecksTheContext(t *testing.T) {
+	for name, set := range map[string]func(*draft.Draft){
+		"lens":   func(d *draft.Draft) { d.Lenses = []string{"</details>"} },
+		"tier":   func(d *draft.Draft) { d.Risk = &draft.Risk{Tier: "<b>"} },
+		"reason": func(d *draft.Draft) { d.Risk = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{"a\n</details>"}} },
+	} {
+		d := readyDraft()
+		set(d)
+		_, err := Build(buildInput(fixtureTarget(), d, "comment", "none", false))
+		if r, ok := refusal.As(err); !ok || r.Fix != "loupe summary --from -" {
+			t.Fatalf("%s: got %v, want a refusal whose fix is loupe summary --from -", name, err)
+		}
+	}
+}
+
 func TestBuildRefusesBodyOverLimit(t *testing.T) {
 	d := readyDraft()
 	long := strings.Repeat(strings.Repeat("a", 99)+"\n", 600)

@@ -41,6 +41,17 @@ type Input struct {
 	Sticky *StickyInput
 	// Assessments rides in the findings record only, so the next round can carry an open finding forward.
 	Assessments []RecordAssessment
+	// Lenses are the ways of reviewing that ran, and Risk the reviewer's verdict on the change. Both render in the
+	// context block, from these fields and never from the summary, which an attended review does not post.
+	Lenses []string
+	Risk   *Risk
+}
+
+// Risk is the reviewer's tier and its one-line reasons. Publish has checked the tier, the reasons and each lens, so
+// they are written as they are.
+type Risk struct {
+	Tier    string
+	Reasons []string
 }
 
 type Finding struct {
@@ -127,6 +138,9 @@ func Body(in Input) string {
 	if len(open) > 0 {
 		blocks = append(blocks, carriedSection(open, in))
 	}
+	if context := contextBlock(in); context != "" {
+		blocks = append(blocks, context)
+	}
 
 	census := [4]int{}
 	for _, f := range in.Findings {
@@ -163,6 +177,9 @@ func Body(in Input) string {
 			}
 		}
 		suffix = fmt.Sprintf(" carried=%d carriedblocking=%d", len(open), carriedBlocking)
+	}
+	if in.Risk != nil {
+		suffix += " risk=" + in.Risk.Tier
 	}
 	if in.Sticky != nil {
 		suffix += fmt.Sprintf(" sticky=%d", in.Sticky.Rounds)
@@ -702,4 +719,34 @@ func lensChips(lenses []string) string {
 		chips[i] = "`" + lens + "`"
 	}
 	return strings.Join(chips, " ")
+}
+
+// contextBlock is the review's context, one block after the sections so it never sits between findings, and outside
+// the footer so the footer's read-back is unchanged. A collapsed sticky round keeps its sections, so it keeps this too.
+// The reasons are evidence a reader opens on demand; without any, one line is enough.
+func contextBlock(in Input) string {
+	lenses := strings.Join(in.Lenses, " · ")
+	if in.Risk == nil {
+		if lenses == "" {
+			return ""
+		}
+		return "Lenses: " + lenses
+	}
+	head := func(tier string) string {
+		text := "Risk: " + tier
+		if lenses != "" {
+			text += " · lenses: " + lenses
+		}
+		return text
+	}
+	if len(in.Risk.Reasons) == 0 {
+		return head("**" + in.Risk.Tier + "**")
+	}
+	var b strings.Builder
+	b.WriteString("<details>\n<summary>" + head("<b>"+in.Risk.Tier+"</b>") + "</summary>\n\n")
+	for _, reason := range in.Risk.Reasons {
+		b.WriteString("- " + reason + "\n")
+	}
+	b.WriteString("\n</details>")
+	return b.String()
 }

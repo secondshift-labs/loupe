@@ -57,6 +57,7 @@ type Finding struct {
 	Impact       string
 	References   []string
 	SuggestedFix string
+	Lenses       []string
 }
 
 type Location struct {
@@ -593,7 +594,7 @@ func referenceDestination(ref string) string {
 }
 
 // metaBlock is the blockquote of one part per line: the location first, in the review body only, since an inline
-// comment already sits on the line; then confidence, severity and verified.
+// comment already sits on the line; then confidence, severity, verified and the lenses.
 func metaBlock(f Finding, in Input, inBody bool) string {
 	var lines []string
 	if loc := f.Location; loc != nil && inBody {
@@ -611,6 +612,10 @@ func metaBlock(f Finding, in Input, inBody bool) string {
 	}
 	if f.Verified != "" {
 		lines = append(lines, "**Verified:** "+EscapeHTML(OneLine(f.Verified)))
+	}
+	// Publish checks every lens against the slug pattern, so a lens needs no escaping.
+	if len(f.Lenses) > 0 {
+		lines = append(lines, "**Lenses:** "+strings.Join(f.Lenses, " · "))
 	}
 	if len(lines) == 0 {
 		return ""

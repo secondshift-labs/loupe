@@ -308,6 +308,31 @@ func TestBuildCarriesFindingFields(t *testing.T) {
 	}
 }
 
+func TestBuildCarriesLensesAndRechecksThem(t *testing.T) {
+	d := readyDraft()
+	f := &d.Findings[0]
+	f.Lenses = []string{"security", "correctness"}
+	env, err := Build(buildInput(fixtureTarget(), d, "comment", "blocking", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(env.Body, "> **Lenses:** security · correctness") {
+		t.Fatalf("lenses missing from the body\n%s", env.Body)
+	}
+	inline := false
+	for _, c := range env.Comments {
+		inline = inline || strings.Contains(c.Body, "> **Lenses:** security · correctness")
+	}
+	if !inline {
+		t.Fatalf("lenses missing from the inline comments %#v", env.Comments)
+	}
+	f.Lenses = []string{"</details>"}
+	_, err = Build(buildInput(fixtureTarget(), d, "comment", "none", false))
+	if r, ok := refusal.As(err); !ok || r.Code != refusal.Input || r.Fix != "loupe edit "+f.ID+" --from -" {
+		t.Fatalf("a hand-edited lens: got %v, want an input refusal whose fix names the finding", err)
+	}
+}
+
 func TestBuildRefusesBodyOverLimit(t *testing.T) {
 	d := readyDraft()
 	long := strings.Repeat(strings.Repeat("a", 99)+"\n", 600)

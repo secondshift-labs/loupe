@@ -125,6 +125,10 @@ func Build(in BuildInput) (Envelope, error) {
 		if err := draft.ValidateReferences(f.References, fmt.Sprintf("loupe edit %s --from -", f.ID)); err != nil {
 			return Envelope{}, err
 		}
+		// The meta block writes lenses unescaped, so a hand-edited draft is checked against the pattern again.
+		if _, err := draft.NormalizeLenses(f.Lenses, "lenses", fmt.Sprintf("loupe edit %s --from -", f.ID)); err != nil {
+			return Envelope{}, err
+		}
 	}
 
 	env := Envelope{
@@ -149,7 +153,7 @@ func Build(in BuildInput) (Envelope, error) {
 	r.Excluded, r.Withdrawn, r.Reinstated, r.Regraded = gate.Excluded, gate.Withdrawn, gate.Reinstated, gate.Regraded
 	for _, f := range included {
 		rf := render.Finding{ID: f.ID, Title: f.Title, Body: f.Body, General: f.General, Label: f.Label, Blocking: f.Blocking,
-			Confidence: f.Confidence, Severity: f.Severity, Verified: f.Verified, Impact: f.Impact, References: f.References, SuggestedFix: f.SuggestedFix}
+			Confidence: f.Confidence, Severity: f.Severity, Verified: f.Verified, Impact: f.Impact, References: f.References, SuggestedFix: f.SuggestedFix, Lenses: f.Lenses}
 		var loc *draft.Location
 		if f.Location != nil {
 			rf.Location = &render.Location{Path: f.Location.Path, Side: f.Location.Side, Line: f.Location.Line, StartLine: f.Location.StartLine}

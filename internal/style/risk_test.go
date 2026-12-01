@@ -14,11 +14,8 @@ func TestReviewHeaderShowsTheRiskAfterTheAuthor(t *testing.T) {
 		want, not []string
 	}{
 		{124, []string{"acme/widgets#42  by @alex-dev  risk high  round 1  feat(cache)"}, nil},
-		{100, []string{"acme/widgets#42  by @alex-dev  risk high  round 1  feat(cache)"}, nil},
 		{92, []string{"acme/widgets#42  by @alex-dev  risk high  feat(cache)"}, []string{"r1"}},
-		{90, []string{"acme/widgets#42  by @alex-dev  feat(cache)"}, []string{"r1", "risk"}},
-		{80, []string{"acme/widgets#42  by @alex-dev  feat"}, []string{"r1", "risk"}},
-		{64, []string{"acme/widgets#42  by @alex-dev  "}, []string{"r1", "risk"}},
+		{80, []string{"acme/widgets#42  risk high  feat(cache)"}, []string{"r1", "alex-dev"}},
 	} {
 		got := s.ReviewHeader(h, c.width)
 		if Width(got) != c.width {
@@ -34,6 +31,12 @@ func TestReviewHeaderShowsTheRiskAfterTheAuthor(t *testing.T) {
 				t.Errorf("%d: header has %q: %q", c.width, w, got)
 			}
 		}
+	}
+	// Any other tier gives way before the author, as the round does.
+	quiet := h
+	quiet.Risk = "not-high"
+	if got := s.ReviewHeader(quiet, 80); strings.Contains(got, "risk") || !strings.Contains(got, "by @alex-dev") {
+		t.Errorf("80: a not-high risk outlasted the author: %q", got)
 	}
 	for w := 1; w <= 124; w++ {
 		if got := s.ReviewHeader(h, w); Width(got) != w {

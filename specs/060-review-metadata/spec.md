@@ -205,7 +205,7 @@ The agent sets the summary with `"lenses": ["security", "correctness"]` and `"ri
 **Acceptance Scenarios**:
 
 1. **Given** a draft with a risk, **When** the human opens `loupe review`, **Then** the header shows `risk` and the tier after the author, with `high` in the warn tone.
-2. **Given** a narrow window, **When** the header does not fit, **Then** the risk gives way after the round and before the author.
+2. **Given** a narrow window, **When** the header does not fit, **Then** a `high` risk gives way after the author, and any other tier after the round and before the author.
 
 ### Edge Cases
 
@@ -225,7 +225,7 @@ The agent sets the summary with `"lenses": ["security", "correctness"]` and `"ri
 - **FR-020**: `loupe-meta` MUST carry `risk=<tier>` after `carried=` and `carriedblocking=` and before `sticky=`, only when the draft has a risk.
 - **FR-021**: Publish MUST check the lenses and the risk again before composing, and refuse with the fix `loupe summary --from -`.
 - **FR-022**: `loupe show --json` MUST carry `lenses` and `risk` when the draft has them.
-- **FR-023**: The review window's header MUST show `risk <tier>` after the author on a pull request run and after the place on a local run, `high` in the warn tone and the other tiers in the text color. It MUST give way after the round and before the author.
+- **FR-023**: The review window's header MUST show `risk <tier>` after the author on a pull request run and after the place on a local run, `high` in the warn tone and the other tiers in the text color. A `high` risk MUST give way after the author. Any other tier MUST give way after the round and before the author (owner, 2026-12-01, picked over one order for every tier and over a risk that never gives way).
 - **FR-024**: `loupe summary --help` and `loupe show --help`, the `loupe summary` and `loupe show` sections of `contracts/cli.md`, the body composition and markers of `docs/comment-format.md`, the header of `docs/tui-design.md` and the draft row of `docs/versioning.md` MUST describe the context. The JSON input sample of `loupe summary --help` MUST show `"lenses"` and `"risk"`.
 
 ### How

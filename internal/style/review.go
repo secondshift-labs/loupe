@@ -971,12 +971,16 @@ func (s Style) ReviewHeader(h ReviewHeading, width int) string {
 	if used()+titleRoom > avail {
 		round = ""
 	}
-	// The risk is the reviewer's summary of the change, which the human weighs less than who wrote it.
-	if used()+titleRoom > avail {
+	// A high risk changes how the human reads every finding, so it outlasts the author. Any other tier gives way
+	// first, as the round does.
+	if used()+titleRoom > avail && h.Risk != "high" {
 		risk = ""
 	}
 	if used()+titleRoom > avail {
 		author = ""
+	}
+	if used()+titleRoom > avail {
+		risk = ""
 	}
 	if h.Local != nil {
 		// The richest tier that leaves the title its room wins. The badge shortens with the place, and the bar gives

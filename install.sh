@@ -298,7 +298,8 @@ antigravity_found() {
 # staged beside its target and swapped in, so a failed copy leaves the one in place, and a dropped file goes with it.
 sync_antigravity() {
 	skills=$HOME/.gemini/config/skills
-	manual="curl -fsSL $script_url | LOUPE_VERSION=$version sh"
+	# The directory goes in too, or the fix would put a second loupe in ~/.local/bin.
+	manual="curl -fsSL $script_url | LOUPE_VERSION=$version LOUPE_INSTALL_DIR='$dir' sh"
 	if ! tar -tzf "$tmp/$archive" | grep -q '^plugin/skills/'; then
 		printf 'Antigravity: skipped, the %s archive has no loupe skills\n' "$tag"
 		return 0

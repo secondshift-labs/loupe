@@ -868,7 +868,7 @@ func TestInstallScriptAntigravityFailureIsContained(t *testing.T) {
 	if got := mustRead(t, filepath.Join(f.target, "loupe")); got != standInBinary("1.2.3") {
 		t.Errorf("installed binary = %q, want it kept", got)
 	}
-	for _, want := range []string{"error: could not set up the loupe plugin for Antigravity", "fix: run ", "LOUPE_VERSION=1.2.3 sh"} {
+	for _, want := range []string{"error: could not set up the loupe plugin for Antigravity", "fix: run ", "LOUPE_VERSION=1.2.3 LOUPE_INSTALL_DIR='" + f.target + "' sh"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr does not say %q:\n%s", want, stderr)
 		}

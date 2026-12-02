@@ -837,6 +837,17 @@ func TestInstallScriptMatchesReleaseArchives(t *testing.T) {
 	if want := `^loupe_${version:-[^_]+}_${os}_${arch}[.]tar[.]gz$`; !strings.Contains(readRepoFile(t, "install.sh"), want) {
 		t.Errorf("install.sh no longer matches archives with %q", want)
 	}
+	entries, err := os.ReadDir(filepath.Join(repoRoot(t), "plugin", "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if want := "loupe_skills='" + strings.Join(names, " ") + "'"; !strings.Contains(readRepoFile(t, "install.sh"), want) {
+		t.Errorf("install.sh does not carry %q, so Antigravity would miss a skill the archive ships", want)
+	}
 }
 
 // A person copies this command, so the script's own usage line and both documents MUST name the same URL. The scheme

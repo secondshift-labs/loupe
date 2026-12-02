@@ -41,7 +41,7 @@ const (
 )
 
 const selfUpdateHelp = `Install the latest loupe release, and the loupe plugin at that release for each of Claude Code,
-Codex and Pi on PATH.
+Codex and Pi on PATH and for Antigravity.
 
 update reads the latest release's checksums.txt, downloads that release's install.sh, checks it
 against the checksums, and runs it for the directory that holds this binary. It runs even when
@@ -118,8 +118,8 @@ func (d Deps) releases() string {
 	return DefaultReleases
 }
 
-const uninstallHelp = `Remove loupe, and the loupe plugin from each of Claude Code, Codex and Pi on PATH. Review runs
-stay in the data root, and uninstall prints where it is.
+const uninstallHelp = `Remove loupe, and the loupe plugin from each of Claude Code, Codex and Pi on PATH and from
+Antigravity. Review runs stay in the data root, and uninstall prints where it is.
 
 uninstall downloads the install.sh of this release, checks it against the release's checksums.txt,
 and runs it in its uninstall mode for the directory that holds this binary. That mode downloads

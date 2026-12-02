@@ -11,6 +11,8 @@ loupe lets developers who review code with an AI agent decide each of the agent'
 
 A review agent that posts straight to GitHub puts unread comments under your name. With loupe, the agent files its findings into a local draft instead. You accept, rewrite or drop each finding in a terminal review window, write the review's opening, and confirm once to post a single GitHub review. For local work, such as uncommitted changes, a plan or a spec, you decide the findings the same way, and loupe returns your decisions to the agent that applies them.
 
+loupe's agent skills install into Claude Code, Codex, Pi and Antigravity.
+
 ![Deciding each finding, then writing the review's opening sentence and sending it with one key.](docs/assets/walkthrough.gif)
 
 ## Quick start

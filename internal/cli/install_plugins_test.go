@@ -270,7 +270,7 @@ func TestInstallScriptPluginsNoAgent(t *testing.T) {
 		t.Fatalf("install failed: %v\n%s", err, stderr)
 	}
 	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "No Claude Code, Codex or Pi found") || !strings.Contains(last, "docs/install.md#the-agent-plugin") {
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "No Claude Code, Codex, Pi or Antigravity found") || !strings.Contains(last, "docs/install.md#the-agent-plugin") {
 		t.Errorf("last line = %q, want the no-agent line with the plugin docs", last)
 	}
 }
@@ -282,11 +282,15 @@ func TestInstallScriptPluginsSkipped(t *testing.T) {
 			f := newInstallFixture(t)
 			f.latest(t)
 			agents, env := f.withAgents(t, "claude", "codex", "pi")
+			skills := f.withAntigravity(t)
 			stdout, stderr, err := f.run(t, append(env, variable)...)
 			if err != nil {
 				t.Fatalf("install failed: %v\n%s", err, stderr)
 			}
 			assertCalls(t, agents.log(t))
+			if got := listDir(t, skills); got != "(no directory)" {
+				t.Errorf("Antigravity skills directory holds %s, want nothing", got)
+			}
 			if !strings.Contains(stdout, "Skipped the agent plugins") {
 				t.Errorf("stdout does not say the plugins were skipped:\n%s", stdout)
 			}
@@ -661,11 +665,16 @@ func TestInstallScriptUninstallSaysWhenItSkipsThePlugins(t *testing.T) {
 			f.placeExisting(t)
 			agents, env := f.withAgents(t, "claude", "codex", "pi")
 			f.seedEveryAgent(t, agents)
+			skills := f.withAntigravity(t)
+			f.seedAntigravity(t, skills)
 			stdout, stderr, err := f.run(t, append(env, "LOUPE_UNINSTALL=1", variable)...)
 			if err != nil {
 				t.Fatalf("uninstall failed: %v\n%s", err, stderr)
 			}
 			assertCalls(t, agents.log(t))
+			if got := listDir(t, skills); got != "human-decide:human-review:mine:" {
+				t.Errorf("Antigravity skills directory holds %s, want every skill kept", got)
+			}
 			if !strings.Contains(stdout, "Skipped the agent plugins") || !strings.Contains(stdout, "#removing-the-plugin-by-hand") {
 				t.Errorf("stdout does not say the plugins stay and how to remove them:\n%s", stdout)
 			}
@@ -714,5 +723,227 @@ func TestInstallScriptPluginsReadPastBracesInStrings(t *testing.T) {
 	assertCalls(t, agents.log(t), "claude plugin marketplace list --json")
 	if !strings.Contains(stdout, "Claude Code: skipped") {
 		t.Errorf("stdout does not say the local marketplace was skipped:\n%s", stdout)
+	}
+}
+
+// withAntigravity makes Antigravity's config directory, which is what the script looks for, and returns the skills
+// directory the script fills.
+func (f *installFixture) withAntigravity(t *testing.T) string {
+	t.Helper()
+	config := filepath.Join(f.home, ".gemini", "config")
+	if err := os.MkdirAll(config, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(config, "skills")
+}
+
+// seedAntigravity places an older copy of both skills, one with a file the newer release dropped, beside a skill of
+// the user's own.
+func (f *installFixture) seedAntigravity(t *testing.T, skills string) {
+	t.Helper()
+	for path, content := range map[string]string{
+		"human-decide/SKILL.md": "old human-decide\n",
+		"human-decide/stale.md": "dropped since\n",
+		"human-review/SKILL.md": "old human-review\n",
+		"mine/SKILL.md":         "the user's own\n",
+	} {
+		full := filepath.Join(skills, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func assertReleaseSkills(t *testing.T, skills string) {
+	t.Helper()
+	for _, file := range standInSkills {
+		path := filepath.Join(skills, filepath.FromSlash(strings.TrimPrefix(file.name, "plugin/skills/")))
+		if got := mustRead(t, path); got != file.content {
+			t.Errorf("%s = %q, want the release's copy %q", path, got, file.content)
+		}
+	}
+}
+
+func TestInstallScriptAntigravity(t *testing.T) {
+	f := newInstallFixture(t)
+	f.latest(t)
+	skills := f.withAntigravity(t)
+
+	stdout, stderr, err := f.run(t, "PATH="+f.bin+":"+f.target+":/usr/bin:/bin")
+	if err != nil {
+		t.Fatalf("install failed: %v\n%s", err, stderr)
+	}
+	assertReleaseSkills(t, skills)
+	if got := listDir(t, skills); got != "human-decide:human-review:" {
+		t.Errorf("skills directory holds %s, want the two skills alone", got)
+	}
+	if !strings.Contains(stdout, "Antigravity: loupe skills v1.2.3") {
+		t.Errorf("stdout does not name the skills' release:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "No Claude Code") {
+		t.Errorf("stdout says no agent was found:\n%s", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want nothing", stderr)
+	}
+}
+
+// loupe update runs the release's install.sh, so a second run MUST leave exactly the new release's files.
+func TestInstallScriptAntigravityReplacesAnOlderCopy(t *testing.T) {
+	f := newInstallFixture(t)
+	f.latest(t)
+	skills := f.withAntigravity(t)
+	f.seedAntigravity(t, skills)
+
+	if _, stderr, err := f.run(t); err != nil {
+		t.Fatalf("install failed: %v\n%s", err, stderr)
+	}
+	assertReleaseSkills(t, skills)
+	if got := listDir(t, filepath.Join(skills, "human-decide")); got != `SKILL.md:"---\nname: human-decide\n---\n" ` {
+		t.Errorf("human-decide holds %s, want the release's files alone", got)
+	}
+	if got := mustRead(t, filepath.Join(skills, "mine", "SKILL.md")); got != "the user's own\n" {
+		t.Errorf("the user's own skill = %q, want it kept", got)
+	}
+	if got := listDir(t, skills); got != "human-decide:human-review:mine:" {
+		t.Errorf("skills directory holds %s, want no staging leftovers", got)
+	}
+}
+
+// Gemini CLI also keeps files in ~/.gemini, so only Antigravity's config directory counts.
+func TestInstallScriptAntigravityNotFound(t *testing.T) {
+	f := newInstallFixture(t)
+	f.latest(t)
+	if err := os.MkdirAll(filepath.Join(f.home, ".gemini"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := f.run(t); err != nil {
+		t.Fatalf("install failed: %v\n%s", err, stderr)
+	}
+	if got := listDir(t, filepath.Join(f.home, ".gemini")); got != "" {
+		t.Errorf("~/.gemini holds %s, want nothing written", got)
+	}
+}
+
+// A release from before the archive carried the skills still installs its binary when pinned.
+func TestInstallScriptAntigravityReleaseWithoutSkills(t *testing.T) {
+	f := newInstallFixture(t)
+	f.publishArchive(t, "1.0.0", standInArchiveOf(t, standInBinary("1.0.0")))
+	skills := f.withAntigravity(t)
+	f.seedAntigravity(t, skills)
+
+	stdout, stderr, err := f.run(t, "LOUPE_VERSION=1.0.0")
+	if err != nil {
+		t.Fatalf("install failed: %v\n%s", err, stderr)
+	}
+	if got := mustRead(t, filepath.Join(f.target, "loupe")); got != standInBinary("1.0.0") {
+		t.Errorf("installed binary = %q, want the pinned release", got)
+	}
+	if !strings.Contains(stdout, "Antigravity: skipped, the v1.0.0 archive has no loupe skills") {
+		t.Errorf("stdout does not say why the skills were skipped:\n%s", stdout)
+	}
+	if got := mustRead(t, filepath.Join(skills, "human-decide", "SKILL.md")); got != "old human-decide\n" {
+		t.Errorf("human-decide = %q, want the copy in place kept", got)
+	}
+}
+
+// A skills directory the script cannot write to keeps the binary and the other agents, says what to run, and fails.
+func TestInstallScriptAntigravityFailureIsContained(t *testing.T) {
+	f := newInstallFixture(t)
+	f.latest(t)
+	agents, env := f.withAgents(t, "pi")
+	skills := f.withAntigravity(t)
+	if err := os.MkdirAll(skills, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
+
+	_, stderr, err := f.run(t, env...)
+	if err == nil {
+		t.Fatalf("the script exited 0, want 1. stderr:\n%s", stderr)
+	}
+	if got := mustRead(t, filepath.Join(f.target, "loupe")); got != standInBinary("1.2.3") {
+		t.Errorf("installed binary = %q, want it kept", got)
+	}
+	for _, want := range []string{"error: could not set up the loupe plugin for Antigravity", "fix: run ", "LOUPE_VERSION=1.2.3 LOUPE_INSTALL_DIR='" + f.target + "' sh"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not say %q:\n%s", want, stderr)
+		}
+	}
+	if agents.installed(t, "pi") == "" {
+		t.Error("Pi got no plugin after Antigravity failed")
+	}
+}
+
+func TestInstallScriptUninstallAntigravity(t *testing.T) {
+	f := newInstallFixture(t)
+	f.placeExisting(t)
+	skills := f.withAntigravity(t)
+	f.seedAntigravity(t, skills)
+
+	stdout, stderr, err := f.run(t, "LOUPE_UNINSTALL=1")
+	if err != nil {
+		t.Fatalf("uninstall failed: %v\n%s", err, stderr)
+	}
+	if got := listDir(t, skills); got != "mine:" {
+		t.Errorf("skills directory holds %s, want only the user's own skill", got)
+	}
+	if !strings.Contains(stdout, "Antigravity: removed the loupe skills") {
+		t.Errorf("stdout does not say the skills were removed:\n%s", stdout)
+	}
+
+	stdout, stderr, err = f.run(t, "LOUPE_UNINSTALL=1")
+	if err != nil {
+		t.Fatalf("second uninstall failed: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stdout, "Antigravity: no loupe skills") {
+		t.Errorf("stdout does not say there were no skills:\n%s", stdout)
+	}
+}
+
+func TestInstallScriptUninstallAntigravityFailureKeepsTheBinary(t *testing.T) {
+	f := newInstallFixture(t)
+	existing := f.placeExisting(t)
+	skills := f.withAntigravity(t)
+	f.seedAntigravity(t, skills)
+	if err := os.Chmod(skills, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
+
+	_, stderr, err := f.run(t, "LOUPE_UNINSTALL=1")
+	if err == nil {
+		t.Fatalf("the script exited 0, want 1. stderr:\n%s", stderr)
+	}
+	for _, want := range []string{"error: could not remove the loupe plugin from Antigravity", `fix: run rm -rf "$HOME/.gemini/config/skills/human-decide" "$HOME/.gemini/config/skills/human-review"`} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not say %q:\n%s", want, stderr)
+		}
+	}
+	if got := mustRead(t, filepath.Join(f.target, "loupe")); got != existing {
+		t.Errorf("binary = %q, want it kept", got)
+	}
+}
+
+// A person pastes the fix line, so a quote in the install directory MUST stay inside the one argument.
+func TestInstallScriptAntigravityFixLineQuotesTheDir(t *testing.T) {
+	f := newInstallFixture(t)
+	f.latest(t)
+	dir := filepath.Join(f.home, "o'brien", "bin")
+	skills := f.withAntigravity(t)
+	if err := os.MkdirAll(skills, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
+
+	_, stderr, err := f.run(t, "LOUPE_INSTALL_DIR="+dir)
+	if err == nil {
+		t.Fatalf("the script exited 0, want 1. stderr:\n%s", stderr)
+	}
+	if want := "LOUPE_INSTALL_DIR='" + strings.ReplaceAll(dir, "'", `'\''`) + "' sh"; !strings.Contains(stderr, want) {
+		t.Errorf("stderr does not say %q:\n%s", want, stderr)
 	}
 }

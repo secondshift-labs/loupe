@@ -11,6 +11,8 @@ loupe lets developers who review code with an AI agent decide each of the agent'
 
 A review agent that posts straight to GitHub puts unread comments under your name. With loupe, the agent files its findings into a local draft instead. You accept, rewrite or drop each finding in a terminal review window, write the review's opening, and confirm once to post a single GitHub review. For local work, such as uncommitted changes, a plan or a spec, you decide the findings the same way, and loupe returns your decisions to the agent that applies them.
 
+loupe's agent skills install into Claude Code, Codex, Pi and Antigravity.
+
 ![Deciding each finding, then writing the review's opening sentence and sending it with one key.](docs/assets/walkthrough.gif)
 
 ## Quick start
@@ -21,7 +23,7 @@ Install the binary and the agent plugin:
 curl -fsSL https://secondshift-labs.github.io/loupe/install.sh | sh
 ```
 
-The script checks the download against the release's checksum and puts `loupe` in `~/.local/bin`. Then it installs the agent plugin, at the same release, into each of Claude Code, Codex and Pi that it finds on your `PATH`. loupe runs on Linux and macOS, on amd64 and arm64, and needs `git`. `loupe update` updates the binary and the plugins together, and `loupe uninstall` removes both and keeps your review runs. [Install](docs/install.md) covers the script's options, mise, release archives and GitHub Actions.
+The script checks the download against the release's checksum and puts `loupe` in `~/.local/bin`. Then it installs the agent plugin, at the same release, into each of Claude Code, Codex and Pi that it finds on your `PATH`, and copies its skills into Antigravity when `~/.gemini/config/` exists. loupe runs on Linux and macOS, on amd64 and arm64, and needs `git`. `loupe update` updates the binary and the plugins together, and `loupe uninstall` removes both and keeps your review runs. [Install](docs/install.md) covers the script's options, mise, release archives and GitHub Actions.
 
 Then start your agent in a clone of the repository and ask it for a review:
 

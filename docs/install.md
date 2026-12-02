@@ -16,6 +16,8 @@ The script downloads the latest release for your platform, checks it against the
 
 Then it installs or updates [the agent plugin](#the-agent-plugin) for each of Claude Code, Codex and Pi that it finds on your `PATH`, at the same release as the binary. A plugin from `main` or another release is replaced, so each agent keeps one copy. A Claude Code or Codex marketplace that points at a local directory, as `mise run link` leaves one, is left alone. The script prints one line for each agent. A running agent session loads the new plugin when it restarts. When an agent's step fails, the script prints that agent's manual commands and exits 1, and the binary and the other agents stay installed.
 
+When `~/.gemini/config/` exists, the script also copies the plugin's two skills into [Antigravity](#antigravity)'s global skills directory, `~/.gemini/config/skills/`, from the same release archive as the binary. Each run replaces both skill folders whole, and leaves every other skill there alone.
+
 | Variable | What it does |
 | :--- | :--- |
 | `LOUPE_VERSION` | Installs this release instead of the latest, with or without the leading `v`. |
@@ -107,7 +109,7 @@ To return to the release, run the install script again with no pin. It moves the
 
 ## The agent plugin
 
-One plugin serves Claude Code, Codex and Pi. Its `human-review` skill is the workflow that a review skill or agent follows. The agent captures the pull request, files findings, hands the run to you and answers your send-back notes. Its `human-decide` skill is the same workflow for local work: the agent captures uncommitted changes, a plan or a spec, files findings with the change it proposes, hands the run to you, and applies what you return. The plugin brings no review method of its own.
+One plugin serves Claude Code, Codex and Pi, and Antigravity gets its two skills. Its `human-review` skill is the workflow that a review skill or agent follows. The agent captures the pull request, files findings, hands the run to you and answers your send-back notes. Its `human-decide` skill is the same workflow for local work: the agent captures uncommitted changes, a plan or a spec, files findings with the change it proposes, hands the run to you, and applies what you return. The plugin brings no review method of its own.
 
 To connect a review skill you already have, see [the review workflow](review-workflow.md#adapting-a-review-skill-you-already-have).
 
@@ -142,6 +144,19 @@ pi install git:github.com/secondshift-labs/loupe@v0.26.0
 ```
 <!-- x-release-please-end -->
 
+### Antigravity
+
+Antigravity has no plugin manager, so each release archive carries the two skills under `plugin/skills/`. To install them by hand, download and verify the archive as [From a release archive](#from-a-release-archive) shows, then run these commands in the same directory. Rerun them with each new release.
+
+```sh
+tar -xzf "$archive" plugin/skills
+mkdir -p ~/.gemini/config/skills
+rm -rf ~/.gemini/config/skills/human-decide ~/.gemini/config/skills/human-review
+cp -R plugin/skills/human-decide plugin/skills/human-review ~/.gemini/config/skills/
+```
+
+The skills go only into `~/.gemini/config/skills/`. Codex and Pi already read `~/.agents/skills/`, so a copy there would load the skills twice for them.
+
 ### Removing the plugin by hand
 
 `loupe uninstall` removes the plugin for you. For a binary from mise or a release archive, remove it from each agent with these commands:
@@ -150,6 +165,7 @@ pi install git:github.com/secondshift-labs/loupe@v0.26.0
 claude plugin marketplace remove loupe
 codex plugin marketplace remove loupe
 pi remove git:github.com/secondshift-labs/loupe
+rm -rf ~/.gemini/config/skills/human-decide ~/.gemini/config/skills/human-review
 ```
 
 Pi keys a plugin by its repository. A Pi plugin installed before loupe moved to secondshift-labs MUST be removed with `pi remove git:github.com/eriksaulnier/loupe` instead.

@@ -298,8 +298,10 @@ antigravity_found() {
 # staged beside its target and swapped in, so a failed copy leaves the one in place, and a dropped file goes with it.
 sync_antigravity() {
 	skills=$HOME/.gemini/config/skills
-	# The directory goes in too, or the fix would put a second loupe in ~/.local/bin.
-	manual="curl -fsSL $script_url | LOUPE_VERSION=$version LOUPE_INSTALL_DIR='$dir' sh"
+	# The directory goes in too, or the fix would put a second loupe in ~/.local/bin. Its quotes are escaped so that a
+	# pasted line keeps it one argument.
+	quoted_dir=$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")
+	manual="curl -fsSL $script_url | LOUPE_VERSION=$version LOUPE_INSTALL_DIR='$quoted_dir' sh"
 	if ! tar -tzf "$tmp/$archive" | grep -q '^plugin/skills/'; then
 		printf 'Antigravity: skipped, the %s archive has no loupe skills\n' "$tag"
 		return 0

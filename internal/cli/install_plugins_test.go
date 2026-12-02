@@ -927,3 +927,23 @@ func TestInstallScriptUninstallAntigravityFailureKeepsTheBinary(t *testing.T) {
 		t.Errorf("binary = %q, want it kept", got)
 	}
 }
+
+// A person pastes the fix line, so a quote in the install directory MUST stay inside the one argument.
+func TestInstallScriptAntigravityFixLineQuotesTheDir(t *testing.T) {
+	f := newInstallFixture(t)
+	f.latest(t)
+	dir := filepath.Join(f.home, "o'brien", "bin")
+	skills := f.withAntigravity(t)
+	if err := os.MkdirAll(skills, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
+
+	_, stderr, err := f.run(t, "LOUPE_INSTALL_DIR="+dir)
+	if err == nil {
+		t.Fatalf("the script exited 0, want 1. stderr:\n%s", stderr)
+	}
+	if want := "LOUPE_INSTALL_DIR='" + strings.ReplaceAll(dir, "'", `'\''`) + "' sh"; !strings.Contains(stderr, want) {
+		t.Errorf("stderr does not say %q:\n%s", want, stderr)
+	}
+}

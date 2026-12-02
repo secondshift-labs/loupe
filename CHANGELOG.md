@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.27.0](https://github.com/secondshift-labs/loupe/compare/v0.26.0...v0.27.0) (2026-12-02)
+
+
+### Features
+
+* carry a reviewer's lenses on each finding ([#164](https://github.com/secondshift-labs/loupe/issues/164)) ([63db702](https://github.com/secondshift-labs/loupe/commit/63db70221a2160f3b79470a3cd51d15a02005738))
+* **install:** install the loupe skills into antigravity ([#168](https://github.com/secondshift-labs/loupe/issues/168)) ([d127613](https://github.com/secondshift-labs/loupe/commit/d127613915c05a870852dbfb6745305cbbe3b11b))
+* show the review's risk and lenses on the published review ([#165](https://github.com/secondshift-labs/loupe/issues/165)) ([f5d4811](https://github.com/secondshift-labs/loupe/commit/f5d4811951e85a550128ee12890427e6a8578c26))
+
 ## [0.26.0](https://github.com/secondshift-labs/loupe/compare/v0.25.2...v0.26.0) (2026-11-20)
 
 

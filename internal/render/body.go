@@ -41,6 +41,17 @@ type Input struct {
 	Sticky *StickyInput
 	// Assessments rides in the findings record only, so the next round can carry an open finding forward.
 	Assessments []RecordAssessment
+	// Lenses are the ways of reviewing that ran, and Risk the reviewer's verdict on the change. Both render in the
+	// context block, from these fields and never from the summary, which an attended review does not post.
+	Lenses []string
+	Risk   *Risk
+}
+
+// Risk is the reviewer's tier and its one-line reasons. Publish has checked the tier, the reasons and each lens, so
+// they are written as they are.
+type Risk struct {
+	Tier    string
+	Reasons []string
 }
 
 type Finding struct {
@@ -112,7 +123,11 @@ func Body(in Input) string {
 	if in.Sticky != nil {
 		summary = trimmedLines(summary)
 	}
-	head := []string{chips.row()}
+	row := chips.row()
+	if in.Risk != nil {
+		row += " " + riskGauge(in.Risk.Tier)
+	}
+	head := []string{row}
 	if summary != "" {
 		head = append(head, summary)
 	}
@@ -126,6 +141,9 @@ func Body(in Input) string {
 	}
 	if len(open) > 0 {
 		blocks = append(blocks, carriedSection(open, in))
+	}
+	if context := contextBlock(in); context != "" {
+		blocks = append(blocks, context)
 	}
 
 	census := [4]int{}
@@ -163,6 +181,9 @@ func Body(in Input) string {
 			}
 		}
 		suffix = fmt.Sprintf(" carried=%d carriedblocking=%d", len(open), carriedBlocking)
+	}
+	if in.Risk != nil {
+		suffix += " risk=" + in.Risk.Tier
 	}
 	if in.Sticky != nil {
 		suffix += fmt.Sprintf(" sticky=%d", in.Sticky.Rounds)
@@ -399,7 +420,24 @@ func pillAt(base, word string) string {
 // Markdown, where a pill would otherwise be a line of HTML. Only the <summary> lines loupe generates are touched, so
 // authored text, fenced or not, keeps its bytes.
 func PillsAsWords(body string) string {
-	return markdown.MapSummaryLines(body, pillWords().Replace)
+	body = markdown.MapSummaryLines(body, pillWords().Replace)
+	// A gauge also sits in the top line, which is no summary, so every line outside a fence is read.
+	gauges := gaugeWords()
+	lines, structural := markdown.StructuralLines(body)
+	for i, line := range lines {
+		if structural[i] {
+			lines[i] = gauges.Replace(line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func gaugeWords() *strings.Replacer {
+	pairs := make([]string, 0, 2*len(riskWords))
+	for tier, word := range riskWords {
+		pairs = append(pairs, riskGauge(tier), "["+word+"]")
+	}
+	return strings.NewReplacer(pairs...)
 }
 
 // CommentPillsAsWords is PillsAsWords for an inline comment, whose row is its first line.
@@ -702,4 +740,46 @@ func lensChips(lenses []string) string {
 		chips[i] = "`" + lens + "`"
 	}
 	return strings.Join(chips, " ")
+}
+
+// riskWords are each tier's words: the gauge's alt text and what a terminal shows in its place.
+var riskWords = map[string]string{"high": "high risk", "not-high": "risk not high", "unknown": "risk unknown"}
+
+// riskGauge is the tier's gauge, hotlinked beside the severity pills. It is drawn at a code chip's height on a chip's
+// ground, so it lines up with the count chips in the top line. Publish checks the tier, so it names a file that exists.
+func riskGauge(tier string) string {
+	base := pillBase + "risk-" + tier
+	return `<picture><source media="(prefers-color-scheme: dark)" srcset="` + base + `-dark.svg">` +
+		`<img src="` + base + `.svg" alt="` + riskWords[tier] + `" height="21" align="absmiddle"></picture>`
+}
+
+// contextBlock is the review's context, one block after the sections so it never sits ahead of Must fix, and outside
+// the footer so the footer's read-back is unchanged. A collapsed sticky round keeps its sections, so it keeps this too,
+// although it drops the top line's gauge. The summary line holds counts only, so eight long lenses cannot stretch it;
+// the lenses and the reasons wrap freely inside.
+func contextBlock(in Input) string {
+	lensLine := ""
+	if len(in.Lenses) > 0 {
+		lensLine = "**Lenses:** " + lensChips(in.Lenses)
+	}
+	if in.Risk == nil {
+		return lensLine
+	}
+	gauge := riskGauge(in.Risk.Tier)
+	if lensLine == "" && len(in.Risk.Reasons) == 0 {
+		return gauge
+	}
+	head := []string{gauge}
+	var inside []string
+	if n := len(in.Risk.Reasons); n > 0 {
+		head = append(head, fmt.Sprintf("%d %s", n, plural(n, "reason", "reasons")))
+	}
+	if n := len(in.Lenses); n > 0 {
+		head = append(head, fmt.Sprintf("%d %s", n, plural(n, "lens", "lenses")))
+		inside = append(inside, lensLine)
+	}
+	if len(in.Risk.Reasons) > 0 {
+		inside = append(inside, "- "+strings.Join(in.Risk.Reasons, "\n- "))
+	}
+	return "<details>\n<summary>" + strings.Join(head, " · ") + "</summary>\n\n" + strings.Join(inside, "\n\n") + "\n\n</details>"
 }

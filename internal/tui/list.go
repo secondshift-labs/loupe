@@ -486,7 +486,7 @@ func commandRows(indent, head, arg string, width int) []string {
 // wrapped lines hang under its text. Other lines wrap as prose; blank lines are dropped.
 func (m *Model) summaryLines(width int) []string {
 	if strings.TrimSpace(m.draft.Summary) == "" {
-		return []string{m.styles.Overlay().Render("No summary")}
+		return append([]string{m.styles.Overlay().Render("No summary")}, m.contextLines(width)...)
 	}
 	bullet := m.styles.Bullet()
 	var out []string
@@ -508,12 +508,57 @@ func (m *Model) summaryLines(width int) []string {
 			out = append(out, m.styles.Text().Render(w))
 		}
 	}
+	return append(out, m.contextLines(width)...)
+}
+
+// contextLines are the review's context under the summary, parted from it by a blank line, as the review window parts
+// its sections, so it does not read as more summary: a labeled block whose reasons hang under the risk tier, in the gauge's color, and whose lenses line up with
+// them. The reasons publish under the human's name, so they are read here while the human decides, not first at the
+// confirmation.
+func (m *Model) contextLines(width int) []string {
+	s, d := m.styles, m.draft
+	if d.Risk == nil && len(d.Lenses) == 0 {
+		return nil
+	}
+	const label = 8
+	pad := strings.Repeat(" ", label)
+	room := max(1, width-label)
+	head := func(name string) string { return s.Overlay().Render(name + strings.Repeat(" ", label-len(name))) }
+	out := []string{""}
+	if r := d.Risk; r != nil {
+		out = append(out, head("risk")+s.RiskTone(r.Tier).Render(render.ForDisplay(render.OneLine(r.Tier))))
+		for _, reason := range r.Reasons {
+			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+render.OneLine(reason)), room, "  "), "\n")
+			wrapped[0] = strings.TrimPrefix(wrapped[0], "  ")
+			for _, w := range wrapped {
+				out = append(out, pad+s.Text().Render(w))
+			}
+		}
+	}
+	if len(d.Lenses) > 0 {
+		names := make([]string, len(d.Lenses))
+		for i, lens := range d.Lenses {
+			names[i] = render.ForDisplay(render.OneLine(lens))
+		}
+		for n, w := range strings.Split(s.Wrap(strings.Join(names, " "+m.glyphs.Sep+" "), room, ""), "\n") {
+			lead := pad
+			if n == 0 {
+				lead = head("lenses")
+			}
+			out = append(out, lead+s.Secondary().Render(w))
+		}
+	}
 	return out
 }
 
-// collapsedSummary is the summary's first line, marked when more follows.
+// collapsedSummary is the summary's first line, marked when more follows. A run with a risk leads with its tier, the
+// one part of the context that must stay in sight while the pane is collapsed.
 func (m *Model) collapsedSummary(full []string, width int) []string {
 	first := full[0]
+	if r := m.draft.Risk; r != nil {
+		first = m.styles.Overlay().Render("risk ") + m.styles.RiskTone(r.Tier).Render(render.ForDisplay(render.OneLine(r.Tier))) +
+			m.styles.Overlay().Render(" "+m.glyphs.Sep+" ") + first
+	}
 	if len(full) > 1 {
 		first = m.styles.TruncRight(first+" "+m.glyphs.Ellipsis, width)
 	}

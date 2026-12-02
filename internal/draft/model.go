@@ -7,7 +7,7 @@ import (
 )
 
 // Bump on any field change, so an older loupe refuses the file instead of dropping fields (docs/versioning.md).
-const SchemaVersion = 9
+const SchemaVersion = 10
 
 // Rules configures which fields and input forms a mutator accepts. The zero value is today's PR behavior.
 type Rules struct {
@@ -54,6 +54,10 @@ type Draft struct {
 	Summary string `json:"summary"`
 	// Verdict is the action the agent would publish with. It sets where the publish step starts, never the action sent.
 	Verdict string `json:"verdict,omitempty"`
+	// Lenses are the ways of reviewing that ran over the change, as the reviewer names them.
+	Lenses []string `json:"lenses,omitempty"`
+	// Risk is the reviewer's verdict on the whole change. loupe shows and publishes it and computes nothing from it.
+	Risk *Risk `json:"risk,omitempty"`
 	// Findings is append-only so ids are never reused.
 	Findings []Finding `json:"findings"`
 	// Decisions is keyed by finding id, at most one per finding.

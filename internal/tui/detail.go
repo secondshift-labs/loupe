@@ -62,7 +62,7 @@ func (m *Model) refreshDetail() error {
 		return err
 	}
 	// docs/tui-design.md fixes this order in both modes: state, location, the finding's case, the proposed change,
-	// impact and references, then the conversation.
+	// impact, references and lenses, then the conversation.
 	block := func(lines []string) {
 		if lines != nil {
 			doc = append(append(doc, ""), lines...)
@@ -80,7 +80,7 @@ func (m *Model) refreshDetail() error {
 	for _, option := range sections.options {
 		block(option)
 	}
-	for _, s := range [][]string{sections.fix, sections.impact, sections.references} {
+	for _, s := range [][]string{sections.fix, sections.impact, sections.references, sections.lenses} {
 		block(s)
 	}
 	for _, note := range sections.notes {
@@ -118,59 +118,31 @@ func (m *Model) pinnedHead(rows, notice int) []string {
 }
 
 // metaLines are the finding's attributes in reading order, broken only between them so a narrow window never clips
-// one: severity, blocking, label, confidence, verification, lenses, and general for a finding with no location. Each
-// lens is a part of its own, so a long list breaks between lenses, and the separator joins two lenses on one line.
+// one: severity, blocking, label, confidence, verification, and general for a finding with no location.
 func (m *Model) metaLines(f draft.Finding, width int) []string {
 	s := m.styles
-	var parts []metaPart
-	add := func(text string) { parts = append(parts, metaPart{text: text, join: "  "}) }
+	var parts []string
 	if f.Severity != "" {
-		add(s.SeverityPill(render.ForDisplay(render.OneLine(f.Severity)), 0))
+		parts = append(parts, s.SeverityPill(render.ForDisplay(render.OneLine(f.Severity)), 0))
 	}
 	if f.Blocking {
-		add(s.Tag(m.glyphs.Blocking+" blocking", true))
+		parts = append(parts, s.Tag(m.glyphs.Blocking+" blocking", true))
 	}
 	if f.Label != "" {
-		add(s.Tag(render.ForDisplay(render.OneLine(f.Label)), false))
+		parts = append(parts, s.Tag(render.ForDisplay(render.OneLine(f.Label)), false))
 	}
 	if scale := s.ConfidenceScale(f.Confidence); scale != "" {
-		add(s.Secondary().Render("confidence ") + scale)
+		parts = append(parts, s.Secondary().Render("confidence ")+scale)
 	} else if f.Confidence != "" {
-		add(s.Secondary().Render("confidence " + render.ForDisplay(f.Confidence)))
+		parts = append(parts, s.Secondary().Render("confidence "+render.ForDisplay(f.Confidence)))
 	}
 	if f.Verified != "" {
-		add(s.Verified(render.ForDisplay(f.Verified)))
-	}
-	for i, lens := range f.Lenses {
-		lens = render.ForDisplay(render.OneLine(lens))
-		if i == 0 {
-			add(s.Secondary().Render("lenses " + lens))
-			continue
-		}
-		parts = append(parts, metaPart{text: s.Secondary().Render(lens), join: s.Secondary().Render(" " + m.glyphs.Sep + " ")})
+		parts = append(parts, s.Verified(render.ForDisplay(f.Verified)))
 	}
 	if f.Location == nil {
-		add(s.Tag("general", false))
+		parts = append(parts, s.Tag("general", false))
 	}
-	var lines []string
-	line := ""
-	for _, p := range parts {
-		switch {
-		case line == "":
-			line = p.text
-		case style.Width(line)+style.Width(p.join)+style.Width(p.text) <= width:
-			line += p.join + p.text
-		default:
-			lines = append(lines, line)
-			line = p.text
-		}
-	}
-	return append(lines, line)
-}
-
-// metaPart is one attribute of a finding's meta and what joins it to the attribute before it on the same line.
-type metaPart struct {
-	text, join string
+	return m.partLines(parts, 2, width)
 }
 
 // codePane is a location's lines in a nested pane: the path in its border, the filename bright, and what the
@@ -334,7 +306,7 @@ func (m *Model) partLines(parts []string, gap, width int) []string {
 // detailSections are a finding's blocks, each one drawn as a section (docs/tui-design.md). A nil field is a block the
 // finding does not have.
 type detailSections struct {
-	withdrawn, why, change, fix, impact, references []string
+	withdrawn, why, change, fix, impact, references, lenses []string
 	// options are a choice finding's sections, one per option, in place of change.
 	options [][]string
 	notes   [][]string
@@ -434,6 +406,25 @@ func (m *Model) findingSections(f draft.Finding, width int) (detailSections, err
 			}
 		}
 		out.references = section(style.ToneAccent, "References", refs)
+	}
+	if len(f.Lenses) > 0 {
+		// Dimmed like the references, since the lenses say how the finding was found, not what it is. A long list
+		// wraps between lenses, so a separator only ever sits between two lenses on one line.
+		var lines []string
+		line, sep := "", " "+m.glyphs.Sep+" "
+		for _, lens := range f.Lenses {
+			lens = render.ForDisplay(render.OneLine(lens))
+			switch {
+			case line == "":
+				line = lens
+			case style.Width(line+sep+lens) <= max(1, width-2):
+				line += sep + lens
+			default:
+				lines = append(lines, m.styles.Dim.Render(line))
+				line = lens
+			}
+		}
+		out.lenses = section(style.ToneAccent, "Lenses", append(lines, m.styles.Dim.Render(line)))
 	}
 	out.notes = m.noteThreads(f, width, tone)
 	return out, nil

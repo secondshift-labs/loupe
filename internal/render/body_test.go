@@ -648,14 +648,20 @@ func TestBlankFieldsRenderNothing(t *testing.T) {
 
 // pinnedPills is the sha256 of every file under assets/review/v1, which published reviews hotlink.
 var pinnedPills = map[string]string{
-	"critical-dark.svg": "2809d03e835084a4a3aec5b745fad34d1c2ea1757ae2e2248050b7f8ea7440e0",
-	"critical.svg":      "1fe2b187384cb841f20a30e25e4bf96222b39c65dbdff9632e041389b56cae63",
-	"major-dark.svg":    "7be8d2e55ea5091fa50b884a5689a80d8a8a6af21e507770ae7a8177205ce51c",
-	"major.svg":         "3c13aeb677be30ab40117aeeaa3d66eca148b770726b0c6357a1b6fa794c1531",
-	"minor-dark.svg":    "1877f59b3e9b0a393e5593969637d96c702c4bc059f707515bcf309b9d925709",
-	"minor.svg":         "42b1a8972ae8e64c94ebcedcf5394093a7bbb2564cfc753e1d291c1a671d9e50",
-	"trivial-dark.svg":  "1b4a3dfbf68a61984abfffeaf9281dcf502b8718c22f212192cd660fa41785b1",
-	"trivial.svg":       "6701990c2187f74e149dd5160ccfc602100568a2f96219fd53ddb8db64e1e734",
+	"critical-dark.svg":      "2809d03e835084a4a3aec5b745fad34d1c2ea1757ae2e2248050b7f8ea7440e0",
+	"critical.svg":           "1fe2b187384cb841f20a30e25e4bf96222b39c65dbdff9632e041389b56cae63",
+	"major-dark.svg":         "7be8d2e55ea5091fa50b884a5689a80d8a8a6af21e507770ae7a8177205ce51c",
+	"major.svg":              "3c13aeb677be30ab40117aeeaa3d66eca148b770726b0c6357a1b6fa794c1531",
+	"minor-dark.svg":         "1877f59b3e9b0a393e5593969637d96c702c4bc059f707515bcf309b9d925709",
+	"minor.svg":              "42b1a8972ae8e64c94ebcedcf5394093a7bbb2564cfc753e1d291c1a671d9e50",
+	"risk-high-dark.svg":     "80ca28d2539bedc34bbc6cc10e1123b4ec7a80beab4c2343502b639d12b79c79",
+	"risk-high.svg":          "0bfb01852564fe1eed415218d9024ef4e6225144a22e8c56e6e369c84b9dfb14",
+	"risk-not-high-dark.svg": "cb4a73e26589a17496c11983d941cba51c9a0250462daae46a625a854f272430",
+	"risk-not-high.svg":      "9e0cb2c3b09d1504604b2b1958eee9663a5ec1bf5802d7fe69c0f9bf94a4293b",
+	"risk-unknown-dark.svg":  "4c7de8647f41a520c0a2f0aa2d583fb8f64c92bb94cfbc69347eb05a5596c061",
+	"risk-unknown.svg":       "b3d80616aa18e1f03b5a082afa3f58218e1e15cf3df30b5d4c44af7605b0d1ef",
+	"trivial-dark.svg":       "1b4a3dfbf68a61984abfffeaf9281dcf502b8718c22f212192cd660fa41785b1",
+	"trivial.svg":            "6701990c2187f74e149dd5160ccfc602100568a2f96219fd53ddb8db64e1e734",
 }
 
 // The chips row leads the body and the opening prose follows it, so the blocking count is the first thing a reader

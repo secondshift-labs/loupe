@@ -111,6 +111,15 @@ func Build(in BuildInput) (Envelope, error) {
 	if err := markdown.FindingIDs(note, markdown.Note, "reword --note and run loupe publish again"); err != nil {
 		return Envelope{}, err
 	}
+	// The context block writes lenses, the tier and the reasons as they are, so a hand-edited draft is checked again.
+	lenses, err := draft.NormalizeLenses(d.Lenses, "lenses", "loupe summary --from -")
+	if err != nil {
+		return Envelope{}, err
+	}
+	risk, err := draft.CheckRisk(d.Risk, "loupe summary --from -")
+	if err != nil {
+		return Envelope{}, err
+	}
 	for _, f := range included {
 		if err := markdown.Check(f.Body, markdown.Body, fmt.Sprintf("loupe edit %s --from -", f.ID)); err != nil {
 			return Envelope{}, err
@@ -149,6 +158,10 @@ func Build(in BuildInput) (Envelope, error) {
 	r := render.Input{Owner: target.Owner, Repo: target.Repo, Number: target.Number, Round: in.Round, HeadSHA: target.HeadSHA,
 		Inline: in.Inline, Summary: opening, Digest: env.Digest, PublicationID: env.PublicationID, Source: target.Source, Model: target.Model, Unattended: in.Unattended}
 	r.Assessments = recordAssessments(d.Assessments)
+	r.Lenses = lenses
+	if risk != nil {
+		r.Risk = &render.Risk{Tier: risk.Tier, Reasons: risk.Reasons}
+	}
 	gate := draft.GateCountsOf(d)
 	r.Excluded, r.Withdrawn, r.Reinstated, r.Regraded = gate.Excluded, gate.Withdrawn, gate.Reinstated, gate.Regraded
 	for _, f := range included {

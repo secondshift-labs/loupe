@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,7 +26,9 @@ An unattended publication has no such person, and there the summary is the revie
 
 Input (--from <file>, or --from - for stdin):
 
-  {"summary": "Markdown", "verdict": "approve"}
+  {"summary": "Markdown", "verdict": "approve",
+   "lenses": ["security", "correctness"],
+   "risk": {"tier": "high", "reasons": ["Changes how code is deployed"]}}
 
 --body <text> sets the summary directly and cannot be combined with --from. The summary must
 pass the Markdown allowlist and may be empty. On every run it refuses a finding id, f- and
@@ -43,6 +47,18 @@ request-changes, and request-changes with no blocking finding left turns into co
 sets the action that is published. Each agent call sets the summary and the verdict together,
 so a call without a verdict clears the one before. A --by human call cannot set one and keeps
 the agent's. A local run takes no verdict.
+
+"lenses" and "risk" in the input are the review's context. The published review shows the tier
+as a gauge in its top line and the rest in a block above its footer, and loupe review shows it
+all under the summary while the human decides.
+lenses are the ways of reviewing that ran: at most 8, each matching ^[a-z0-9][a-z0-9-]{0,39}$,
+repeats dropped and order kept. risk is the reviewer's verdict on the whole change: tier is
+high, not-high or unknown, and reasons holds at most 10 entries, each one line of at most 200
+characters that passes the Markdown allowlist and names no finding id. loupe gives neither a
+meaning. Like the verdict, each agent call sets them, so a call without them clears the ones
+before. A --by human call changes only the keys it names: a value replaces the agent's, null
+clears it, and an absent key keeps it, so the human can correct what publishes under their
+name. They have no flag, and a local run takes them too.
 
 Result (--json):
   {"loupe": 1, "ok": true, "command": "summary", "run": "owner/repo#123@1",
@@ -68,9 +84,36 @@ func newSummaryCmd(deps Deps) *cobra.Command {
 	return cmd
 }
 
+// Lenses and Risk stay raw so a human call can tell a null, which clears, from an absent key, which keeps.
 type summaryInput struct {
-	Summary *string `json:"summary"`
-	Verdict *string `json:"verdict"`
+	Summary *string         `json:"summary"`
+	Verdict *string         `json:"verdict"`
+	Lenses  json.RawMessage `json:"lenses"`
+	Risk    json.RawMessage `json:"risk"`
+}
+
+// contextOf decodes the context keys with the same strict rules as the rest of the input.
+func contextOf(in summaryInput) (draft.Context, error) {
+	c := draft.Context{SetLenses: in.Lenses != nil, SetRisk: in.Risk != nil}
+	decode := func(raw json.RawMessage, dst any) error {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(dst); err != nil {
+			return malformed(err, len(raw), "see loupe summary --help for the input shape")
+		}
+		return nil
+	}
+	if c.SetLenses {
+		if err := decode(in.Lenses, &c.Lenses); err != nil {
+			return c, err
+		}
+	}
+	if c.SetRisk {
+		if err := decode(in.Risk, &c.Risk); err != nil {
+			return c, err
+		}
+	}
+	return c, nil
 }
 
 var verdictValues = strings.Join(publish.Actions[:len(publish.Actions)-1], ", ") + " or " + publish.Actions[len(publish.Actions)-1]
@@ -116,6 +159,7 @@ func runSummary(cmd *cobra.Command, deps Deps) error {
 		return err
 	}
 	summary, _ := cmd.Flags().GetString("body")
+	var context draft.Context
 	if cmd.Flags().Changed("from") {
 		from, _ := cmd.Flags().GetString("from")
 		var in summaryInput
@@ -132,8 +176,14 @@ func runSummary(cmd *cobra.Command, deps Deps) error {
 			}
 			verdict = *in.Verdict
 		}
+		if context, err = contextOf(in); err != nil {
+			return err
+		}
 	}
 	d, err := draft.Mutate(dir, "summary", expectVersion, deps.Getenv, func(d *draft.Draft) error {
+		if err := draft.SetContext(d, context, by); err != nil {
+			return err
+		}
 		return draft.SetSummary(d, summary, verdict, expectFindings, by)
 	})
 	if err != nil {

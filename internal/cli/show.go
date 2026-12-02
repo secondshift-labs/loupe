@@ -26,7 +26,8 @@ pending and no note is open. The digest is the SHA-256 of the publishable set, t
 will appear in the published review's hidden marker.
 
 verdict is the action the agent recommended with loupe summary --verdict, and is absent when it
-gave none.
+gave none. lenses and risk are the review's context from loupe summary, each absent when the
+agent gave none.
 
 Result (--json):
   {"loupe": 1, "ok": true, "command": "show", "run": "owner/repo#123@1",
@@ -34,6 +35,8 @@ Result (--json):
    "schema": 4,
    "summary": "Markdown",
    "verdict": "approve",
+   "lenses": ["security", "correctness"],
+   "risk": {"tier": "high", "reasons": ["Changes how code is deployed"]},
    "findings": [{"id": "f-001", "rev": 1, "title": "...", "body": "...",
                  "location": {"path": "src/a.go", "side": "RIGHT", "line": 88},
                  "general": false, "label": "issue", "blocking": true, "by": "agent",
@@ -191,6 +194,12 @@ func runShow(cmd *cobra.Command, deps Deps) error {
 		}
 		if d.Verdict != "" {
 			payload["verdict"] = d.Verdict
+		}
+		if d.Lenses != nil {
+			payload["lenses"] = d.Lenses
+		}
+		if d.Risk != nil {
+			payload["risk"] = d.Risk
 		}
 		// The keys appear only once something was assessed, as they do in the draft on disk.
 		if len(d.Assessments) > 0 {
@@ -665,6 +674,16 @@ func printShow(deps Deps, ref run.Ref, target run.Target, d *draft.Draft, dispos
 		fmt.Fprintf(&b, "%s\n", s.Dim.Render("  (none)"))
 	} else {
 		fmt.Fprintf(&b, "%s\n", s.Wrap(summary, width, "  "))
+	}
+	// The review window sends a human here when its summary pane clips, so the context the pane holds is printed too.
+	if r := d.Risk; r != nil {
+		fmt.Fprintf(&b, "%s\n", s.Wrap("risk "+oneLine(r.Tier), width, "  "))
+		for _, reason := range r.Reasons {
+			fmt.Fprintf(&b, "%s\n", s.Wrap("- "+oneLine(reason), width, "    "))
+		}
+	}
+	if len(d.Lenses) > 0 {
+		fmt.Fprintf(&b, "%s\n", s.Dim.Render(s.Wrap("lenses "+oneLine(strings.Join(d.Lenses, " · ")), width, "  ")))
 	}
 
 	fmt.Fprintf(&b, "\n%s\n", s.Heading("findings"))

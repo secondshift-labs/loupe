@@ -1253,3 +1253,14 @@ func (s Style) Verified(word string) string {
 	}
 	return s.Secondary().Render(word)
 }
+
+// RiskTone is a risk tier's color, the published gauge's: bold red for high, green for not high, gray otherwise.
+func (s Style) RiskTone(tier string) lipgloss.Style {
+	switch tier {
+	case "high":
+		return s.Emphasis(s.Bad)
+	case "not-high":
+		return s.Good
+	}
+	return s.Overlay()
+}

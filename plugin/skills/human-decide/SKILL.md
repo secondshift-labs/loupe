@@ -67,7 +67,7 @@ One finding MUST hold one decision. You MUST NOT bundle unrelated changes into o
 
 The input MUST NOT carry `included`, `decision`, `status` or `findingRev`. A batch is stored entirely or not at all; a refusal names the failing entry in `error.details.entry`.
 
-Then write `{"summary": "Markdown"}` to a file and run `loupe summary --expect-findings <n> --from <file> --run <ref> --json`, where `<n>` is the number of findings you filed. Write at most four short bullets: what you reviewed, the shape of what you found, and what you could not check.
+Then write `{"summary": "Markdown"}` to a file and run `loupe summary --expect-findings <n> --from <file> --run <ref> --json`, where `<n>` is the number of findings you filed. Write at most four short bullets: what you reviewed, the shape of what you found, and what you could not check. When your review runs separate passes or rates the risk of the change, add `"lenses"` and `"risk"` as `loupe summary --help` describes; the human sees the risk tier and its reasons in the review window.
 
 ## 3. Hand off
 

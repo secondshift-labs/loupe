@@ -28,6 +28,13 @@ func PublishableSet(d *Draft) []Finding {
 type digestDoc struct {
 	Summary  string          `json:"summary"`
 	Findings []digestFinding `json:"findings"`
+	Lenses   []string        `json:"lenses"`
+	Risk     *digestRisk     `json:"risk"`
+}
+
+type digestRisk struct {
+	Tier    string   `json:"tier"`
+	Reasons []string `json:"reasons"`
 }
 
 type digestFinding struct {
@@ -57,7 +64,10 @@ type digestLocation struct {
 // Digest is hex SHA-256 over compact JSON of the summary and the publishable set sorted by id, with every key present
 // and no HTML escaping. Accept decisions leave it unchanged, so it can be computed before and after the human decides.
 func Digest(d *Draft) string {
-	doc := digestDoc{Summary: d.Summary, Findings: []digestFinding{}}
+	doc := digestDoc{Summary: d.Summary, Findings: []digestFinding{}, Lenses: append([]string{}, d.Lenses...)}
+	if d.Risk != nil {
+		doc.Risk = &digestRisk{Tier: d.Risk.Tier, Reasons: append([]string{}, d.Risk.Reasons...)}
+	}
 	for _, f := range PublishableSet(d) {
 		df := digestFinding{ID: f.ID, Title: f.Title, Body: f.Body, General: f.General, Label: f.Label, Blocking: f.Blocking,
 			Confidence: f.Confidence, Severity: f.Severity, SuggestedFix: f.SuggestedFix, Impact: f.Impact, Verified: f.Verified,

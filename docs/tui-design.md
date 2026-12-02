@@ -18,7 +18,7 @@ Without color, the heading is plain text and the bar stays, so the structure sur
 
 | Tone | Whose words | Sections |
 | :--- | :--- | :--- |
-| Lavender (accent) | The finding's own case | `Why`, `Impact`, `References` |
+| Lavender (accent) | The finding's own case | `Why`, `Impact`, `References`, `Lenses` |
 | Green (good) | The agent's proposed change | `Suggested fix` on a PR run, `<applier> will` on a local run |
 | Amber (note) | The conversation between the human and the agent | Note threads and replies, and `A question for <applier>` on a local finding with no proposal |
 | Muted (overlay) | Withdrawn content | `Withdrawn` and every section of a withdrawn finding |
@@ -48,9 +48,10 @@ A finding's document has one order in both modes:
 6. The proposed change: `Suggested fix`, `<applier> will`, or `A question for <applier>`. A choice finding shows its `<applier> will do one of these` lead and one section per option here instead, in key order. A suggested fix that sits beside a proposal, a question or options follows it as its own `Suggested fix` section.
 7. `Impact`.
 8. `References`.
-9. Notes.
+9. `Lenses`: the reviewer's lenses, dimmed like the references, joined by the separator glyph and wrapped only between lenses (`specs/060-review-metadata`, owner 2026-12-01).
+10. Notes.
 
-- The meta under the title holds, in order: the severity pill, the blocking tag, the label, the confidence scale, the verified mark, `lenses` and the reviewer's lenses joined by the separator glyph in the secondary color (`specs/060-review-metadata`), and `general` for a finding with no location. An absent part leaves nothing, and the meta breaks only between parts.
+- The meta under the title holds, in order: the severity pill, the blocking tag, the label, the confidence scale, the verified mark, and `general` for a finding with no location. An absent part leaves nothing, and the meta breaks only between parts.
 - A missing section collapses. The rest keep their order.
 - Importance MUST NOT move a section. Severity, the blocking mark and the list order already carry importance.
 - `Withdrawn` is a state, not content. It sits above the evidence so the human judges the withdrawal before reinstating the finding. A finding that shows `Withdrawn` is muted throughout, including after the human excludes it.

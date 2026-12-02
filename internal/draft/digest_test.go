@@ -19,6 +19,7 @@ func digestDraft() *Draft {
 		{ID: "f-004", Rev: 1, Title: "excluded", Body: "no", General: true, By: ByAgent, Included: true, History: []HistoryEntry{}},
 	}
 	d.Decisions["f-004"] = Decision{FindingID: "f-004", Decision: DecisionExcluded, FindingRev: 1, At: digestNow}
+	d.Lenses, d.Risk = []string{"security"}, &Risk{Tier: RiskHigh, Reasons: []string{"Deploys."}}
 	return d
 }
 
@@ -28,8 +29,8 @@ func TestDigestKnownValue(t *testing.T) {
 	// "verified":"","references":[],"lenses":[]},{"id":"f-002","title":"T2","body":"B2\n","location":{"path":"a.go","side":"LEFT",
 	// "line":14,"startLine":10},"general":false,"label":"issue","blocking":true,"confidence":"high","severity":"minor",
 	// "suggestedFix":"fix it","impact":"Two reviews.","verified":"reproduced","references":["https://github.com/o/r/issues/1"],
-	// "lenses":["security","correctness"]}]}
-	const want = "fe2d39fb50239df172814551d01f4cd15726b75ed13ad5324530c8774beef2a6"
+	// "lenses":["security","correctness"]}],"lenses":["security"],"risk":{"tier":"high","reasons":["Deploys."]}}
+	const want = "668dbe2deaef1724a73de072a61160536346c0fe4f84463e9f9f003dc66d5742"
 	if got := Digest(digestDraft()); got != want {
 		t.Fatalf("Digest = %s, want %s", got, want)
 	}
@@ -162,7 +163,7 @@ func TestDigestOrdersIDsNumerically(t *testing.T) {
 	}
 	doc := `{"summary":"","findings":[` +
 		`{"id":"f-999","title":"a","body":"a","location":null,"general":true,"label":"","blocking":false,"confidence":"","severity":"","suggestedFix":"","impact":"","verified":"","references":[],"lenses":[]},` +
-		`{"id":"f-1000","title":"b","body":"b","location":null,"general":true,"label":"","blocking":false,"confidence":"","severity":"","suggestedFix":"","impact":"","verified":"","references":[],"lenses":[]}]}`
+		`{"id":"f-1000","title":"b","body":"b","location":null,"general":true,"label":"","blocking":false,"confidence":"","severity":"","suggestedFix":"","impact":"","verified":"","references":[],"lenses":[]}],"lenses":[],"risk":null}`
 	sum := sha256.Sum256([]byte(doc))
 	if got, want := Digest(d), hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("Digest = %s, want %s (f-999 before f-1000)", got, want)

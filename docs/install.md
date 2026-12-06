@@ -159,7 +159,7 @@ The skills go only into `~/.gemini/config/skills/`. Codex and Pi already read `~
 
 ### Claude Code hooks
 
-In Claude Code the plugin also runs hooks when a session starts, and again after `/clear` or a compaction. Codex, Pi and Antigravity run none of them. Each hook has a variable that turns it off: set it to any value in the environment Claude Code starts with.
+In Claude Code the plugin also runs hooks when a session starts, and again after `/clear` or a compaction. loupe declares them for Claude Code alone: its Codex manifest names no hooks, and Pi and Antigravity get the skills alone. Each hook has a variable that turns it off: set it to any value in the environment Claude Code starts with.
 
 | Hook | What it does | Off switch |
 | :--- | :--- | :--- |

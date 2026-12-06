@@ -54,6 +54,8 @@ type Deps struct {
 	// UpdateRun, when set, runs codesign, gh and a new binary for update; nil runs them. A test that reaches update
 	// MUST set it, so that no test asks GitHub through gh.
 	UpdateRun selfupdate.Runner
+	// Detach, when set, starts the background update in place of selfupdate.Detach, so that a test records it.
+	Detach func(path string, args []string, dir, log string) error
 	// Screen, when set, is a test's stand-in for the terminal review and publish draw on; see tui.Screen.
 	Screen *tui.Screen
 	// palettes is built once per invocation so color is detected once; a Deps built by a test has none and each
@@ -235,7 +237,11 @@ func execute(root *cobra.Command, deps Deps, args []string) int {
 	} else {
 		_, _ = deps.Stderr.Write(cobraOut.Bytes())
 	}
-	return report(deps, jsonMode, commandName(cmd), *inv, err)
+	code := report(deps, jsonMode, commandName(cmd), *inv, err)
+	if ranCommand && !helpShown && looksForUpdate(cmd, err, *inv, deps.Getenv) {
+		afterCommand(ctx, deps)
+	}
+	return code
 }
 
 func markCommandErrors(cmd *cobra.Command) {

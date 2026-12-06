@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -642,5 +643,107 @@ func TestSelfUpdateRefusesARenamedBinary(t *testing.T) {
 				t.Error("the script ran")
 			}
 		})
+	}
+}
+
+// startedBackground writes the record a command makes when it starts the background update from version to 0.22.0,
+// with the state's other fields, as update.json holds them.
+func (f *selfUpdateFixture) startedBackground(t *testing.T, from string, extra map[string]any) {
+	t.Helper()
+	state := map[string]any{"background": map[string]any{"startedAt": f.deps.Now(), "from": from, "to": "0.22.0"}}
+	for k, v := range extra {
+		state[k] = v
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := f.deps.Getenv("LOUPE_HOME")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "update.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// background returns the record in update.json, or nil when it has none.
+func (f *selfUpdateFixture) background(t *testing.T) map[string]any {
+	t.Helper()
+	var state map[string]any
+	if err := json.Unmarshal([]byte(mustRead(t, filepath.Join(f.deps.Getenv("LOUPE_HOME"), "update.json"))), &state); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := state["background"].(map[string]any)
+	return b
+}
+
+func TestBackgroundUpdateRecordsHowItEnded(t *testing.T) {
+	cases := []struct {
+		name    string
+		running string
+		publish func(f *selfUpdateFixture)
+		extra   map[string]any
+		code    refusal.Code
+		binary  string
+		// outcome and to are the record's afterwards. An empty outcome means the record is gone.
+		outcome, to, error string
+	}{
+		{name: "installed", running: "0.21.0", publish: func(f *selfUpdateFixture) { f.releases.publish("0.22.0", stubScript(f.ran, 0)) },
+			binary: "0.22.0", outcome: "installed", to: "0.22.0"},
+		{name: "a newer release since the start", running: "0.21.0", publish: func(f *selfUpdateFixture) { f.releases.publish("0.22.1", stubScript(f.ran, 0)) },
+			binary: "0.22.1", outcome: "installed", to: "0.22.1"},
+		{name: "installed without the plugins", running: "0.21.0", publish: func(f *selfUpdateFixture) { f.releases.publish("0.22.0", stubScript(f.ran, 1)) },
+			code: refusal.InstallFailed, binary: "0.22.0", outcome: "plugins-failed", to: "0.22.0", error: "the install script for loupe 0.22.0 exited 1"},
+		{name: "failed", running: "0.21.0", publish: func(f *selfUpdateFixture) {
+			f.releases.publishBinary("0.22.0", stubScript(f.ran, 0), standInBinary("0.99.0"))
+		}, code: refusal.ReleaseUnverified, binary: "0.21.0", outcome: "failed", to: "0.22.0", error: `printed "loupe version 0.99.0"`},
+		{name: "nothing newer", running: "0.22.0", publish: func(f *selfUpdateFixture) { f.releases.publish("0.22.0", stubScript(f.ran, 0)) },
+			binary: "0.22.0"},
+		{name: "a version on the skip list", running: "0.21.0", publish: func(f *selfUpdateFixture) { f.releases.publish("0.22.0", stubScript(f.ran, 0)) },
+			extra: map[string]any{"skip": []string{"0.22.0"}}, binary: "0.21.0"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newSelfUpdateFixture(t, c.running)
+			c.publish(f)
+			f.startedBackground(t, c.running, c.extra)
+			code := Execute(f.deps, []string{"update", "--background", "--json"})
+			if c.code == "" && code != 0 {
+				t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+			}
+			if c.code != "" {
+				wantCode(t, code, f.streams, c.code)
+			}
+			if got := mustRead(t, filepath.Join(f.dir, "loupe")); got != standInBinary(c.binary) {
+				t.Errorf("the binary is %q, want %s", got, c.binary)
+			}
+			b := f.background(t)
+			if c.outcome == "" {
+				if b != nil {
+					t.Errorf("record = %v, want none", b)
+				}
+				return
+			}
+			if b == nil || b["outcome"] != c.outcome || b["to"] != c.to || b["from"] != c.running {
+				t.Fatalf("record = %v", b)
+			}
+			if msg, _ := b["error"].(string); !strings.Contains(msg, c.error) || (c.error == "") != (msg == "") {
+				t.Errorf("error = %q, want it to hold %q", msg, c.error)
+			}
+		})
+	}
+}
+
+// A person reads what their own update says, so it drops the record, and no later command says it again.
+func TestUpdateDropsTheBackgroundRecord(t *testing.T) {
+	f := newSelfUpdateFixture(t, "0.21.0")
+	f.releases.publish("0.22.0", stubScript(f.ran, 0))
+	f.startedBackground(t, "0.20.0", nil)
+	if code := Execute(f.deps, []string{"update"}); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+	}
+	if b := f.background(t); b != nil {
+		t.Errorf("record = %v, want none", b)
 	}
 }

@@ -25,6 +25,7 @@
 ## Relationship to earlier specifications
 
 - `specs/048-update-warning`: the daily lookup moves out of `capture` and runs after any command. It reads the latest release's `checksums.txt`, as `loupe update` does, where it called the GitHub API before, so it needs no token. The `update-available` warning in `capture` and the notice in `review` stay, read from the same cache file.
+- `specs/049-apply-mode`: its FR-008 stands. A command on a local run, and a local capture, contact no GitHub, so no lookup follows them. The cached warning that a local capture MAY carry comes from a lookup after another command.
 - `specs/055-update-flow`: this spec reverses its answer "No silent auto-update" (owner, 2026-12-06). Its reason was that an update inside an agent session would swap the skill under a running agent and run downloaded code with no human present. That risk is accepted, as the owner's other tool accepts it: a session keeps the skills that it already loaded, and the new binary reads every run file that the old one wrote (`docs/versioning.md`). The code that runs unasked is a release that passed every check below. `loupe update` stays, and gains `--check`.
 - `specs/061-plugin-hooks`: constitution 5.0.0 says that a host-only mechanism MUST NOT download or install, and spec 061 gave spec 055's reason for it. That reason no longer holds, but the rule stands: an install from a hook would reach Claude Code users alone, and would skip the checks that this spec makes.
 - `specs/047-install-script`: `install.sh` gains `LOUPE_PLUGINS_ONLY`, which `loupe update` sets. The script keeps installing the binary when a person runs it.
@@ -37,7 +38,7 @@
 
 - Q: Update without a person asking? → A: Yes (owner, 2026-12-06). Spec 055's answer is reversed, as above.
 - Q: Which checks before the swap? → A: All three that the owner's other tool makes (owner, 2026-12-06): the archive's SHA-256 against the release's `checksums.txt`, a valid signature of the Developer ID team that signed the running binary on macOS, and the archive's build provenance attestation through `gh`. A release that has an attestation MUST pass it. Once one has passed on a machine, that machine installs no release without one. `LOUPE_REQUIRE_ATTESTATION` asks for one from the start. A question that `gh` cannot answer counts as no attestation. Releases had no attestation before this spec, so the first one installed after it may have none.
-- Q: When does the lookup run? → A: After any command (owner, 2026-12-06), so that a machine that never captures still updates. It runs after the command's own output, for a command whose own code ran, success or refusal. It does not run after `--version`, help, a usage refusal, `update` or `uninstall`. `--version` stays free of side effects, because the installer and spec 061's hook both run it.
+- Q: When does the lookup run? → A: After any command (owner, 2026-12-06), so that a machine that never captures still updates. It runs after the command's own output, for a command whose own code ran, success or refusal. It does not run after `--version`, help, a usage refusal, `update` or `uninstall`. Nor after a command on a local run, which spec 049's FR-008 already keeps off GitHub; this spec leaves that requirement as it is. `--version` stays free of side effects, because the installer and spec 061's hook both run it.
 - Q: On by default? → A: Yes, as in the owner's other tool. `LOUPE_NO_AUTO_UPDATE` turns it off.
 - Q: Who installs the plugins? → A: The release's own `install.sh`, with `LOUPE_PLUGINS_ONLY=1`, after the binary is in place. The script already sets up Claude Code, Codex, Pi and Antigravity, so this spec writes no second copy of that in Go. The script still downloads and checks the archive, because Antigravity's skills come from it.
 - Q: What does a release that fails in its place do? → A: The old binary goes back, and the version goes on a skip list. The background update skips it from then on. `loupe update` tries it again, because a person reads why.
@@ -91,7 +92,8 @@ A person installed loupe with `install.sh`. A new release comes out. The next da
 ### Edge Cases
 
 - **No network**: the lookup is recorded before it is made, so a machine offline pays the 2-second limit at most once a day, as before.
-- **A data root that cannot be written**: the record of the lookup fails, so no lookup is made.
+- **A data root that cannot be written**: the record of the lookup fails, so no lookup is made. A data root that is not there yet is created first, so a machine that has captured nothing still looks.
+- **Only local runs**: a machine whose every command acts on a local run makes no lookup, and updates once a command such as `loupe list` or a pull request capture runs there.
 - **Two commands end together**: the one that takes the state lock looks. The other skips without waiting.
 - **The terminal closes**: the update runs in its own session, so it goes on.
 - **`loupe update` while the background update runs**: both take the install lock, and the second waits up to 60 seconds. Then it asks the binary in place for its version. When another update replaced it, the second installs nothing and says so.
@@ -108,7 +110,7 @@ A person installed loupe with `install.sh`. A new release comes out. The next da
 
 The lookup:
 
-- **FR-001**: After a command whose own code ran, loupe MUST look for a newer release when the last lookup is 24 hours old or more. It MUST NOT look after `--version`, help, a usage refusal, `update` or `uninstall`.
+- **FR-001**: After a command whose own code ran, loupe MUST look for a newer release when the last lookup is 24 hours old or more. It MUST NOT look after `--version`, help, cobra's completion request, a usage refusal, `update` or `uninstall`, nor after a command on a local run or a local capture, which `specs/049-apply-mode`'s FR-008 keeps off GitHub.
 - **FR-002**: It MUST NOT look for a build that is not `X.Y.Z`, under `CI`, under `LOUPE_NO_UPDATE_CHECK`, or with a `GH_TOKEN` or `GITHUB_TOKEN` that starts `ghs_`.
 - **FR-003**: It MUST record the time of the lookup in `update-check.json` before it makes it, under a lock that it takes without waiting, and MUST skip the lookup when it cannot. It MUST read the version from the latest release's `checksums.txt` within 2 seconds, and record it.
 - **FR-004**: `capture` MUST NOT look up itself. Its `update-available` warning and `review`'s notice MUST read the cache as before.

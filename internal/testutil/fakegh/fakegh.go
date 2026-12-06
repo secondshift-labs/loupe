@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -169,7 +170,7 @@ func Start() (s *Server, stop func()) {
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{number}", s.getPullRequest)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls", s.listPullRequests)
 	mux.HandleFunc("GET /user", s.getUser)
-	mux.HandleFunc("GET /repos/{owner}/{repo}/releases/latest", s.getLatestRelease)
+	mux.HandleFunc("GET /{owner}/{repo}/releases/latest/download/checksums.txt", s.getLatestChecksums)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/pulls/{number}/reviews", s.listReviews)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/pulls/{number}/reviews", s.createReview)
 	mux.HandleFunc("PUT /repos/{owner}/{repo}/pulls/{number}/reviews/{id}", s.updateReview)
@@ -357,14 +358,16 @@ func (s *Server) SetViewer(login string) {
 	s.viewer = login
 }
 
-// SetLatestRelease sets the tag GET /repos/{owner}/{repo}/releases/latest answers with, for every repository.
+// SetLatestRelease sets the release whose checksums.txt GET /{owner}/{repo}/releases/latest/download/checksums.txt
+// answers with, for every repository, as github.com serves a release's files. Its one line names this platform's
+// archive, from which loupe reads the version.
 func (s *Server) SetLatestRelease(tag string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.latestRelease = tag
 }
 
-// StallLatestRelease makes the latest-release request hang until the caller cancels it. The returned channel closes
+// StallLatestRelease makes the latest release's checksums.txt hang until the caller cancels it. The returned channel closes
 // when the first such request reaches the server, so a test cancels on arrival, not on a timer.
 func (s *Server) StallLatestRelease() <-chan struct{} {
 	s.mu.Lock()
@@ -584,7 +587,7 @@ func (s *Server) getUser(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"login": s.viewer})
 }
 
-func (s *Server) getLatestRelease(w http.ResponseWriter, r *http.Request) {
+func (s *Server) getLatestChecksums(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	tag, stall, arrived := s.latestRelease, s.stallRelease, s.releaseArrived
 	if stall && arrived != nil {
@@ -600,10 +603,10 @@ func (s *Server) getLatestRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tag == "" {
-		writeJSON(w, http.StatusNotFound, map[string]any{"message": "Not Found"})
+		http.NotFound(w, r)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tag_name": tag})
+	_, _ = fmt.Fprintf(w, "%s  loupe_%s_%s_%s.tar.gz\n", strings.Repeat("0", 64), strings.TrimPrefix(tag, "v"), runtime.GOOS, runtime.GOARCH)
 }
 
 func (s *Server) getComparison(w http.ResponseWriter, r *http.Request) {

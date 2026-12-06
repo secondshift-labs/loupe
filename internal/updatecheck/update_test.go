@@ -1,8 +1,6 @@
 package updatecheck
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -66,96 +64,26 @@ func TestCachedIsEmptyWhenTheFileIsMissingOrCorrupt(t *testing.T) {
 	}
 }
 
-func TestRefreshStoresTheVersionWithoutItsPrefix(t *testing.T) {
+func TestWriteThenRead(t *testing.T) {
 	path := CachePath(t.TempDir())
-	Refresh(context.Background(), path, checkTime, func(context.Context) (string, error) { return "v0.20.0", nil })
+	want := Cache{CheckedAt: checkTime, Latest: "0.20.0"}
+	if err := Write(path, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := Read(path); !got.CheckedAt.Equal(want.CheckedAt) || got.Latest != want.Latest {
+		t.Errorf("Read = %+v, want %+v", got, want)
+	}
 	if got := Cached(path); got != "0.20.0" {
-		t.Errorf("Cached = %q, want 0.20.0", got)
+		t.Errorf("Cached = %q", got)
+	}
+	if err := Write(CachePath(filepath.Join(t.TempDir(), "missing")), want); err == nil {
+		t.Error("wrote a cache into a directory that is not there")
 	}
 }
 
-func TestRefreshLooksUpAtMostOncePerInterval(t *testing.T) {
-	path := CachePath(t.TempDir())
-	calls := 0
-	lookup := func(context.Context) (string, error) { calls++; return "v0.20.0", nil }
-
-	Refresh(context.Background(), path, checkTime, lookup)
-	Refresh(context.Background(), path, checkTime.Add(CheckInterval-time.Second), lookup)
-	if calls != 1 {
-		t.Fatalf("lookups inside the interval = %d, want 1", calls)
-	}
-	Refresh(context.Background(), path, checkTime.Add(CheckInterval), lookup)
-	if calls != 2 {
-		t.Errorf("lookups after the interval = %d, want 2", calls)
-	}
-}
-
-// A clock set back MUST NOT silence the check until the clock catches up.
-func TestRefreshLooksUpWhenTheLastCheckIsInTheFuture(t *testing.T) {
-	path := CachePath(t.TempDir())
-	calls := 0
-	lookup := func(context.Context) (string, error) { calls++; return "v0.20.0", nil }
-	Refresh(context.Background(), path, checkTime, lookup)
-	Refresh(context.Background(), path, checkTime.Add(-time.Hour), lookup)
-	if calls != 2 {
-		t.Errorf("lookups = %d, want 2", calls)
-	}
-}
-
-func TestRefreshKeepsTheVersionAndRecordsTheTimeWhenTheLookupFails(t *testing.T) {
-	path := CachePath(t.TempDir())
-	Refresh(context.Background(), path, checkTime, func(context.Context) (string, error) { return "v0.20.0", nil })
-
-	later := checkTime.Add(CheckInterval)
-	calls := 0
-	failing := func(context.Context) (string, error) { calls++; return "", errors.New("offline") }
-	Refresh(context.Background(), path, later, failing)
-	if got := Cached(path); got != "0.20.0" {
-		t.Errorf("Cached = %q, want the earlier version", got)
-	}
-	Refresh(context.Background(), path, later.Add(time.Hour), failing)
-	if calls != 1 {
-		t.Errorf("failed lookups = %d, want 1 per interval", calls)
-	}
-}
-
-func TestRefreshBoundsTheLookup(t *testing.T) {
-	path := CachePath(t.TempDir())
-	Refresh(context.Background(), path, checkTime, func(ctx context.Context) (string, error) {
-		deadline, ok := ctx.Deadline()
-		if !ok {
-			t.Fatal("the lookup has no deadline")
-		}
-		if left := time.Until(deadline); left > LookupTimeout || left < LookupTimeout-time.Second {
-			t.Errorf("the lookup may run for %v, want about %v", left, LookupTimeout)
-		}
-		return "", errors.New("offline")
-	})
-}
-
-// 048 FR-002 fixes the limit at 2 seconds.
 func TestLookupTimeoutIsTwoSeconds(t *testing.T) {
 	if LookupTimeout != 2*time.Second {
 		t.Fatalf("LookupTimeout = %v, want 2s", LookupTimeout)
-	}
-}
-
-func TestRefreshReplacesACorruptCache(t *testing.T) {
-	path := CachePath(t.TempDir())
-	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	Refresh(context.Background(), path, checkTime, func(context.Context) (string, error) { return "v0.20.0", nil })
-	if got := Cached(path); got != "0.20.0" {
-		t.Errorf("Cached = %q, want 0.20.0", got)
-	}
-}
-
-func TestRefreshIgnoresAnUnwritableCache(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "missing", "update-check.json")
-	Refresh(context.Background(), path, checkTime, func(context.Context) (string, error) { return "v0.20.0", nil })
-	if got := Cached(path); got != "" {
-		t.Errorf("Cached = %q, want nothing", got)
 	}
 }
 

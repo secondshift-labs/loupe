@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,15 +24,30 @@ import (
 
 // releases serves release files by their path under /releases/, as github.com does.
 type releases struct {
-	files map[string][]byte
-	url   string
+	mu       sync.Mutex
+	files    map[string][]byte
+	url      string
+	requests int
+}
+
+// lookups counts the requests for the latest release's checksums.
+func (r *releases) lookups() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.requests
 }
 
 func newReleases(t *testing.T) *releases {
 	t.Helper()
 	r := &releases{files: map[string][]byte{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		body, ok := r.files[strings.TrimPrefix(req.URL.Path, "/releases/")]
+		path := strings.TrimPrefix(req.URL.Path, "/releases/")
+		r.mu.Lock()
+		if path == "latest/download/checksums.txt" {
+			r.requests++
+		}
+		body, ok := r.files[path]
+		r.mu.Unlock()
 		if !ok {
 			http.NotFound(w, req)
 			return

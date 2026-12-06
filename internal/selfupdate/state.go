@@ -19,18 +19,42 @@ const (
 	stateFile   = "update.json"
 	stateLock   = "update.lock"
 	installLock = "update-install.lock"
+	logFile     = "update.log"
 	// lockEvery is how long a wait for a lock rests between tries.
 	lockEvery = 25 * time.Millisecond
 	// stateWait is how long an update waits for the state lock, which a command holds for one read and one write.
 	stateWait = 5 * time.Second
 )
 
+// What a background update reports in its record.
+const (
+	Installed     = "installed"
+	PluginsFailed = "plugins-failed"
+	Failed        = "failed"
+)
+
+// LogPath is the file that takes the output of a background update.
+func LogPath(root string) string { return filepath.Join(root, logFile) }
+
 // State is what update.json holds.
 type State struct {
+	// Background is the update that a command started, until a command has said how it ended.
+	Background *Background `json:"background,omitempty"`
 	// Skip lists each version whose binary failed where it was installed. The background update skips them.
 	Skip []string `json:"skip,omitempty"`
 	// AttestedFrom is the first version whose attestation passed here. From then on a release needs one.
 	AttestedFrom string `json:"attestedFrom,omitempty"`
+}
+
+// Background is the record of an update that a command started.
+type Background struct {
+	StartedAt time.Time `json:"startedAt"`
+	From      string    `json:"from"`
+	To        string    `json:"to"`
+	// Outcome stays empty until the update ends: Installed, PluginsFailed or Failed.
+	Outcome string `json:"outcome,omitempty"`
+	// Error is a failed update's message.
+	Error string `json:"error,omitempty"`
 }
 
 // readState reads update.json. A file that is missing or damaged reads as an empty state, which a write then
@@ -97,4 +121,29 @@ func (e Env) change(f func(*State)) error {
 	st := readState(e.Root)
 	f(&st)
 	return writeState(e.Root, st)
+}
+
+// Finish records how a background update ended, in the record that a command made for it. With no outcome, the
+// update found nothing to install, and the record goes. It records nothing when the record is another binary's or
+// already has an outcome: the update then ran for a person, who read its lines.
+func Finish(e Env, to, outcome, message string) error {
+	return e.change(func(st *State) {
+		b := st.Background
+		if b == nil || b.From != e.Version || b.Outcome != "" {
+			return
+		}
+		if outcome == "" {
+			st.Background = nil
+			return
+		}
+		if to != "" {
+			b.To = to
+		}
+		b.Outcome, b.Error = outcome, message
+	})
+}
+
+// Forget drops the record of a background update, once a person's update has put a binary in place.
+func Forget(e Env) error {
+	return e.change(func(st *State) { st.Background = nil })
 }

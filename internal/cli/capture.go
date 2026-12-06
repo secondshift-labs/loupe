@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,9 +53,9 @@ reported, open or closed, so a reader can tell a closed pull request's run apart
 
 The clone is --repo, or the working directory.
 
-At most once a day, a capture also looks up loupe's latest release. If it is newer than this
-build, capture warns on stderr and lists update-available in the result's warnings. A lookup
-that fails never refuses the capture. LOUPE_NO_UPDATE_CHECK=1 turns this off.
+At most once a day, any loupe command looks up loupe's latest release once its own work is
+done. When the release it found is newer than this build, capture warns on stderr and lists
+update-available in the result's warnings. LOUPE_NO_UPDATE_CHECK=1 turns this off.
 
 Result (--json):
   {"loupe": 1, "ok": true, "command": "capture", "run": "owner/repo#123@1",
@@ -362,7 +361,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		return err
 	}
 	var warnings []string
-	if available := checkForUpdate(ctx, deps, client, root); available != "" {
+	if available := cachedUpdate(deps, root); available != "" {
 		warnings = append(warnings, WarnUpdateAvailable)
 		es := deps.errStyle()
 		_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
@@ -390,20 +389,14 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	return printCapture(deps, ref, target, cleanup, next, previous, comments)
 }
 
-// checkForUpdate runs after the round exists, so that a slow or failed lookup cannot cost a capture its run. An
-// installation token marks a pipeline, which pins its version on purpose.
-func checkForUpdate(ctx context.Context, deps Deps, client github.Client, root string) string {
+// cachedUpdate reads the release that the lookup after an earlier command cached (specs/062-auto-update), so that
+// capture makes no lookup of its own.
+func cachedUpdate(deps Deps, root string) string {
 	current := deps.loupeVersion()
 	if !updatecheck.Enabled(current, deps.Getenv) {
 		return ""
 	}
-	path := updatecheck.CachePath(root)
-	if client.TokenKind() != github.Installation {
-		updatecheck.Refresh(ctx, path, deps.Now(), func(ctx context.Context) (string, error) {
-			return client.LatestRelease(ctx, updatecheck.Owner, updatecheck.Repo)
-		})
-	}
-	return updatecheck.Available(current, updatecheck.Cached(path))
+	return updatecheck.Available(current, updatecheck.Cached(updatecheck.CachePath(root)))
 }
 
 // capturePrevious finds the round show --previous will list. A local receipt from the same publisher is the exact

@@ -143,14 +143,11 @@ func runLocalCapture(cmd *cobra.Command, deps Deps, form string) error {
 	if err := recordRun(cmd, ref, dir); err != nil {
 		return err
 	}
-	// A local capture makes no network call, so it warns only from what an earlier pull request capture cached.
 	var warnings []string
-	if current := deps.loupeVersion(); updatecheck.Enabled(current, deps.Getenv) {
-		if available := updatecheck.Available(current, updatecheck.Cached(updatecheck.CachePath(root))); available != "" {
-			warnings = append(warnings, WarnUpdateAvailable)
-			es := deps.errStyle()
-			_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
-		}
+	if available := cachedUpdate(deps, root); available != "" {
+		warnings = append(warnings, WarnUpdateAvailable)
+		es := deps.errStyle()
+		_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
 	}
 	next := []string{
 		fmt.Sprintf("loupe add --run %s --from <file> --json", ref),

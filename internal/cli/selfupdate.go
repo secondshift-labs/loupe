@@ -57,6 +57,9 @@ func newSelfUpdateCmd(deps Deps) *cobra.Command {
 		},
 	}
 	cmd.Flags().Bool("check", false, "say whether a newer release exists, and install nothing")
+	// A command that found a newer release starts update with this flag, in its own session (specs/062-auto-update).
+	cmd.Flags().Bool("background", false, "install as the background update, and record how it ended")
+	_ = cmd.Flags().MarkHidden("background")
 	return cmd
 }
 
@@ -92,18 +95,9 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	release, err := selfupdate.LockInstall(root, selfupdate.InstallWait)
+	background, _ := cmd.Flags().GetBool("background")
+	done, err := install(ctx, deps, deps.updateEnv(root), dir, background)
 	if err != nil {
-		return err
-	}
-	defer release()
-	done, err := selfupdate.Install(ctx, deps.updateEnv(root), filepath.Join(dir, "loupe"), false)
-	if err != nil {
-		return err
-	}
-	if done.Replaced {
-		_, _ = fmt.Fprintf(deps.Stderr, "Another update installed loupe %s while this one waited\n", done.To)
-	} else if err := setUpPlugins(ctx, deps, done.To, dir); err != nil {
 		return err
 	}
 	if wantJSON(cmd) {
@@ -111,6 +105,53 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 	}
 	_, err = fmt.Fprintf(deps.Stdout, "Updated loupe from %s to %s\n", current, done.To)
 	return err
+}
+
+// install takes the install lock, installs the latest release and sets up its plugins. As the background update it
+// records how that ended, for the next command a person reads; a person's update instead drops the record, since
+// they read its lines.
+func install(ctx context.Context, deps Deps, env selfupdate.Env, dir string, background bool) (selfupdate.Done, error) {
+	done, outcome, err := installSteps(ctx, deps, env, dir, background)
+	// Only a swap names the version that is now in place. Before one, the record keeps the version it was started for.
+	to := ""
+	if done.Swapped {
+		to = done.To
+	}
+	switch {
+	case background && err != nil:
+		_ = selfupdate.Finish(env, to, outcome, err.Error())
+	case background:
+		_ = selfupdate.Finish(env, to, outcome, "")
+	case done.Swapped:
+		_ = selfupdate.Forget(env)
+	}
+	return done, err
+}
+
+// installSteps returns, with an error, the outcome the background update records for it.
+func installSteps(ctx context.Context, deps Deps, env selfupdate.Env, dir string, background bool) (selfupdate.Done, string, error) {
+	release, err := selfupdate.LockInstall(env.Root, selfupdate.InstallWait)
+	if err != nil {
+		return selfupdate.Done{}, selfupdate.Failed, err
+	}
+	defer release()
+	done, err := selfupdate.Install(ctx, env, filepath.Join(dir, "loupe"), background)
+	switch {
+	case err != nil:
+		return done, selfupdate.Failed, err
+	case done.Replaced:
+		_, _ = fmt.Fprintf(deps.Stderr, "Another update installed loupe %s while this one waited\n", done.To)
+		return done, "", nil
+	case background && !done.Swapped:
+		return done, "", nil
+	}
+	if err := setUpPlugins(ctx, deps, done.To, dir); err != nil {
+		if done.Swapped {
+			return done, selfupdate.PluginsFailed, err
+		}
+		return done, selfupdate.Failed, err
+	}
+	return done, selfupdate.Installed, nil
 }
 
 // setUpPlugins runs the release's own install.sh for the plugins alone, once its binary is in place.

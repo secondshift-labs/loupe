@@ -27,9 +27,9 @@ reported, open or closed, so a reader can tell a closed pull request's run apart
 
 The clone is --repo, or the working directory.
 
-At most once a day, a capture also looks up loupe's latest release. If it is newer than this
-build, capture warns on stderr and lists update-available in the result's warnings. A lookup
-that fails never refuses the capture. LOUPE_NO_UPDATE_CHECK=1 turns this off.
+At most once a day, any loupe command looks up loupe's latest release once its own work is
+done. When the release it found is newer than this build, capture warns on stderr and lists
+update-available in the result's warnings. LOUPE_NO_UPDATE_CHECK=1 turns this off.
 
 Result (--json)
   {"loupe": 1, "ok": true, "command": "capture", "run": "owner/repo#123@1",

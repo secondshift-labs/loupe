@@ -208,7 +208,7 @@ func TestInstallNoticeIsSilent(t *testing.T) {
 
 // Claude Code can start with a PATH that lacks the directory install.sh installs into, which the person's shell adds.
 func TestInstallNoticeFindsALoupeOffPath(t *testing.T) {
-	odd := filepath.Join(t.TempDir(), `a "quoted" dir\with a backslash`)
+	odd := oddInstallDir(t)
 	for _, tc := range []struct {
 		name   string
 		dir    func(n *installNotice) string
@@ -226,7 +226,9 @@ func TestInstallNoticeFindsALoupeOffPath(t *testing.T) {
 			if tc.chosen {
 				env = []string{"LOUPE_INSTALL_DIR=" + dir}
 			}
-			want := "loupe plugin: loupe is installed at " + dir + "/loupe, but running `loupe` does not reach it, so the loupe skills cannot run. Put " + dir + " on the PATH that Claude Code starts with, ahead of any other loupe, and restart Claude Code."
+			// JSON could carry a control character escaped, but the line is one line of prose, so the hook drops it.
+			shown := strings.ReplaceAll(dir, "\t", "")
+			want := "loupe plugin: loupe is installed at " + shown + "/loupe, but running `loupe` does not reach it, so the loupe skills cannot run. Put " + shown + " on the PATH that Claude Code starts with, ahead of any other loupe, and restart Claude Code."
 			if line := n.run(t, env...); line != want {
 				t.Errorf("line = %q\nwant %q", line, want)
 			}
@@ -255,24 +257,46 @@ func TestInstallNoticeChangesNothing(t *testing.T) {
 	}
 }
 
-// A host can start a SessionStart hook before PATH is usable, so the script uses shell builtins alone.
-func TestInstallNoticeNeedsNoCommand(t *testing.T) {
-	n := newInstallNotice(t, "1.2.3")
-	want := n.run(t)
+// oddInstallDir is a directory whose name holds a quote, a backslash and a tab, which the line must escape or drop.
+func oddInstallDir(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "a \"quoted\" dir\\with a backslash\tand a tab")
+}
 
+// A host can start a SessionStart hook before PATH is usable, so the script uses shell builtins alone, on each branch
+// that prints.
+func TestInstallNoticeNeedsNoCommand(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(sh, filepath.Join(n.root, "hooks", "suggest-install.sh"))
-	cmd.Dir = t.TempDir()
-	cmd.Env = []string{"HOME=" + n.home, "PATH=" + t.TempDir()}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil || stderr.Len() != 0 {
-		t.Fatalf("with an empty PATH the hook exited with %v and stderr %q, want 0 and nothing", err, stderr.String())
-	}
-	if got := installNoticeLine(t, stdout.String()); got != want {
-		t.Errorf("with an empty PATH the line is %q, want %q", got, want)
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T) []string // the loupe it lays out, and the environment that finds it
+	}{
+		{name: "no loupe", setup: func(*testing.T) []string { return nil }},
+		{name: "a loupe off PATH in a directory that JSON escapes", setup: func(t *testing.T) []string {
+			dir := oddInstallDir(t)
+			standInLoupe(t, dir, true)
+			return []string{"LOUPE_INSTALL_DIR=" + dir}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := newInstallNotice(t, "1.2.3")
+			env := tc.setup(t)
+			want := n.run(t, env...)
+
+			cmd := exec.Command(sh, filepath.Join(n.root, "hooks", "suggest-install.sh"))
+			cmd.Dir = t.TempDir()
+			cmd.Env = append([]string{"HOME=" + n.home, "PATH=" + t.TempDir()}, env...)
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			if err := cmd.Run(); err != nil || stderr.Len() != 0 {
+				t.Fatalf("with an empty PATH the hook exited with %v and stderr %q, want 0 and nothing", err, stderr.String())
+			}
+			if got := installNoticeLine(t, stdout.String()); got != want {
+				t.Errorf("with an empty PATH the line is %q, want %q", got, want)
+			}
+		})
 	}
 }

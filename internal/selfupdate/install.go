@@ -258,7 +258,11 @@ func extract(data []byte, path string) error {
 		if err != nil {
 			return err
 		}
-		_, cerr := io.Copy(f, tr)
+		// OpenFile's mode passes through the umask, and install.sh makes the binary 755 whatever the umask is.
+		cerr := f.Chmod(0o755)
+		if cerr == nil {
+			_, cerr = io.Copy(f, tr)
+		}
 		if err := f.Close(); cerr == nil {
 			cerr = err
 		}

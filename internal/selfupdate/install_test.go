@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -366,6 +367,27 @@ func TestInstallRefusesABinaryOverTheLimit(t *testing.T) {
 	_, err := f.install(t, false)
 	wantRefusal(t, err, refusal.ReleaseUnverified, "over the limit of 8")
 	f.unchanged(t, "0.21.0")
+}
+
+// The new binary gets the mode that install.sh gives it, whatever the umask, and never writes over a file.
+func TestExtractSetsTheMode(t *testing.T) {
+	umask := syscall.Umask(0o077)
+	t.Cleanup(func() { syscall.Umask(umask) })
+	path := filepath.Join(t.TempDir(), "loupe")
+	archive := tarGz(t, entry{name: "loupe", body: "binary"})
+	if err := extract(archive, path); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o755 {
+		t.Errorf("mode = %v, want 0755", got)
+	}
+	if err := extract(archive, path); !errors.Is(err, os.ErrExist) {
+		t.Errorf("extract over a file = %v, want os.ErrExist", err)
+	}
 }
 
 const team = "ABCDE12345"

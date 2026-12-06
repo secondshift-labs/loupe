@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,28 +28,36 @@ const (
 const selfUpdateHelp = `Install the latest loupe release, and the loupe plugin at that release for each of Claude Code,
 Codex and Pi on PATH and for Antigravity.
 
-update reads the latest release's checksums.txt, downloads that release's install.sh, checks it
-against the checksums, and runs it for the directory that holds this binary. It runs even when
-this release is the latest, so a plugin that is missing or on another release is set up again.
-The script's output goes to stderr. LOUPE_NO_PLUGINS skips the plugins.
+update downloads the latest release's archive beside this binary and checks it before it replaces
+anything: against the release's checksums.txt, on macOS for the Developer ID team that signed
+this binary, and for the archive's build attestation through gh where it has one. It runs the new
+binary, keeps this one as loupe.previous, and puts this one back if the new one fails in its
+place. Then it runs the release's install.sh for the plugins. That step runs even when this
+release is the latest, so a plugin that is missing or on another release is set up again. The
+script's output goes to stderr. LOUPE_NO_PLUGINS skips the plugins.
+
+--check says whether a newer release exists, and installs nothing.
 
 A build that is not a release, and a binary that mise installed, are refused with the command
 that updates them.
 
 Result (--json):
-  {"loupe": 1, "ok": true, "command": "update", "from": "0.21.0", "to": "0.22.0"}`
+  {"loupe": 1, "ok": true, "command": "update", "from": "0.21.0", "to": "0.22.0"}
+  {"loupe": 1, "ok": true, "command": "update", "from": "0.21.0", "latest": "0.22.0", "newer": true}`
 
 func newSelfUpdateCmd(deps Deps) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "update",
 		Short:   "Install the latest release and its agent plugins",
 		Long:    selfUpdateHelp,
-		Example: "  loupe update",
+		Example: "  loupe update\n  loupe update --check",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runSelfUpdate(cmd, deps)
 		},
 	}
+	cmd.Flags().Bool("check", false, "say whether a newer release exists, and install nothing")
+	return cmd
 }
 
 func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
@@ -57,6 +66,10 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 		r := refusal.New(refusal.UpdateUnsupported, fmt.Sprintf("loupe %s is not a release, so update cannot tell what it would replace", current), curlInstall)
 		r.Details = map[string]any{"reason": "not-release"}
 		return r
+	}
+	ctx := cmd.Context()
+	if check, _ := cmd.Flags().GetBool("check"); check {
+		return runUpdateCheck(cmd, deps, current)
 	}
 	dir, err := installDir(deps, installFixes{
 		mise: func(tool string) string {
@@ -75,24 +88,62 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	releases := deps.releases()
-	ctx := cmd.Context()
-	latest, err := selfupdate.Latest(ctx, releases)
+	root, err := run.DataRoot(deps.Getenv)
 	if err != nil {
 		return err
 	}
-	script, err := selfupdate.Script(ctx, releases, latest, "loupe update")
+	release, err := selfupdate.LockInstall(root, selfupdate.InstallWait)
 	if err != nil {
 		return err
 	}
-	if err := selfupdate.RunScript(ctx, script, latest, "loupe update", deps.Stderr, "LOUPE_VERSION="+latest, "LOUPE_INSTALL_DIR="+dir, "LOUPE_UNINSTALL="); err != nil {
+	defer release()
+	done, err := selfupdate.Install(ctx, deps.updateEnv(root), filepath.Join(dir, "loupe"), false)
+	if err != nil {
+		return err
+	}
+	if done.Replaced {
+		_, _ = fmt.Fprintf(deps.Stderr, "Another update installed loupe %s while this one waited\n", done.To)
+	} else if err := setUpPlugins(ctx, deps, done.To, dir); err != nil {
 		return err
 	}
 	if wantJSON(cmd) {
-		return writeSuccess(deps.Stdout, commandName(cmd), invocation{}, nil, map[string]any{"from": current, "to": latest})
+		return writeSuccess(deps.Stdout, commandName(cmd), invocation{}, nil, map[string]any{"from": current, "to": done.To})
 	}
-	_, err = fmt.Fprintf(deps.Stdout, "Updated loupe from %s to %s\n", current, latest)
+	_, err = fmt.Fprintf(deps.Stdout, "Updated loupe from %s to %s\n", current, done.To)
 	return err
+}
+
+// setUpPlugins runs the release's own install.sh for the plugins alone, once its binary is in place.
+func setUpPlugins(ctx context.Context, deps Deps, version, dir string) error {
+	script, err := selfupdate.Script(ctx, deps.releases(), version, "loupe update")
+	if err != nil {
+		return err
+	}
+	return selfupdate.RunScript(ctx, script, version, "loupe update", deps.Stderr, "LOUPE_VERSION="+version, "LOUPE_INSTALL_DIR="+dir, "LOUPE_PLUGINS_ONLY=1", "LOUPE_UNINSTALL=")
+}
+
+// runUpdateCheck says whether a newer release exists, from the same lookup that update makes.
+func runUpdateCheck(cmd *cobra.Command, deps Deps, current string) error {
+	latest, err := selfupdate.Latest(cmd.Context(), deps.releases())
+	if err != nil {
+		return err
+	}
+	newer := updatecheck.Available(current, latest) != ""
+	if wantJSON(cmd) {
+		return writeSuccess(deps.Stdout, commandName(cmd), invocation{}, nil, map[string]any{"from": current, "latest": latest, "newer": newer})
+	}
+	if newer {
+		_, err = fmt.Fprintf(deps.Stdout, "loupe %s is out, and this is %s: run loupe update\n", latest, current)
+		return err
+	}
+	_, err = fmt.Fprintf(deps.Stdout, "loupe %s is the latest release, and this is %s\n", latest, current)
+	return err
+}
+
+// updateEnv is what an update needs from this process.
+func (d Deps) updateEnv(root string) selfupdate.Env {
+	return selfupdate.Env{Root: root, Version: d.loupeVersion(), Releases: d.releases(), GOOS: d.GOOS, Executable: d.Executable,
+		Run: d.UpdateRun, Getenv: d.Getenv, Out: d.Stderr, Now: d.Now}
 }
 
 func (d Deps) releases() string {

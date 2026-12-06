@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -13,17 +14,19 @@ import (
 	"testing"
 
 	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/selfupdate"
 )
 
 // releaseServer serves release files by their path under /releases/, as github.com does.
 type releaseServer struct {
+	t     *testing.T
 	files map[string][]byte
 	url   string
 }
 
 func newReleaseServer(t *testing.T) *releaseServer {
 	t.Helper()
-	r := &releaseServer{files: map[string][]byte{}}
+	r := &releaseServer{t: t, files: map[string][]byte{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, ok := r.files[strings.TrimPrefix(req.URL.Path, "/releases/")]
 		if !ok {
@@ -41,18 +44,26 @@ func platformArchive(version string) string {
 	return fmt.Sprintf("loupe_%s_%s_%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
 }
 
-// publish makes version the latest release, with a checksums.txt that covers script and this platform's archive.
+// publish makes version the latest release, with script, an archive for this platform whose binary reports version,
+// and a checksums.txt that covers both.
 func (r *releaseServer) publish(version, script string) {
+	r.publishBinary(version, script, standInBinary(version))
+}
+
+// publishBinary is publish with binary in the archive.
+func (r *releaseServer) publishBinary(version, script, binary string) {
 	sum := sha256.Sum256([]byte(script))
-	sums := fmt.Sprintf("%s  install.sh\n%s  %s\n", hex.EncodeToString(sum[:]), strings.Repeat("0", 64), platformArchive(version))
+	archive := standInArchive(r.t, binary)
+	sums := fmt.Sprintf("%s  install.sh\n%s  %s\n", hex.EncodeToString(sum[:]), sha256Hex(archive), platformArchive(version))
 	r.files["download/v"+version+"/install.sh"] = []byte(script)
+	r.files["download/v"+version+"/"+platformArchive(version)] = archive
 	r.files["download/v"+version+"/checksums.txt"] = []byte(sums)
 	r.files["latest/download/checksums.txt"] = []byte(sums)
 }
 
 // stubScript records the variables it ran with in out, prints a line and exits with status.
 func stubScript(out string, status int) string {
-	return fmt.Sprintf("#!/bin/sh\nprintf '%%s|%%s|%%s\\n' \"$LOUPE_VERSION\" \"$LOUPE_INSTALL_DIR\" \"${LOUPE_UNINSTALL:-}\" > '%s'\necho 'stub script ran'\nexit %d\n", out, status)
+	return fmt.Sprintf("#!/bin/sh\nprintf '%%s|%%s|%%s|%%s\\n' \"$LOUPE_VERSION\" \"$LOUPE_INSTALL_DIR\" \"${LOUPE_UNINSTALL:-}\" \"${LOUPE_PLUGINS_ONLY:-}\" > '%s'\necho 'stub script ran'\nexit %d\n", out, status)
 }
 
 type selfUpdateFixture struct {
@@ -92,7 +103,23 @@ func newSelfUpdateFixture(t *testing.T, version string) *selfUpdateFixture {
 	f.deps.Version = version
 	f.deps.Releases = f.releases.url
 	f.deps.Executable = func() (string, error) { return filepath.Join(link, "loupe"), nil }
+	f.deps.UpdateRun = noGitHub(t)
 	return f
+}
+
+// noGitHub runs a new binary as it is, answers that no archive has an attestation, and fails a test that would run
+// codesign, so that no test asks GitHub through gh.
+func noGitHub(t *testing.T) selfupdate.Runner {
+	return func(ctx context.Context, name string, args ...string) selfupdate.Ran {
+		switch name {
+		case "gh":
+			return selfupdate.Ran{Status: 1, Stderr: []byte("HTTP 404")}
+		case "codesign":
+			t.Errorf("codesign ran: %v", args)
+			return selfupdate.Ran{Status: 1}
+		}
+		return selfupdate.Exec(ctx, name, args...)
+	}
 }
 
 // skipAsRoot skips a test that relies on a directory being unwritable, which it never is for root.
@@ -127,8 +154,14 @@ func TestUpdateRunsTheLatestReleasesScript(t *testing.T) {
 	if env["command"] != "update" || env["from"] != "0.21.0" || env["to"] != "0.22.0" {
 		t.Errorf("result = %v", env)
 	}
-	if got, want := f.ranWith(t), "0.22.0|"+f.dir+"|"; got != want {
+	if got, want := f.ranWith(t), "0.22.0|"+f.dir+"||1"; got != want {
 		t.Errorf("script ran with %q, want %q", got, want)
+	}
+	if got := mustRead(t, filepath.Join(f.dir, "loupe")); got != standInBinary("0.22.0") {
+		t.Errorf("the binary is %q", got)
+	}
+	if got := mustRead(t, filepath.Join(f.dir, "loupe.previous")); got != standInBinary("0.21.0") {
+		t.Errorf("loupe.previous is %q", got)
 	}
 	if !strings.Contains(f.streams.stderr.String(), "stub script ran") {
 		t.Errorf("stderr does not carry the script's output: %q", f.streams.stderr.String())
@@ -146,6 +179,80 @@ func TestUpdateRunsTheScriptWhenAlreadyCurrent(t *testing.T) {
 	}
 	if !strings.Contains(f.streams.stdout.String(), "0.22.0") {
 		t.Errorf("stdout = %q", f.streams.stdout.String())
+	}
+}
+
+func TestUpdateCheck(t *testing.T) {
+	for _, c := range []struct {
+		version string
+		newer   bool
+		text    string
+	}{
+		{"0.21.0", true, "loupe 0.22.0 is out, and this is 0.21.0: run loupe update\n"},
+		{"0.22.0", false, "loupe 0.22.0 is the latest release, and this is 0.22.0\n"},
+	} {
+		t.Run(c.version, func(t *testing.T) {
+			f := newSelfUpdateFixture(t, c.version)
+			f.releases.publish("0.22.0", stubScript(f.ran, 0))
+			if code := Execute(f.deps, []string{"update", "--check", "--json"}); code != 0 {
+				t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+			}
+			env := decodeOne(t, f.streams.stdout.Bytes())
+			if env["from"] != c.version || env["latest"] != "0.22.0" || env["newer"] != c.newer {
+				t.Errorf("result = %v", env)
+			}
+			f.streams.stdout.Reset()
+			if code := Execute(f.deps, []string{"update", "--check"}); code != 0 {
+				t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+			}
+			if got := f.streams.stdout.String(); got != c.text {
+				t.Errorf("stdout = %q, want %q", got, c.text)
+			}
+			if f.ranWith(t) != "" {
+				t.Error("--check ran the install script")
+			}
+			if got := mustRead(t, filepath.Join(f.dir, "loupe")); got != standInBinary(c.version) {
+				t.Errorf("--check changed the binary to %q", got)
+			}
+		})
+	}
+	t.Run("no release", func(t *testing.T) {
+		f := newSelfUpdateFixture(t, "0.21.0")
+		wantCode(t, Execute(f.deps, []string{"update", "--check", "--json"}), f.streams, refusal.Download)
+	})
+}
+
+// Another update put a new binary in place while this one waited for the lock, so this one installs nothing.
+func TestUpdateSeesAnotherUpdate(t *testing.T) {
+	f := newSelfUpdateFixture(t, "0.21.0")
+	f.releases.publish("0.22.0", stubScript(f.ran, 0))
+	writeExecutable(t, filepath.Join(f.dir, "loupe"), standInBinary("0.22.0"))
+	if code := Execute(f.deps, []string{"update", "--json"}); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+	}
+	if env := decodeOne(t, f.streams.stdout.Bytes()); env["to"] != "0.22.0" {
+		t.Errorf("result = %v", env)
+	}
+	if !strings.Contains(f.streams.stderr.String(), "Another update installed loupe 0.22.0 while this one waited") {
+		t.Errorf("stderr = %q", f.streams.stderr.String())
+	}
+	if f.ranWith(t) != "" {
+		t.Error("the script ran, though the other update sets up the plugins")
+	}
+}
+
+func TestUpdateRefusesAnUnverifiedRelease(t *testing.T) {
+	f := newSelfUpdateFixture(t, "0.21.0")
+	f.releases.publishBinary("0.22.0", stubScript(f.ran, 0), standInBinary("0.99.0"))
+	errObj := wantCode(t, Execute(f.deps, []string{"update", "--json"}), f.streams, refusal.ReleaseUnverified)
+	if msg, _ := errObj["message"].(string); !strings.Contains(msg, `printed "loupe version 0.99.0"`) {
+		t.Errorf("message = %q", msg)
+	}
+	if got := mustRead(t, filepath.Join(f.dir, "loupe")); got != standInBinary("0.21.0") {
+		t.Errorf("the binary changed to %q", got)
+	}
+	if f.ranWith(t) != "" {
+		t.Error("the script ran for a release that failed its checks")
 	}
 }
 
@@ -208,7 +315,7 @@ func TestUpdateRefusals(t *testing.T) {
 		}},
 		{name: "script not covered", version: "0.21.0", code: refusal.Download, message: "does not cover install.sh", setup: func(f *selfUpdateFixture) {
 			f.releases.publish("0.22.0", stubScript(f.ran, 0))
-			sums := strings.Repeat("0", 64) + "  " + platformArchive("0.22.0") + "\n"
+			sums := sha256Hex(f.releases.files["download/v0.22.0/"+platformArchive("0.22.0")]) + "  " + platformArchive("0.22.0") + "\n"
 			f.releases.files["download/v0.22.0/checksums.txt"] = []byte(sums)
 		}},
 		{name: "checksum mismatch", version: "0.21.0", code: refusal.Download, message: "does not match", setup: func(f *selfUpdateFixture) {
@@ -263,7 +370,7 @@ func TestUninstallRunsItsOwnReleasesScript(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d; stdout %q stderr %q", code, f.streams.stdout.String(), f.streams.stderr.String())
 	}
-	if got, want := f.ranWith(t), "|"+f.dir+"|1"; got != want {
+	if got, want := f.ranWith(t), "|"+f.dir+"|1|"; got != want {
 		t.Errorf("script ran with %q, want %q", got, want)
 	}
 	env := decodeOne(t, f.streams.stdout.Bytes())
@@ -336,7 +443,7 @@ func TestUpdateClearsAnInheritedUninstall(t *testing.T) {
 	if code := Execute(f.deps, []string{"update"}); code != 0 {
 		t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
 	}
-	if got, want := f.ranWith(t), "0.22.0|"+f.dir+"|"; got != want {
+	if got, want := f.ranWith(t), "0.22.0|"+f.dir+"||1"; got != want {
 		t.Errorf("script ran with %q, want %q", got, want)
 	}
 }
@@ -428,6 +535,9 @@ func TestSelfUpdateFailures(t *testing.T) {
 		{name: "no sh", command: "update", message: "run the install script", setup: func(t *testing.T, f *selfUpdateFixture) {
 			f.releases.publish("0.22.0", stubScript(f.ran, 0))
 			t.Setenv("PATH", "")
+		}},
+		{name: "update with no data root", command: "update", message: "data root", setup: func(t *testing.T, f *selfUpdateFixture) {
+			f.deps.Getenv = func(string) string { return "" }
 		}},
 		{name: "uninstall with no data root", command: "uninstall", message: "data root", setup: func(t *testing.T, f *selfUpdateFixture) {
 			f.deps.Getenv = func(string) string { return "" }

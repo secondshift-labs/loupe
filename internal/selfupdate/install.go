@@ -1,0 +1,333 @@
+package selfupdate
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/updatecheck"
+)
+
+// checkLimit bounds the new binary's `update --check`, which downloads the latest release's checksums.
+const checkLimit = 3 * time.Minute
+
+// binaryLimit bounds the binary extracted from an archive. A variable, so that a test can lower it.
+var binaryLimit int64 = 512 << 20
+
+// Env is what an update needs from the process. A test supplies its own.
+type Env struct {
+	// Root is the data root, which holds update.json, the locks and update.log.
+	Root string
+	// Version is the running binary's version.
+	Version string
+	// Releases is where releases download from.
+	Releases string
+	// GOOS names the platform. Only "darwin" checks the signer.
+	GOOS string
+	// Executable finds the running binary. Nil means os.Executable.
+	Executable func() (string, error)
+	// Run runs codesign, gh and the new binary. Nil means Exec.
+	Run Runner
+	// Getenv reads the environment. Nil reads nothing.
+	Getenv func(string) string
+	// Out takes the lines that say what an update does. Nil discards them.
+	Out io.Writer
+	// Now is the present time. Nil means time.Now.
+	Now func() time.Time
+}
+
+// Runner runs a command and says how it ended.
+type Runner func(ctx context.Context, name string, args ...string) Ran
+
+// Ran is how a command ended. Err says that it did not start or was stopped; Status is its exit status otherwise.
+type Ran struct {
+	Stdout, Stderr []byte
+	Status         int
+	Err            error
+}
+
+// Exec runs a command in this process's environment.
+func Exec(ctx context.Context, name string, args ...string) Ran {
+	var stdout, stderr bytes.Buffer
+	c := exec.CommandContext(ctx, name, args...)
+	c.Stdout, c.Stderr = &stdout, &stderr
+	err := c.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.Exited() {
+		return Ran{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Status: exit.ExitCode()}
+	}
+	return Ran{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Err: err}
+}
+
+func (e Env) run(ctx context.Context, name string, args ...string) Ran {
+	if e.Run == nil {
+		return Exec(ctx, name, args...)
+	}
+	return e.Run(ctx, name, args...)
+}
+
+func (e Env) say(format string, args ...any) {
+	if e.Out != nil {
+		_, _ = fmt.Fprintf(e.Out, format+"\n", args...)
+	}
+}
+
+func (e Env) getenv(name string) string {
+	if e.Getenv == nil {
+		return ""
+	}
+	return e.Getenv(name)
+}
+
+func (e Env) now() time.Time {
+	if e.Now == nil {
+		return time.Now()
+	}
+	return e.Now()
+}
+
+// Done says what Install did.
+type Done struct {
+	// To is the version in place afterwards.
+	To string
+	// Swapped says that this install put a new binary in place.
+	Swapped bool
+	// Replaced says that another update put To in place while this one waited for the install lock.
+	Replaced bool
+}
+
+// Install installs the latest release over the binary at target when it is newer than the running one. The caller
+// holds the install lock. The steps: ask the binary in place for its version, which another update may have changed
+// during the wait; download beside the binary; make the three checks; run the new binary; keep the present one as
+// loupe.previous; rename the new one into place; and run it there. A release whose binary fails in its place is
+// taken out again and put on the skip list. With background set, a version on the skip list is not installed.
+func Install(ctx context.Context, e Env, target string, background bool) (Done, error) {
+	done := Done{To: e.Version}
+	if in := e.versionAt(ctx, target); in != "" && in != e.Version {
+		return Done{To: in, Replaced: true}, nil
+	}
+	latest, err := Latest(ctx, e.Releases)
+	if err != nil {
+		return done, err
+	}
+	if updatecheck.Available(e.Version, latest) == "" {
+		e.say("loupe %s is the latest release", e.Version)
+		return done, nil
+	}
+	st := readState(e.Root)
+	if background && st.skips(latest) {
+		e.say("loupe %s failed where it was installed before, so the background update skips it; run loupe update to try it again", latest)
+		return done, nil
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(target), ".loupe-update-")
+	if err != nil {
+		return done, fmt.Errorf("make a directory beside %s: %w", target, err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	archive, digest, fresh, err := e.fetch(ctx, tmp, latest)
+	if err != nil {
+		return done, err
+	}
+	if err := e.sameSigner(ctx, fresh, target); err != nil {
+		return done, err
+	}
+	attestedFrom := st.AttestedFrom
+	if err := e.attestation(ctx, &st, latest, archive, digest); err != nil {
+		return done, err
+	}
+	if st.AttestedFrom != attestedFrom {
+		if err := e.change(func(s *State) { s.AttestedFrom = st.AttestedFrom }); err != nil {
+			return done, err
+		}
+	}
+	if err := e.tryNew(ctx, fresh, latest); err != nil {
+		return done, err
+	}
+
+	previous := filepath.Join(filepath.Dir(target), "loupe.previous")
+	if err := copyFile(target, previous); err != nil {
+		return done, fmt.Errorf("keep the running binary as %s: %w", previous, err)
+	}
+	if err := os.Rename(fresh, target); err != nil {
+		return done, fmt.Errorf("put the new binary at %s: %w", target, err)
+	}
+	if err := e.reports(ctx, target, latest); err != nil {
+		return done, e.rollBack(latest, target, previous, err)
+	}
+	if err := e.change(func(s *State) {
+		s.Skip = slices.DeleteFunc(s.Skip, func(v string) bool { return v == latest })
+	}); err != nil {
+		return Done{To: latest, Swapped: true}, err
+	}
+	e.say("Installed loupe %s at %s; the previous binary is %s", latest, target, previous)
+	return Done{To: latest, Swapped: true}, nil
+}
+
+// rollBack puts the previous binary back after the new one failed in its place, and skips its version from then on.
+func (e Env) rollBack(version, target, previous string, failure error) error {
+	if err := e.change(func(s *State) {
+		if !s.skips(version) {
+			s.Skip = append(s.Skip, version)
+		}
+	}); err != nil {
+		e.say("could not put loupe %s on the skip list: %v", version, err)
+	}
+	if err := os.Rename(previous, target); err != nil {
+		return fmt.Errorf("loupe %s failed where it was installed (%v), and the previous binary could not be put back: %w; it is at %s", version, failure, err, previous)
+	}
+	r := refusal.New(refusal.InstallFailed,
+		fmt.Sprintf("loupe %s failed where it was installed (%v); loupe %s is back in its place, and the background update skips %s from now on", version, failure, e.Version, version),
+		"report it at "+Issues+", and run loupe update again to try it once more")
+	r.Details = map[string]any{"rolledBack": true}
+	return r
+}
+
+// fetch downloads a release's checksums and this platform's archive into dir, checks the archive against the
+// checksums, and extracts the binary. It returns the archive's path and SHA-256, and the binary's path.
+func (e Env) fetch(ctx context.Context, dir, version string) (archive, digest, fresh string, err error) {
+	name := fmt.Sprintf("loupe_%s_%s_%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
+	base := e.Releases + "/download/v" + version + "/"
+	sums, err := download(ctx, base+checksumsAsset, e.Releases)
+	if err != nil {
+		return "", "", "", err
+	}
+	want := ""
+	for _, line := range strings.Split(string(sums), "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == name {
+			want = fields[0]
+		}
+	}
+	if want == "" {
+		return "", "", "", refusal.New(refusal.Download, fmt.Sprintf("the %s of loupe %s does not cover %s", checksumsAsset, version, name), "check the release's files at "+e.Releases+"/tag/v"+version)
+	}
+	data, err := download(ctx, base+name, e.Releases)
+	if err != nil {
+		return "", "", "", err
+	}
+	sum := sha256.Sum256(data)
+	if digest = hex.EncodeToString(sum[:]); digest != want {
+		return "", "", "", refusal.New(refusal.Download, fmt.Sprintf("%s does not match the %s of loupe %s", name, checksumsAsset, version), "run loupe update again. If it fails again, report it at "+Issues)
+	}
+	e.say("downloaded %s, which matches the release's %s", name, checksumsAsset)
+	archive, fresh = filepath.Join(dir, name), filepath.Join(dir, "loupe")
+	if err := os.WriteFile(archive, data, 0o600); err != nil {
+		return "", "", "", fmt.Errorf("write %s: %w", archive, err)
+	}
+	if err := extract(data, fresh); err != nil {
+		return "", "", "", unverified(fmt.Sprintf("%s holds no loupe binary that can be extracted: %v", name, err), reportIt)
+	}
+	return archive, digest, fresh, nil
+}
+
+// extract writes the archive's top-level loupe, a regular file, to path.
+func extract(data []byte, path string) error {
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	tr := tar.NewReader(zr)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return errors.New("it has no file named loupe")
+		}
+		if err != nil {
+			return err
+		}
+		if h.Name != "loupe" || h.Typeflag != tar.TypeReg {
+			continue
+		}
+		if h.Size > binaryLimit {
+			return fmt.Errorf("its loupe is %d bytes, over the limit of %d", h.Size, binaryLimit)
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+		if err != nil {
+			return err
+		}
+		_, cerr := io.Copy(f, tr)
+		if err := f.Close(); cerr == nil {
+			cerr = err
+		}
+		return cerr
+	}
+}
+
+// tryNew runs the new binary twice before it replaces anything: --version, and its own update --check.
+func (e Env) tryNew(ctx context.Context, fresh, version string) error {
+	if err := e.reports(ctx, fresh, version); err != nil {
+		return unverified(fmt.Sprintf("loupe %s was not installed: %v", version, err), reportIt)
+	}
+	ctx, cancel := context.WithTimeout(ctx, checkLimit)
+	defer cancel()
+	if ran := e.run(ctx, fresh, "update", "--check"); ran.Err != nil || ran.Status != 0 {
+		return unverified(fmt.Sprintf("loupe %s was not installed: its `update --check` failed (%s)", version, describe(ran)), reportIt)
+	}
+	e.say("the new binary ran --version and update --check")
+	return nil
+}
+
+// reports runs a binary with --version and requires the line that a release of version prints.
+func (e Env) reports(ctx context.Context, binary, version string) error {
+	ran := e.run(ctx, binary, "--version")
+	if ran.Err != nil || ran.Status != 0 {
+		return fmt.Errorf("`loupe --version` failed (%s)", describe(ran))
+	}
+	if got, want := strings.TrimSpace(string(ran.Stdout)), "loupe version "+version; got != want {
+		return fmt.Errorf("`loupe --version` printed %q, want %q", got, want)
+	}
+	return nil
+}
+
+// versionAt is the version that the binary at path reports, or nothing when it does not run.
+func (e Env) versionAt(ctx context.Context, path string) string {
+	ran := e.run(ctx, path, "--version")
+	if ran.Err != nil || ran.Status != 0 {
+		return ""
+	}
+	return strings.TrimPrefix(strings.TrimSpace(string(ran.Stdout)), "loupe version ")
+}
+
+// copyFile copies a file with its mode through a temporary file, so the copy is whole or not there.
+func copyFile(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.CreateTemp(filepath.Dir(to), ".loupe-previous-")
+	if err != nil {
+		return err
+	}
+	_, cerr := io.Copy(out, in)
+	if err := out.Chmod(info.Mode().Perm()); cerr == nil {
+		cerr = err
+	}
+	if err := out.Close(); cerr == nil {
+		cerr = err
+	}
+	if cerr == nil {
+		cerr = os.Rename(out.Name(), to)
+	}
+	if cerr != nil {
+		_ = os.Remove(out.Name())
+	}
+	return cerr
+}

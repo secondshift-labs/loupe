@@ -15,6 +15,7 @@ import (
 
 	"github.com/secondshift-labs/loupe/internal/github"
 	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/selfupdate"
 	"github.com/secondshift-labs/loupe/internal/style"
 	"github.com/secondshift-labs/loupe/internal/tui"
 )
@@ -37,7 +38,8 @@ type Deps struct {
 	TermWidth func() int
 	// TTYWidth is the agent's own terminal width, which picks a handoff's split direction; nil means unreadable.
 	TTYWidth func() (int, bool)
-	// GOOS is the operating system a handoff detects hosts on; empty is not macOS, so no test meets a macOS-only host.
+	// GOOS is the operating system a handoff detects hosts on, and update checks a signer on; empty is not macOS, so no
+	// test meets a macOS-only host or runs codesign.
 	GOOS string
 	// OpenURL opens a published review in the browser; nil means review offers no way to.
 	OpenURL func(string) error
@@ -49,6 +51,9 @@ type Deps struct {
 	Releases string
 	// Executable finds the running binary for update and uninstall; nil means os.Executable.
 	Executable func() (string, error)
+	// UpdateRun, when set, runs codesign, gh and a new binary for update; nil runs them. A test that reaches update
+	// MUST set it, so that no test asks GitHub through gh.
+	UpdateRun selfupdate.Runner
 	// Screen, when set, is a test's stand-in for the terminal review and publish draw on; see tui.Screen.
 	Screen *tui.Screen
 	// palettes is built once per invocation so color is detected once; a Deps built by a test has none and each

@@ -46,6 +46,7 @@ const (
 	UpdateUnsupported  Code = "update-unsupported"
 	Download           Code = "download"
 	InstallFailed      Code = "install-failed"
+	ReleaseUnverified  Code = "release-unverified"
 	Internal           Code = "internal"
 )
 

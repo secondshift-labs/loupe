@@ -76,6 +76,7 @@ var environment = [][2]string{
 	{"NO_COLOR, TERM, LANG/LC_ALL", "honored for color and glyph selection; TERM=dumb refuses review and publish, not publish --unattended"},
 	{"LOUPE_ICONS", "ascii, unicode (the default) or nerd, which needs a Nerd Font"},
 	{"LOUPE_NO_UPDATE_CHECK", "any value turns off the new-release check and its warnings"},
+	{"LOUPE_REQUIRE_ATTESTATION", "any value makes update refuse a release with no build attestation"},
 }
 
 // setHelp replaces cobra's help and usage output for the whole command tree, so the commands are listed once, under

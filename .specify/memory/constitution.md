@@ -14,7 +14,7 @@ Every finding that reaches GitHub under a human's identity MUST have been indivi
 
 ### III. Local files, no service
 
-Run state is plain files on disk, one directory per run. There MUST be no daemon, no database and no network access beyond Git, the GitHub API and the downloads of loupe's own releases. A release download MUST be verified against that release's checksums before it is used. loupe MUST NOT delete a run directory or publication evidence automatically.
+Run state is plain files on disk, one directory per run. There MUST be no daemon, no database and no network access beyond Git, the GitHub API, the downloads of loupe's own releases and the services that check those releases' provenance. A release download MUST be verified against that release's checksums before it is used. An update that loupe starts without a person asking MUST run as one process that ends, and MUST pass every check that `loupe update` makes. loupe MUST NOT delete a run directory or publication evidence automatically.
 
 ### IV. Never touch the user's checkout
 
@@ -50,7 +50,9 @@ A completion claim MUST rest on a check that ran after the last edit, with its o
 
 This constitution supersedes every other practice in the repository. An amendment MUST state what changed and why, bump the version below (MAJOR for a removed or redefined principle, MINOR for a new principle or section, PATCH for wording), and update the specification and plan when a principle they rely on changes. Plans MUST include a Constitution Check and justify each violation in Complexity Tracking.
 
-**Version**: 5.0.0 | **Ratified**: 2026-09-13 | **Last Amended**: 2026-12-05
+**Version**: 6.0.0 | **Ratified**: 2026-09-13 | **Last Amended**: 2026-12-06
+
+**6.0.0** (2026-12-06): Principle III allows the services that check the provenance of loupe's releases, and states that an update loupe starts without a person asking runs as one process that ends and passes every check that `loupe update` makes. This is MAJOR because it widens what Principle III permits, as 4.0.0 did (owner, 2026-12-06). `specs/062-auto-update` makes loupe update itself in the background, and checks a release's build attestation with `gh attestation verify`, which fetches its trust roots from services beyond the GitHub API. Before this, an update ran only when a person ran `loupe update`, the answer that spec 055 gave. 5.0.0's rule that a host-only mechanism MUST NOT download or install stands. The reason it gave, spec 055's, no longer holds, but an install from a hook would reach one host's users alone and skip these checks.
 
 **5.0.0** (2026-12-05): Principle I allows a host integration to add instructions to an agent's context, or a notice to the human's screen, through a mechanism that only one host offers, such as a hook, when every workflow stays completable without it and the person can turn it off. Such a mechanism MUST NOT download, install or change anything. This is MAJOR because it widens what Principle I permits, as 4.0.0 widened Principle III (owner, 2026-12-05). `specs/061-plugin-hooks` adds two `SessionStart` hooks to the Claude Code plugin: one tells the human and the agent how to make loupe run where it does not, and one tells the agent to hand three or more decisions for the human to `human-decide` instead of listing them in chat. Before this, Principle I forbade every code path that only one host can reach, so a skill was the only way to reach an agent, and an agent reaches for a skill through its description, which Claude Code has been seen to leave out of its listing. Text added to a session that the human started prompts no reviewer: like a skill's description, it starts no model and no session. An install from a hook stays out, because it would run downloaded code that no human asked for at that moment, the reason spec 055 gave against silent updates.
 

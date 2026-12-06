@@ -10,6 +10,8 @@
 # like CI, skips the plugins. docs/install.md describes all three.
 #
 # LOUPE_UNINSTALL, which loupe uninstall sets, removes the plugins and then the binary instead, and downloads nothing.
+# LOUPE_PLUGINS_ONLY, which loupe update sets once it has put the binary in place itself, sets up the plugins at
+# LOUPE_VERSION and leaves the binary alone. It still downloads and checks the archive, which holds Antigravity's skills.
 #
 # All logic runs from main on the last line, so a download cut short runs nothing.
 
@@ -506,10 +508,11 @@ main() {
 	tar -xzf "$tmp/$archive" -C "$tmp" loupe ||
 		fail "could not extract loupe from $archive" "Run this script again. If it fails again, report it at $issues."
 
-	install_binary
-
-	printf 'Installed %s at %s/loupe\n' "$installed" "$dir"
-	warn_about_path
+	if [ -z "${LOUPE_PLUGINS_ONLY:-}" ]; then
+		install_binary
+		printf 'Installed %s at %s/loupe\n' "$installed" "$dir"
+		warn_about_path
+	fi
 	sync_plugins
 }
 

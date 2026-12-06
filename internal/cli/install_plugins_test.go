@@ -408,6 +408,49 @@ func TestInstallScriptPluginsFollowPin(t *testing.T) {
 	}
 }
 
+// loupe update puts the binary in place itself, then runs the script for the plugins alone (specs/062-auto-update).
+func TestInstallScriptPluginsOnly(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		existing bool
+	}{
+		{"over a binary", true},
+		{"with no binary", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newInstallFixture(t)
+			f.latest(t)
+			existing := ""
+			if c.existing {
+				existing = f.placeExisting(t)
+			}
+			agents, env := f.withAgents(t, "claude")
+			stdout, stderr, err := f.run(t, append(env, "LOUPE_PLUGINS_ONLY=1", "LOUPE_VERSION=1.2.3")...)
+			if err != nil {
+				t.Fatalf("plugins-only run failed: %v\n%s", err, stderr)
+			}
+			if got := agents.installed(t, "claude"); got != "secondshift-labs/loupe@v1.2.3" {
+				t.Errorf("claude plugin installed from %q", got)
+			}
+			if strings.Contains(stdout, "Installed") {
+				t.Errorf("stdout says the binary was installed:\n%s", stdout)
+			}
+			binary := filepath.Join(f.target, "loupe")
+			if c.existing {
+				if got := mustRead(t, binary); got != existing {
+					t.Errorf("the binary changed to %q", got)
+				}
+			} else if _, err := os.Stat(binary); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("a binary appeared at %s: %v", binary, err)
+			}
+			if !slices.ContainsFunc(f.requests(t), func(r string) bool { return strings.HasSuffix(r, ".tar.gz") }) {
+				t.Errorf("the archive was not downloaded: %v", f.requests(t))
+			}
+			f.assertNoTemporaryFiles(t)
+		})
+	}
+}
+
 // A failing agent keeps the binary and the other agents, says what to run, and fails the script.
 func TestInstallScriptPluginsFailureIsContained(t *testing.T) {
 	cases := []struct {

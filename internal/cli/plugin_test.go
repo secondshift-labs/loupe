@@ -211,6 +211,62 @@ func TestPluginSkillProhibitions(t *testing.T) {
 	}
 }
 
+type pluginHookEntry struct {
+	Matcher string `json:"matcher"`
+	Hooks   []struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+		Timeout int    `json:"timeout"`
+	} `json:"hooks"`
+}
+
+// pluginHooks returns the Claude Code plugin's hooks by event (specs/061-plugin-hooks).
+func pluginHooks(t *testing.T) map[string][]pluginHookEntry {
+	t.Helper()
+	var file struct {
+		Hooks map[string][]pluginHookEntry `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(readRepoFile(t, "plugin/hooks/hooks.json")), &file); err != nil {
+		t.Fatalf("plugin/hooks/hooks.json: %v", err)
+	}
+	return file.Hooks
+}
+
+var hookScriptCommand = regexp.MustCompile(`^sh "\$\{CLAUDE_PLUGIN_ROOT\}/hooks/([a-z-]+\.sh)"$`)
+
+// Each hook is one script that one command runs, so a part of specs/061-plugin-hooks can go without touching another.
+func TestPluginHooksNameTheirScripts(t *testing.T) {
+	named := map[string]bool{}
+	for event, entries := range pluginHooks(t) {
+		for _, entry := range entries {
+			for _, hook := range entry.Hooks {
+				m := hookScriptCommand.FindStringSubmatch(hook.Command)
+				if hook.Type != "command" || m == nil {
+					t.Errorf("%s hook %+v, want a command that runs sh on a quoted script under ${CLAUDE_PLUGIN_ROOT}/hooks", event, hook)
+					continue
+				}
+				if named[m[1]] {
+					t.Errorf("hooks.json runs %s twice", m[1])
+				}
+				named[m[1]] = true
+			}
+		}
+	}
+	scripts, err := filepath.Glob(filepath.Join(repoRoot(t), "plugin", "hooks", "*.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, script := range scripts {
+		if !named[filepath.Base(script)] {
+			t.Errorf("hooks.json runs no command for plugin/hooks/%s", filepath.Base(script))
+		}
+		delete(named, filepath.Base(script))
+	}
+	for name := range named {
+		t.Errorf("hooks.json runs plugin/hooks/%s, which does not exist", name)
+	}
+}
+
 // releaseVersion is the version release-please last cut; every plugin manifest MUST carry it.
 func releaseVersion(t *testing.T) string {
 	t.Helper()

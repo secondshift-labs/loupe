@@ -164,6 +164,7 @@ In Claude Code the plugin also runs hooks when a session starts, and again after
 | Hook | What it does | Off switch |
 | :--- | :--- | :--- |
 | Install notice | When no `loupe` on `PATH` answers `--version`, you and the agent both see one line with the step that fixes it. If loupe runs from `~/.local/bin` (`LOUPE_INSTALL_DIR` when set), the line says to put that directory on the `PATH` Claude Code starts with. Otherwise it gives the install command for the release that matches the plugin's version, with `LOUPE_VERSION` pinned and `LOUPE_NO_PLUGINS` set, so no plugin changes. The hook downloads and installs nothing itself, and it tells the agent not to install loupe unless you ask. | `LOUPE_NO_INSTALL_HINT` |
+| Decide nudge | It adds one instruction to the agent's context: when work on local changes, a plan or a spec leaves three or more decisions for you, hand them over with the `human-decide` skill instead of listing them in chat or asking them with AskUserQuestion. You decide each one in `loupe review`. You do not see the instruction, and questions you asked to see in chat stay there. | `LOUPE_NO_DECIDE_HINT` |
 
 If Claude Code can start without loupe on its `PATH`, for example when mise installed loupe and only your shell activates mise, the install notice comes back at each session start. Put loupe on that `PATH`, or set `LOUPE_NO_INSTALL_HINT`.
 

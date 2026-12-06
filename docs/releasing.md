@@ -8,7 +8,8 @@ release-please and goreleaser cut every release from `main`, in `.github/workflo
 2. Merging the release pull request runs release-please again. It creates the tag and a draft release named after the tag, with the changelog section as its notes. `"draft": true` makes the release a draft. `"force-tag-creation": true` creates the tag at once, because GitHub creates no tag for a draft until it is published, and release-please needs the tag to find the previous release.
 3. The `goreleaser` job runs only when release-please reports a release. It runs `mise run check`, then checks that exactly one draft release carries the tag's name, and fails if not.
 4. goreleaser builds the archives and `checksums.txt`, which also covers `install.sh` for `loupe update`, finds the draft by name (`use_existing_draft` in `.goreleaser.yaml`), uploads every asset to it and then publishes it. `mode: keep-existing` keeps release-please's notes.
-5. The `install-action` job runs `action.yml` on each target against the new release, and checks that `loupe --version` prints the tag.
+5. The `attest` job downloads the published archives and `checksums.txt`, fails unless every archive matches, and writes a build provenance attestation for each archive with `actions/attest`. `loupe update` verifies it with `gh attestation verify` (specs/062-auto-update). A machine whose daily lookup lands between steps 4 and 5 sees no attestation. A machine that has installed an attested release refuses that release until its next lookup, and any other installs it, saying that it has none.
+6. The `install-action` job runs `action.yml` on each target against the new release, and checks that `loupe --version` prints the tag.
 
 The release is public only after step 4. Until then its download URLs return 404, and only accounts with push access can see it, so the install action and mise do not find it.
 

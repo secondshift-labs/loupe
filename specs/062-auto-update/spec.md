@@ -121,7 +121,7 @@ The background update:
 - **FR-006**: Before it starts the update, loupe MUST cut `update.log` to nothing when it is over 1 MiB, and append a line with the time, the running version and the version to install.
 - **FR-007**: With stderr on a terminal, the command MUST say that the update started. It MUST say nothing otherwise.
 - **FR-008**: `--background` MUST be hidden from help. Under it, `update` MUST skip a version on the skip list, MUST NOT run the plugin step when nothing newer exists, and MUST record its outcome in `update.json`: the version, and whether it installed, failed with its message, or installed the binary but not the plugins.
-- **FR-009**: A later command with stderr on a terminal MUST say how a recorded update ended, once, and remove the record: installed; installed without the plugins; failed with its message; or, 30 minutes on with no outcome, that it did not say how it ended. A binary that is neither the old version nor the new one ends the record with no line.
+- **FR-009**: A later command with stderr on a terminal MUST say how a recorded update ended, once, and remove the record: installed; installed without the plugins; failed with its message; or, 30 minutes on with no outcome, that it did not say how it ended. A binary that is neither the old version nor the new one ends the record with no line. The old version, in a command that ran through the swap, MUST leave an installed record for the new version to report.
 
 The install:
 

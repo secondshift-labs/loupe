@@ -183,7 +183,8 @@ func (e Env) ended(b Background) (line string, over bool) {
 	case b.Outcome == PluginsFailed && e.Version == b.To:
 		return fmt.Sprintf("loupe updated itself from %s to %s, but could not set up the agent plugins; run loupe update, which sets them up again, or read %s", b.From, b.To, log), true
 	case b.Outcome != "":
-		return "", true
+		// The old binary, in a command that ran through the swap. The record waits for the new binary, which says it.
+		return "", false
 	case e.now().Sub(b.StartedAt) < inFlight:
 		return "", false
 	case e.Version == b.To:

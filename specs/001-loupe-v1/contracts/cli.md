@@ -286,7 +286,7 @@ When the release is newer and `LOUPE_NO_AUTO_UPDATE` is unset, loupe starts `lou
 
 `--background`, which help does not list, makes `update` install as above, except that it installs nothing for a version on the skip list. It records how it ended in the record: `outcome` is `installed`, `plugins-failed` or `failed`, `error` holds the refusal's message for the last two, and `to` is the version it put in place. A person's `update` that puts a version in place drops the record.
 
-The next command whose stderr is a terminal says on one `update:` line how the update ended, and drops the record: that it installed, that it installed without the plugins, or that it failed and why, and for the last two where `update.log` is. Unless it failed, it says nothing when the running version is neither the record's `from` nor its `to`. A record with no outcome after 30 minutes is an update that ended without saying how, and the line says so. A command whose stderr is not a terminal, such as an agent's, leaves the record for one that is.
+The next command whose stderr is a terminal says on one `update:` line how the update ended, and drops the record: that it installed, that it installed without the plugins, or that it failed and why, and for the last two where `update.log` is. Unless it failed, it says nothing when the running version is neither the record's `from` nor its `to`. The `from` version, in a command that ran through the swap, leaves a record of an install for the `to` version to report. A record with no outcome after 30 minutes is an update that ended without saying how, and the line says so. A command whose stderr is not a terminal, such as an agent's, leaves the record for one that is.
 
 ### `loupe update [--check] [--json]` (human only)
 

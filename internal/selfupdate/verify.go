@@ -163,7 +163,8 @@ func (e Env) attestation(ctx context.Context, r ratchet, version, archive, diges
 	case r.err != nil:
 		why = "the record of an earlier one cannot be read (" + r.err.Error() + ")"
 	case r.from != "":
-		why = "this machine has installed a release that had one (" + r.from + ")"
+		// The record is written once the attestation passes, before the swap, so the release may not be installed.
+		why = "the attestation of an earlier release passed here (" + r.from + ")"
 	case e.getenv(RequireAttestationEnv) != "":
 		why = RequireAttestationEnv + " is set"
 	}

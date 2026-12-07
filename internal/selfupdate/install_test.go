@@ -618,7 +618,7 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 		{name: "none after a record that is not a file", api: Ran{Status: 1, Stderr: []byte("HTTP 404")}, from: "/", code: refusal.ReleaseUnverified, message: "is a directory"},
 		{name: "an attestation that fails", api: attested, verify: Ran{Status: 1, Stderr: []byte("verification failed")}, code: refusal.ReleaseUnverified, message: "did not pass: exit status 1: verification failed", fix: reportIt},
 		{name: "a verify that does not start", api: attested, verify: Ran{Err: errors.New("no gh")}, code: refusal.ReleaseUnverified, message: "did not pass: no gh"},
-		{name: "none on a machine that had one", api: Ran{Status: 1, Stderr: []byte("HTTP 404")}, from: "0.21.0", code: refusal.ReleaseUnverified, message: "has no attestation, and this machine has installed a release that had one (0.21.0)", fix: reportIt},
+		{name: "none on a machine that had one", api: Ran{Status: 1, Stderr: []byte("HTTP 404")}, from: "0.21.0", code: refusal.ReleaseUnverified, message: "has no attestation, and the attestation of an earlier release passed here (0.21.0)", fix: reportIt},
 		{name: "none where one is required", api: Ran{Status: 1, Stderr: []byte("HTTP 404")}, require: true, code: refusal.ReleaseUnverified, message: "LOUPE_REQUIRE_ATTESTATION is set", fix: "unset LOUPE_REQUIRE_ATTESTATION to install a release without one"},
 		{name: "none", api: Ran{Status: 1, Stderr: []byte("HTTP 404")}, line: "loupe 0.22.0 has no attestation"},
 		{name: "an empty answer", api: Ran{Stdout: []byte(`{"attestations":[]}`)}, line: "loupe 0.22.0 has no attestation"},

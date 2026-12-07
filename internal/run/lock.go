@@ -23,39 +23,6 @@ type Held struct {
 	file *os.File
 }
 
-// Lock takes the run's exclusive flock. The kernel drops a flock when its holder dies, so a timeout means a live
-// contender or a wedged process, never a leftover from a crash.
-func Lock(dir, command string, getenv func(string) string) (*Held, error) {
-	return LockNotifying(dir, command, getenv, nil)
-}
-
-// LockNotifying is Lock that calls busy, when set, each time it finds the lock held, so a test can order a race on
-// the lock instead of sleeping and hoping the other process got there first.
-func LockNotifying(dir, command string, getenv func(string) string, busy func()) (*Held, error) {
-	timeout, err := lockTimeout(getenv)
-	if err != nil {
-		return nil, err
-	}
-	path := filepath.Join(dir, ".lock")
-	f, err := Flock(path, timeout, busy)
-	if errors.Is(err, ErrHeld) {
-		return nil, heldRefusal(path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	held := &Held{file: f}
-	if err := f.Truncate(0); err != nil {
-		_ = held.Unlock()
-		return nil, fmt.Errorf("truncate lock %s: %w", path, err)
-	}
-	if _, err := f.WriteAt([]byte(fmt.Sprintf("%d %s", os.Getpid(), command)), 0); err != nil {
-		_ = held.Unlock()
-		return nil, fmt.Errorf("write lock %s: %w", path, err)
-	}
-	return held, nil
-}
-
 // ErrHeld is a flock that another process held for the whole wait.
 var ErrHeld = errors.New("another process holds the lock")
 
@@ -87,6 +54,39 @@ func Flock(path string, wait time.Duration, busy func()) (*os.File, error) {
 		}
 		time.Sleep(lockRetryInterval)
 	}
+}
+
+// Lock takes the run's exclusive flock. The kernel drops a flock when its holder dies, so a timeout means a live
+// contender or a wedged process, never a leftover from a crash.
+func Lock(dir, command string, getenv func(string) string) (*Held, error) {
+	return LockNotifying(dir, command, getenv, nil)
+}
+
+// LockNotifying is Lock that calls busy, when set, each time it finds the lock held, so a test can order a race on
+// the lock instead of sleeping and hoping the other process got there first.
+func LockNotifying(dir, command string, getenv func(string) string, busy func()) (*Held, error) {
+	timeout, err := lockTimeout(getenv)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, ".lock")
+	f, err := Flock(path, timeout, busy)
+	if errors.Is(err, ErrHeld) {
+		return nil, heldRefusal(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	held := &Held{file: f}
+	if err := f.Truncate(0); err != nil {
+		_ = held.Unlock()
+		return nil, fmt.Errorf("truncate lock %s: %w", path, err)
+	}
+	if _, err := f.WriteAt([]byte(fmt.Sprintf("%d %s", os.Getpid(), command)), 0); err != nil {
+		_ = held.Unlock()
+		return nil, fmt.Errorf("write lock %s: %w", path, err)
+	}
+	return held, nil
 }
 
 func (h *Held) Unlock() error {

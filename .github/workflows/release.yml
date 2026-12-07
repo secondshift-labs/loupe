@@ -94,6 +94,8 @@ jobs:
     # The signing secrets belong to this environment, which only deployments from main can use. As repository secrets, a
     # workflow on any branch could read them.
     environment: release
+    outputs:
+      archives: ${{ steps.sums.outputs.archives }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -139,6 +141,15 @@ jobs:
           MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+      # The checksums of the archives this job built, for the attest job, which MUST NOT attest any other bytes.
+      - id: sums
+        run: |
+          set -euo pipefail
+          {
+            echo 'archives<<SUMS'
+            grep -E '\.tar\.gz$' dist/checksums.txt
+            echo SUMS
+          } >> "$GITHUB_OUTPUT"
 
   # Attests each archive of the release once goreleaser has published it (specs/062-auto-update). `loupe update` asks
   # GitHub whether an archive's digest has build provenance, and runs `gh attestation verify` on the archive, which wants
@@ -153,21 +164,24 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      # The archives come from the release, so what is attested is what a machine downloads. checksums.txt also lists
-      # install.sh, so its archive lines are taken out, and every archive downloaded MUST be one of them.
+      # The archives come from the release, so what is attested is what a machine downloads. Each MUST match the
+      # checksums the goreleaser job took as it built them, not the release's own checksums.txt, so that an archive
+      # changed on the release after the build, before this job or a re-run of it, is never attested.
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
+          BUILT: ${{ needs.goreleaser.outputs.archives }}
         run: |
           set -euo pipefail
           mkdir dist
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --pattern '*.tar.gz' --pattern checksums.txt
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --pattern '*.tar.gz'
           cd dist
-          grep -E '\.tar\.gz$' checksums.txt > archives.txt || { echo "::error::checksums.txt of $TAG lists no archive"; exit 1; }
+          printf '%s\n' "$BUILT" > archives.txt
+          grep -qE '\.tar\.gz$' archives.txt || { echo "::error::the goreleaser job reported no archive for $TAG"; exit 1; }
           sha256sum --check --strict archives.txt
           listed="$(wc -l < archives.txt | tr -d ' ')"
           found="$(find . -maxdepth 1 -name '*.tar.gz' | wc -l | tr -d ' ')"
-          [ "$found" = "$listed" ] || { echo "::error::$TAG holds $found archives, and checksums.txt lists $listed"; ls -l; exit 1; }
+          [ "$found" = "$listed" ] || { echo "::error::$TAG holds $found archives, and the goreleaser job built $listed"; ls -l; exit 1; }
       # With a path as its subject and no predicate, the action writes SLSA build provenance for each file. Pinned by
       # commit, as the goreleaser action is, because this job can sign.
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

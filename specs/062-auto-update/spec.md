@@ -138,7 +138,7 @@ The install:
 The script and the release:
 
 - **FR-019**: With `LOUPE_PLUGINS_ONLY` non-empty, `install.sh` MUST NOT replace or stage the binary, and MUST set up the plugins at that release. With `LOUPE_ARCHIVE` also non-empty, it MUST read the archive from that file and download nothing. Otherwise it MUST download, check and extract the archive as before. goreleaser MUST put `install.sh` in each archive. With `LOUPE_UNINSTALL`, the script MUST also remove `loupe.previous` and `loupe.attested` beside the binary.
-- **FR-020**: `release.yml` MUST attest each archive of a release after goreleaser publishes it, in a job of its own with `id-token: write` and `attestations: write` and no signing secret, after checking the archives against the release's `checksums.txt`.
+- **FR-020**: `release.yml` MUST attest each archive of a release after goreleaser publishes it, in a job of its own with `id-token: write` and `attestations: write` and no signing secret, after checking the archives against the checksums that the goreleaser job took as it built them, which it passes on as a job output. The release's own `checksums.txt` MUST NOT be the reference, since it can change with the archives.
 
 Both:
 

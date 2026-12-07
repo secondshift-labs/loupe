@@ -75,7 +75,9 @@ var environment = [][2]string{
 	{"LOUPE_LOCK_TIMEOUT_MS", "how long to wait for the run lock (default 3000, max 60000)"},
 	{"NO_COLOR, TERM, LANG/LC_ALL", "honored for color and glyph selection; TERM=dumb refuses review and publish, not publish --unattended"},
 	{"LOUPE_ICONS", "ascii, unicode (the default) or nerd, which needs a Nerd Font"},
-	{"LOUPE_NO_UPDATE_CHECK", "any value turns off the new-release check and its warnings"},
+	{"LOUPE_NO_UPDATE_CHECK", "any value turns off the new-release check, its warnings and the background update"},
+	{"LOUPE_NO_AUTO_UPDATE", "any value keeps the new-release check and its warnings, and installs nothing in the background"},
+	{"LOUPE_REQUIRE_ATTESTATION", "any value makes update refuse a release with no build attestation"},
 }
 
 // setHelp replaces cobra's help and usage output for the whole command tree, so the commands are listed once, under

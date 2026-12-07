@@ -36,12 +36,12 @@ less install.sh
 sh install.sh
 ```
 
-To update the binary and the plugins together, run `loupe update`. It downloads the latest release's `install.sh`, checks it against that release's `checksums.txt`, and runs it for the directory that holds `loupe`. It needs no GitHub token. Running the curl command again does the same.
+loupe updates itself once a day, as [Automatic updates](#automatic-updates) describes. To update the binary and the plugins at once, run `loupe update`. It downloads the latest release's archive beside the binary and checks it against that release's `checksums.txt`. On macOS it checks that the new binary is signed by the same Developer ID team as yours, and, through `gh`, it verifies the archive's build attestation when the release has one, and accepts only one that the release workflow on `main` made. It runs the new binary before it replaces yours, keeps yours as `loupe.previous`, and puts it back if the new one fails where it is installed. Then it runs the `install.sh` inside that archive to update the plugins, so the script passes the same checks as the binary. It needs no GitHub token of its own. Without `gh`, or with a `gh` that is signed out, it treats the release as having no attestation, which it refuses once a release with one has been installed. From then on it needs `gh` signed in. `loupe update --check` says whether a newer release exists and installs nothing. Running the curl command again also updates both.
 
-To remove loupe, run `loupe uninstall`. It removes the binary, a symlink on your `PATH` that pointed at it, and the loupe plugin from each agent. It leaves your review runs in the data root, whose path it prints.
+To remove loupe, run `loupe uninstall`. It removes the binary, the `loupe.previous` and `loupe.attested` that `loupe update` keeps beside it, a symlink on your `PATH` that pointed at it, and the loupe plugin from each agent. It leaves your review runs in the data root, whose path it prints.
 
 > [!NOTE]
-> The checksum comes from the same release as the archive, so it detects a corrupt download, not a compromised release.
+> The checksum comes from the same release as the archive, so it detects a corrupt download, not a compromised release. The signer and the attestation, which `loupe update` checks and the script does not, are what tie a release to this repository's release workflow.
 
 ### With mise
 
@@ -82,11 +82,15 @@ Where `shasum` is missing, pipe the same line to `sha256sum -c`.
 
 The repository is also an action that installs a release. [Unattended reviews in CI](ci-action.md#install-loupe-in-a-job) shows how to use it.
 
-### Update warnings
+### Automatic updates
 
-At most once a day, `loupe capture` asks GitHub for the latest release. If yours is older, capture warns on stderr, and `loupe review` shows a notice when it opens. Both tell you to run `loupe update`. A failed lookup never affects capture, and review makes no network call.
+At most once a day, after a loupe command has finished, loupe reads the version of the latest release. If yours is older, it installs the new release in the background, in a process of its own that makes every check `loupe update` makes, and writes its output to `update.log` in the data root. The next command you run in a terminal says on one line how the update went. Until the new release is in place, `loupe capture` warns on stderr and `loupe review` shows a notice. A failed lookup never changes a command's output or exit code.
 
-To turn this off, set `LOUPE_NO_UPDATE_CHECK=1`. It is also off in CI, and for a build that is not a release.
+No lookup follows `--version`, help, `loupe update`, `loupe uninstall`, or a command on a local run, which never contacts GitHub. No update starts where `loupe update` would refuse: under mise, for a binary not named `loupe`, or in a directory you cannot write. A release that failed where it was installed is put back and skipped from then on; `loupe update` tries it again and says why.
+
+To keep the lookup and the warnings and install nothing, set `LOUPE_NO_AUTO_UPDATE=1`. To turn off the lookup too, set `LOUPE_NO_UPDATE_CHECK=1`. Both are off in CI, with a GitHub App installation token, and for a build that is not a release.
+
+Once a release's attestation has passed, `loupe.attested` beside the binary names that release, and from then on loupe refuses a release without one. A `loupe.attested` that cannot be read counts the same. `LOUPE_REQUIRE_ATTESTATION=1` makes loupe refuse one from the start.
 
 ## Pre-releases
 

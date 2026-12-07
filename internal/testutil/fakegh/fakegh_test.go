@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -406,16 +408,43 @@ func TestOnUpdateRunsBeforeTheEditIsHandled(t *testing.T) {
 	}
 }
 
+// getChecksums asks for the latest release's checksums.txt as loupe does, and returns its status and body.
+func getChecksums(ctx context.Context, s *Server) (int, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL+"/o/r/releases/latest/download/checksums.txt", nil)
+	if err != nil {
+		return 0, "", err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body), err
+}
+
+func TestLatestReleaseChecksums(t *testing.T) {
+	s := New(t)
+	if status, _, err := getChecksums(ctx, s); err != nil || status != http.StatusNotFound {
+		t.Fatalf("no release: status %d, err %v", status, err)
+	}
+	s.SetLatestRelease("v0.20.0")
+	status, body, err := getChecksums(ctx, s)
+	want := strings.Repeat("0", 64) + "  loupe_0.20.0_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz\n"
+	if err != nil || status != http.StatusOK || body != want {
+		t.Fatalf("got %d %q, %v; want %q", status, body, err, want)
+	}
+}
+
 func TestStallLatestReleaseSignalsWhenTheRequestArrives(t *testing.T) {
 	s := New(t)
-	c := s.Client(t)
 	arrived := s.StallLatestRelease()
 
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.LatestRelease(callCtx, "o", "r")
+		_, _, err := getChecksums(callCtx, s)
 		done <- err
 	}()
 	<-arrived

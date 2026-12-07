@@ -26,17 +26,20 @@ archives:
       - tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     # install.sh copies the skills into Antigravity, which has no plugin manager, so they come checksum-verified with
-    # the binary they match. A files list replaces goreleaser's default one, so the first three keep what it held.
+    # the binary they match. loupe update runs the install.sh inside the archive, so the script passes the same checks
+    # as the binary. A files list replaces goreleaser's default one, so the first three keep what it held.
     files:
       - LICENSE*
       - README*
       - CHANGELOG*
+      - install.sh
       - plugin/skills/**/*
 
 checksum:
   name_template: checksums.txt
   algorithm: sha256
-  # loupe update runs the latest release's install.sh, and refuses one these checksums do not cover.
+  # loupe uninstall, and loupe update on the latest release, run the release's install.sh, and refuse one these
+  # checksums do not cover.
   extra_files:
     - glob: ./install.sh
 

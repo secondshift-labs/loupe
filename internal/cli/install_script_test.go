@@ -828,6 +828,7 @@ func TestInstallScriptMatchesReleaseArchives(t *testing.T) {
 		"name_template: checksums.txt",
 		"- tar.gz",
 		"binary: loupe",
+		"- install.sh",
 		"- plugin/skills/**/*",
 	} {
 		if !strings.Contains(goreleaser, want) {

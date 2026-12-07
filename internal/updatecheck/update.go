@@ -1,9 +1,8 @@
 // Package updatecheck tells a person running an old release that a newer one exists. The check is a convenience, so
-// nothing here returns an error: a failed lookup or an unreadable cache means loupe says nothing.
+// a failed lookup or an unreadable cache means loupe says nothing.
 package updatecheck
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -29,10 +28,8 @@ const (
 	DisableEnv = "LOUPE_NO_UPDATE_CHECK"
 )
 
-// Lookup returns the tag of the latest release.
-type Lookup func(ctx context.Context) (string, error)
-
-type cache struct {
+// Cache is what update-check.json holds: the time of the last lookup and the version it found.
+type Cache struct {
 	CheckedAt time.Time `json:"checkedAt"`
 	Latest    string    `json:"latest"`
 }
@@ -58,24 +55,22 @@ func IsRelease(version string) bool {
 
 // Cached returns the latest version from the last check, or nothing.
 func Cached(path string) string {
-	return read(path).Latest
+	return Read(path).Latest
 }
 
-// Refresh looks up the latest release unless a check ran within CheckInterval. A failed lookup also counts as a check,
-// so that an offline machine pays LookupTimeout at most once per interval.
-func Refresh(ctx context.Context, path string, now time.Time, lookup Lookup) {
-	c := read(path)
-	if age := now.Sub(c.CheckedAt); age >= 0 && age < CheckInterval {
-		return
+// Read returns the cache, or an empty one when it is missing or damaged.
+func Read(path string) Cache {
+	var c Cache
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &c) != nil {
+		return Cache{}
 	}
-	ctx, cancel := context.WithTimeout(ctx, LookupTimeout)
-	defer cancel()
-	if tag, err := lookup(ctx); err == nil {
-		c.Latest = strings.TrimPrefix(tag, "v")
-	}
-	c.CheckedAt = now
-	// A cache that cannot be written only means another lookup next time.
-	_ = run.WriteJSONAtomic(path, c)
+	return c
+}
+
+// Write replaces the cache.
+func Write(path string, c Cache) error {
+	return run.WriteJSONAtomic(path, c)
 }
 
 // Available says that latest is newer than current, or returns nothing. It compares when read, not when cached, so an
@@ -98,18 +93,6 @@ func Available(current, latest string) string {
 		}
 	}
 	return ""
-}
-
-func read(path string) cache {
-	var c cache
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return cache{}
-	}
-	if json.Unmarshal(data, &c) != nil {
-		return cache{}
-	}
-	return c
 }
 
 // parse accepts only X.Y.Z, which is what a release stamps. A dev build and git describe output are not releases.

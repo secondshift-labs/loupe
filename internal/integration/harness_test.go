@@ -3,6 +3,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,10 +21,12 @@ import (
 
 	"github.com/secondshift-labs/loupe/internal/cli"
 	"github.com/secondshift-labs/loupe/internal/github"
+	"github.com/secondshift-labs/loupe/internal/selfupdate"
 	"github.com/secondshift-labs/loupe/internal/testutil/fakegh"
 	"github.com/secondshift-labs/loupe/internal/testutil/gitrepo"
 	"github.com/secondshift-labs/loupe/internal/testutil/screen"
 	"github.com/secondshift-labs/loupe/internal/tui"
+	"github.com/secondshift-labs/loupe/internal/updatecheck"
 )
 
 const (
@@ -77,7 +81,49 @@ type harness struct {
 	Version string
 	// Screen is the terminal Start's commands draw on.
 	Screen *tui.Screen
-	client github.Client
+	// Executable, when set, is the binary that the background update starts. Unset, the test binary stands in, which
+	// update refuses since it is not named loupe, so no command starts an update.
+	Executable string
+	// Context, when set, is what the commands run under, so a test can end the lookup that follows a command.
+	Context context.Context
+	client  github.Client
+	// starts is shared by a copy of the harness, as the fake GitHub is.
+	starts *startLog
+}
+
+// startLog records the background updates the commands started.
+type startLog struct {
+	mu      sync.Mutex
+	started [][]string
+	dirs    []string
+}
+
+// releases is where the commands look for loupe's latest release: the fake, at the path github.com serves it from.
+func (h *harness) releases() string {
+	return h.GH.URL + "/" + updatecheck.Owner + "/" + updatecheck.Repo + "/releases"
+}
+
+// detach records a background update in place of starting it.
+func (h *harness) detach(path string, args []string, dir, _ string) error {
+	h.starts.mu.Lock()
+	defer h.starts.mu.Unlock()
+	h.starts.started = append(h.starts.started, append([]string{path}, args...))
+	h.starts.dirs = append(h.starts.dirs, dir)
+	return nil
+}
+
+// StartedIn returns the data root that each background update was started in.
+func (h *harness) StartedIn() []string {
+	h.starts.mu.Lock()
+	defer h.starts.mu.Unlock()
+	return slices.Clone(h.starts.dirs)
+}
+
+// Started returns the background updates the commands started, each as its binary and arguments.
+func (h *harness) Started() [][]string {
+	h.starts.mu.Lock()
+	defer h.starts.mu.Unlock()
+	return slices.Clone(h.starts.started)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -111,6 +157,7 @@ func newHarnessWithBase(t *testing.T, base map[string]string) *harness {
 		Env:     map[string]string{},
 		client:  gh.Client(t),
 		Screen:  &tui.Screen{Width: 120, Height: 60},
+		starts:  &startLog{},
 	}
 	return h
 }
@@ -170,6 +217,20 @@ func (h *harness) execute(stdin io.Reader, stdout, stderr io.Writer, now func() 
 		LockBusy:         h.LockBusy,
 		Version:          h.Version,
 		Screen:           h.Screen,
+		Context:          h.Context,
+		Releases:         h.releases(),
+		Detach:           h.detach,
+		// No integration test installs a release, and none may run gh or codesign. The binary in place answers
+		// --version, as a background update asks it before it starts.
+		UpdateRun: func(_ context.Context, name string, args ...string) selfupdate.Ran {
+			if resolved, err := filepath.EvalSymlinks(h.Executable); err == nil && name == resolved && slices.Equal(args, []string{"--version"}) {
+				return selfupdate.Ran{Stdout: []byte("loupe version " + h.Version + "\n")}
+			}
+			return selfupdate.Ran{Err: errors.New("an integration test runs no program for update")}
+		},
+	}
+	if h.Executable != "" {
+		deps.Executable = func() (string, error) { return h.Executable, nil }
 	}
 	return cli.Execute(deps, args)
 }
@@ -312,6 +373,8 @@ func (h *harness) UseInstallationToken() {
 // need its own transport. An empty token reproduces the no-token refusal NewREST gives a real caller.
 func (h *harness) UseToken(token string) {
 	h.t.Helper()
+	// A real caller's token comes from the environment, which is where loupe tells an installation token apart.
+	h.Env["GH_TOKEN"] = token
 	target, err := url.Parse(h.GH.URL)
 	if err != nil {
 		h.t.Fatal(err)

@@ -110,7 +110,8 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	return reviewDone(cmd, deps, dir, jsonMode, interactiveOutput(deps, jsonMode), published, returned)
 }
 
-// updateNotice reads only what capture cached, so that opening review never needs the network.
+// updateNotice reads only the cache that the lookup after a command fills, so that opening review never needs the
+// network.
 func updateNotice(deps Deps) string {
 	current := deps.loupeVersion()
 	if !updatecheck.Enabled(current, deps.Getenv) {

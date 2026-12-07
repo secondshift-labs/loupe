@@ -201,6 +201,39 @@ func TestUpdateRunsTheScriptWhenAlreadyCurrent(t *testing.T) {
 	}
 }
 
+// The line on stdout names a version change only when one happened.
+func TestUpdateSaysWhatItDid(t *testing.T) {
+	for _, c := range []struct {
+		name, running, inPlace string
+		args                   []string
+		skip                   bool
+		line                   string
+	}{
+		{name: "installed", running: "0.21.0", args: []string{"update"}, line: "Updated loupe from 0.21.0 to 0.22.0\n"},
+		{name: "already current", running: "0.22.0", args: []string{"update"}, line: "loupe 0.22.0 is up to date\n"},
+		{name: "another update", running: "0.21.0", inPlace: "0.22.0", args: []string{"update"}, line: "Updated loupe from 0.21.0 to 0.22.0\n"},
+		{name: "background, already current", running: "0.22.0", args: []string{"update", "--background"}, line: "loupe 0.22.0 stays in place\n"},
+		{name: "background, skipped", running: "0.21.0", args: []string{"update", "--background"}, skip: true, line: "loupe 0.21.0 stays in place\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newSelfUpdateFixture(t, c.running)
+			f.releases.publish("0.22.0", stubScript(f.ran, 0))
+			if c.inPlace != "" {
+				writeExecutable(t, filepath.Join(f.dir, "loupe"), standInBinary(c.inPlace))
+			}
+			if c.skip {
+				f.startedBackground(t, c.running, map[string]any{"skip": []string{"0.22.0"}})
+			}
+			if code := Execute(f.deps, c.args); code != 0 {
+				t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+			}
+			if got := f.streams.stdout.String(); got != c.line {
+				t.Errorf("stdout = %q, want %q", got, c.line)
+			}
+		})
+	}
+}
+
 func TestUpdateCheck(t *testing.T) {
 	for _, c := range []struct {
 		version string

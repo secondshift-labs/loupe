@@ -352,15 +352,15 @@ func (e Env) versionAt(ctx context.Context, path string) string {
 
 // copyFile copies a file with its mode through a temporary file, so the copy is whole or not there.
 func copyFile(from, to string) error {
+	info, err := os.Stat(from)
+	if err != nil {
+		return err
+	}
 	in, err := os.Open(from)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	info, err := in.Stat()
-	if err != nil {
-		return err
-	}
 	out, err := os.CreateTemp(filepath.Dir(to), ".loupe-previous-")
 	if err != nil {
 		return err

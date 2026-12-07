@@ -882,6 +882,62 @@ func TestCopyFileFailures(t *testing.T) {
 	if err := copyFile(dir, filepath.Join(dir, "to")); err == nil {
 		t.Error("copied a directory")
 	}
+	if os.Geteuid() != 0 {
+		unreadable := filepath.Join(dir, "unreadable")
+		writeFile(t, unreadable, "x", 0o000)
+		if err := copyFile(unreadable, filepath.Join(dir, "to")); err == nil {
+			t.Error("copied a file it cannot read")
+		}
+	}
+}
+
+// The new binary that passed every check can still fail to move into place, and the running one stays.
+func TestInstallSaysWhenTheNewBinaryCannotMove(t *testing.T) {
+	f := newFixture(t, "0.21.0")
+	f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
+	f.binary = func(path string, args []string) (Ran, bool) {
+		if path == f.target || !slices.Equal(args, []string{"update", "--check"}) {
+			return Ran{}, false
+		}
+		// The last run before the move takes the binary away from under it.
+		if err := os.Remove(path); err != nil {
+			t.Error(err)
+		}
+		return Ran{}, true
+	}
+	if _, err := f.install(t, false); err == nil || !strings.Contains(err.Error(), "put the new binary at "+f.target) {
+		t.Fatalf("err = %v, want the move to fail", err)
+	}
+	if got := readFile(t, f.target); got != standIn("0.21.0", 0) {
+		t.Errorf("the binary changed to %q", got)
+	}
+}
+
+// The archive is written beside the binary, and a directory that refuses it refuses the install.
+func TestInstallSaysWhenTheArchiveCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into any directory")
+	}
+	f := newFixture(t, "0.21.0")
+	f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/releases/")
+		if strings.HasSuffix(path, ".tar.gz") {
+			dirs, _ := filepath.Glob(filepath.Join(f.dir, ".loupe-update-*"))
+			for _, dir := range dirs {
+				if err := os.Chmod(dir, 0o555); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		_, _ = w.Write(f.rel.files[path])
+	}))
+	t.Cleanup(srv.Close)
+	f.env.Releases = srv.URL + "/releases"
+	if _, err := f.install(t, false); err == nil || !strings.Contains(err.Error(), "write "+f.dir) {
+		t.Fatalf("err = %v, want the archive's write to fail", err)
+	}
+	f.unchanged(t, "0.21.0")
 }
 
 func TestLockInstall(t *testing.T) {

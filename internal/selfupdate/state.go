@@ -42,8 +42,6 @@ type State struct {
 	Background *Background `json:"background,omitempty"`
 	// Skip lists each version whose binary failed where it was installed. The background update skips them.
 	Skip []string `json:"skip,omitempty"`
-	// AttestedFrom is the first version whose attestation passed here. From then on a release needs one.
-	AttestedFrom string `json:"attestedFrom,omitempty"`
 }
 
 // Background is the record of an update that a command started.
@@ -58,7 +56,8 @@ type Background struct {
 }
 
 // readState reads update.json. A file that is missing or damaged reads as an empty state, which a write then
-// replaces: the state only holds what an update can learn again.
+// replaces: the state only holds what an update can learn again. The record of an attestation that passed, which
+// it could not, is loupe.attested beside the binary.
 func readState(root string) State {
 	var st State
 	data, err := os.ReadFile(filepath.Join(root, stateFile))

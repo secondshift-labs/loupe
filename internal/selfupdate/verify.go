@@ -3,12 +3,17 @@ package selfupdate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/updatecheck"
 )
 
 const (
@@ -101,44 +106,75 @@ const reportIt = "do not install that release, and report it at " + Issues
 
 func unverified(msg, fix string) error { return refusal.New(refusal.ReleaseUnverified, msg, fix) }
 
-// attestation is the third check. A release whose archive has an attestation MUST pass it, on every machine, and
-// the first version that passed is recorded. From then on this machine installs no release without one, and neither
-// does a machine that sets RequireAttestationEnv. A question that gh could not answer counts as no attestation.
-func (e Env) attestation(ctx context.Context, st *State, version, archive, digest string) error {
+// attestedFile, beside the binary, names the first release whose attestation passed for that binary. It sits with
+// the binary it guards rather than at the data root, so every process that updates the binary reads it, whatever
+// data root that process resolves.
+const attestedFile = "loupe.attested"
+
+// ratchet is what attestedFile says.
+type ratchet struct {
+	path string
+	// from is the first version whose attestation passed for this binary, or empty.
+	from string
+	// err says why the file cannot be read. A damaged record counts as one, so that damage never turns the check off.
+	err error
+}
+
+func readRatchet(target string) ratchet {
+	r := ratchet{path: filepath.Join(filepath.Dir(target), attestedFile)}
+	data, err := os.ReadFile(r.path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		r.err = err
+	case !updatecheck.IsRelease(strings.TrimSpace(string(data))):
+		r.err = fmt.Errorf("%s names no release", r.path)
+	default:
+		r.from = strings.TrimSpace(string(data))
+	}
+	return r
+}
+
+// attestation is the third check, and says whether an attestation passed. A release whose archive has one MUST pass
+// it, on every machine. Once one has passed for this binary, as r records, no release without one replaces it, and
+// none does on a machine that sets RequireAttestationEnv. A question that gh could not answer counts as none.
+func (e Env) attestation(ctx context.Context, r ratchet, version, archive, digest string) (bool, error) {
 	has, asked := e.attested(ctx, digest)
 	if asked == nil && has {
 		ran := e.run(ctx, "gh", "attestation", "verify", archive, "--repo", Repo, "--predicate-type", provenance)
 		if ran.Err != nil || ran.Status != 0 {
-			return unverified("the attestation of loupe "+version+" did not pass: "+describe(ran), reportIt)
-		}
-		if st.AttestedFrom == "" {
-			st.AttestedFrom = version
+			return false, unverified("the attestation of loupe "+version+" did not pass: "+describe(ran), reportIt)
 		}
 		e.say("the attestation of loupe %s passed", version)
-		return nil
+		return true, nil
 	}
 	why := ""
 	switch {
-	case st.AttestedFrom != "":
-		why = "this machine has installed a release that had one (" + st.AttestedFrom + ")"
+	case r.err != nil:
+		why = "the record of an earlier one cannot be read (" + r.err.Error() + ")"
+	case r.from != "":
+		why = "this machine has installed a release that had one (" + r.from + ")"
 	case e.getenv(RequireAttestationEnv) != "":
 		why = RequireAttestationEnv + " is set"
 	}
 	switch {
 	case why == "" && asked != nil:
 		e.say("could not ask GitHub whether loupe %s has an attestation, so it counts as having none: %v", version, asked)
-		return nil
+		return false, nil
 	case why == "":
 		e.say("loupe %s has no attestation", version)
-		return nil
+		return false, nil
 	case asked != nil:
-		return unverified("could not ask GitHub whether loupe "+version+" has an attestation, and "+why+": "+asked.Error(),
+		return false, unverified("could not ask GitHub whether loupe "+version+" has an attestation, and "+why+": "+asked.Error(),
 			"check `gh auth status` and the network, then run loupe update again")
-	case st.AttestedFrom != "":
+	case r.err != nil:
+		return false, unverified("loupe "+version+" has no attestation, and "+why,
+			"remove "+r.path+" only if you trust a release without an attestation, then run loupe update again")
+	case r.from != "":
 		// A release with none, after releases that had one, is what a release that somebody tampered with looks like.
-		return unverified("loupe "+version+" has no attestation, and "+why, reportIt)
+		return false, unverified("loupe "+version+" has no attestation, and "+why, reportIt)
 	}
-	return unverified("loupe "+version+" has no attestation, and "+why, "unset "+RequireAttestationEnv+" to install a release without one")
+	return false, unverified("loupe "+version+" has no attestation, and "+why, "unset "+RequireAttestationEnv+" to install a release without one")
 }
 
 // attested asks GitHub, through gh, whether an archive's digest has build provenance from this repository.

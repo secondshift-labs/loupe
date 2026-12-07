@@ -227,6 +227,7 @@ func (f *fixture) noLeftovers(t *testing.T, previous bool) {
 		switch {
 		case e.Name() == "loupe":
 		case e.Name() == "loupe.previous" && previous:
+		case e.Name() == attestedFile:
 		default:
 			t.Errorf("the install left %s beside the binary", e.Name())
 		}
@@ -587,7 +588,10 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 		recorded string
 	}{
 		{name: "an attestation that passes", api: attested, line: "the attestation of loupe 0.22.0 passed", recorded: "0.22.0"},
-		{name: "an attestation after an earlier one", api: attested, from: "0.21.0", line: "passed", recorded: "0.21.0"},
+		{name: "an attestation after an earlier one", api: attested, from: "0.21.0\n", line: "passed", recorded: "0.21.0"},
+		{name: "an attestation after a damaged record", api: attested, from: "garbage", line: "passed", recorded: "0.22.0"},
+		{name: "none after a damaged record", api: Ran{Status: 1, Stderr: []byte("HTTP 404")}, from: "garbage", code: refusal.ReleaseUnverified, message: "the record of an earlier one cannot be read", fix: "remove "},
+		{name: "none after a record that is not a file", api: Ran{Status: 1, Stderr: []byte("HTTP 404")}, from: "/", code: refusal.ReleaseUnverified, message: "is a directory"},
 		{name: "an attestation that fails", api: attested, verify: Ran{Status: 1, Stderr: []byte("verification failed")}, code: refusal.ReleaseUnverified, message: "did not pass: exit status 1: verification failed", fix: reportIt},
 		{name: "a verify that does not start", api: attested, verify: Ran{Err: errors.New("no gh")}, code: refusal.ReleaseUnverified, message: "did not pass: no gh"},
 		{name: "none on a machine that had one", api: Ran{Status: 1, Stderr: []byte("HTTP 404")}, from: "0.21.0", code: refusal.ReleaseUnverified, message: "has no attestation, and this machine has installed a release that had one (0.21.0)", fix: reportIt},
@@ -603,10 +607,15 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t, "0.21.0")
 			f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
-			if c.from != "" {
-				if err := writeState(f.env.Root, State{AttestedFrom: c.from}); err != nil {
+			record := filepath.Join(f.dir, attestedFile)
+			switch c.from {
+			case "":
+			case "/":
+				if err := os.Mkdir(record, 0o755); err != nil {
 					t.Fatal(err)
 				}
+			default:
+				writeFile(t, record, c.from, 0o644)
 			}
 			if c.require {
 				f.vars[RequireAttestationEnv] = "1"
@@ -627,7 +636,7 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 			done, err := f.install(t, false)
 			if c.code != "" {
 				r := refused(t, err, c.code, c.message)
-				if c.fix != "" && r.Fix != c.fix {
+				if c.fix != "" && !strings.HasPrefix(r.Fix, c.fix) {
 					t.Errorf("fix = %q, want %q", r.Fix, c.fix)
 				}
 				f.unchanged(t, "0.21.0")
@@ -639,11 +648,31 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 			if !strings.Contains(f.out.String(), c.line) {
 				t.Errorf("output does not say %q:\n%s", c.line, f.out)
 			}
-			if got := readState(f.env.Root).AttestedFrom; got != c.recorded {
-				t.Errorf("attestedFrom = %q, want %q", got, c.recorded)
+			if got := readRatchet(f.target); got.from != c.recorded || got.err != nil {
+				t.Errorf("%s holds %q (%v), want %q", attestedFile, got.from, got.err, c.recorded)
 			}
 		})
 	}
+}
+
+// A record that cannot be written refuses the install, so a binary that passed is never left without one.
+func TestInstallRefusesWhenTheRecordCannotBeWritten(t *testing.T) {
+	f := newFixture(t, "0.21.0")
+	f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
+	if err := os.Mkdir(filepath.Join(f.dir, attestedFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(f.dir, attestedFile, "keep"), "", 0o644)
+	f.gh = func(args []string) Ran {
+		if args[0] == "api" {
+			return attested
+		}
+		return Ran{}
+	}
+	if _, err := f.install(t, false); err == nil || !strings.Contains(err.Error(), "record that the attestation of loupe 0.22.0 passed") {
+		t.Fatalf("err = %v, want the record to fail", err)
+	}
+	f.unchanged(t, "0.21.0")
 }
 
 func TestInstallRunsTheNewBinaryFirst(t *testing.T) {
@@ -776,21 +805,6 @@ func TestInstallWithAStateThatCannotBeWritten(t *testing.T) {
 			t.Errorf("output = %q", f.out)
 		}
 	})
-	t.Run("an attestation that passes", func(t *testing.T) {
-		f := newFixture(t, "0.21.0")
-		f.env.Root = filepath.Join(t.TempDir(), "missing", "root")
-		f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
-		f.gh = func(args []string) Ran {
-			if args[0] == "api" {
-				return attested
-			}
-			return Ran{}
-		}
-		if _, err := f.install(t, false); err == nil {
-			t.Fatal("the attestation's record could not be written, and the install went on")
-		}
-		f.unchanged(t, "0.21.0")
-	})
 }
 
 func TestInstallFailures(t *testing.T) {
@@ -868,7 +882,7 @@ func TestLockInstall(t *testing.T) {
 func TestReadStateTreatsDamageAsEmpty(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, stateFile), "{not json", 0o644)
-	if st := readState(root); st.AttestedFrom != "" || len(st.Skip) != 0 {
+	if st := readState(root); st.Background != nil || len(st.Skip) != 0 {
 		t.Errorf("state = %+v", st)
 	}
 }

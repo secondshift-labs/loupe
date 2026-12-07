@@ -90,7 +90,7 @@ No lookup follows `--version`, help, `loupe update`, `loupe uninstall`, or a com
 
 To keep the lookup and the warnings and install nothing, set `LOUPE_NO_AUTO_UPDATE=1`. To turn off the lookup too, set `LOUPE_NO_UPDATE_CHECK=1`. Both are off in CI, with a GitHub App installation token, and for a build that is not a release.
 
-Once a release's attestation has passed on a machine, that machine refuses a release without one. `LOUPE_REQUIRE_ATTESTATION=1` makes it do so from the start.
+Once a release's attestation has passed, `loupe.attested` beside the binary names that release, and from then on loupe refuses a release without one. A `loupe.attested` that cannot be read counts the same. `LOUPE_REQUIRE_ATTESTATION=1` makes loupe refuse one from the start.
 
 ## Pre-releases
 

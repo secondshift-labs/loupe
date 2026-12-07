@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/run"
 	"github.com/secondshift-labs/loupe/internal/updatecheck"
 )
 
@@ -157,13 +158,15 @@ func Install(ctx context.Context, e Env, target string, background bool) (Done, 
 	if err := e.sameSigner(ctx, fresh, target); err != nil {
 		return done, err
 	}
-	attestedFrom := st.AttestedFrom
-	if err := e.attestation(ctx, &st, latest, archive, digest); err != nil {
+	r := readRatchet(target)
+	passed, err := e.attestation(ctx, r, latest, archive, digest)
+	if err != nil {
 		return done, err
 	}
-	if st.AttestedFrom != attestedFrom {
-		if err := e.change(func(s *State) { s.AttestedFrom = st.AttestedFrom }); err != nil {
-			return done, err
+	// A damaged record has no version, so a passing release writes it again.
+	if passed && r.from == "" {
+		if err := run.WriteFileAtomic(r.path, []byte(latest+"\n")); err != nil {
+			return done, fmt.Errorf("record that the attestation of loupe %s passed: %w", latest, err)
 		}
 	}
 	if err := e.tryNew(ctx, fresh, latest); err != nil {

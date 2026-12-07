@@ -153,8 +153,9 @@ jobs:
 
   # Attests each archive of the release once goreleaser has published it (specs/062-auto-update). `loupe update` asks
   # GitHub whether an archive's digest has build provenance, and runs `gh attestation verify` on the archive, which wants
-  # provenance that a workflow of this repository signed. A job of its own: it holds no signing secret, and when it
-  # fails it can run again alone, which goreleaser cannot do on a published release.
+  # provenance that this file signed, as main holds it (selfupdate.Signer). Moving this job to another file, or into a
+  # reusable workflow, needs a release of loupe that accepts the new identity first. A job of its own: it holds no
+  # signing secret, and when it fails it can run again alone, which goreleaser cannot do on a published release.
   attest:
     needs: [release-please, goreleaser]
     if: needs.release-please.outputs.release_created == 'true'

@@ -23,6 +23,14 @@ const (
 	provenance = "https://slsa.dev/provenance/v1"
 	// RequireAttestationEnv, when set, refuses a release with no attestation on a machine that has installed none.
 	RequireAttestationEnv = "LOUPE_REQUIRE_ATTESTATION"
+	// Signer is the certificate identity of the only workflow whose attestation an update accepts: release.yml, as
+	// main holds it. --repo alone accepts a workflow on any branch, so it proves only push access. --signer-workflow
+	// matches the path as a prefix, so it would also accept a workflow whose name starts release.yml. The identity
+	// matches whole. Moving the attest job to another file, or into a reusable workflow, needs a release of loupe
+	// that accepts the new identity first.
+	Signer = "https://github.com/" + Repo + "/.github/workflows/release.yml@refs/heads/main"
+	// signerRef is the ref that the attested archive's source came from.
+	signerRef = "refs/heads/main"
 )
 
 // teamIdentifier finds each team that `codesign -dv` shows for a binary. A team id is ten letters and digits.
@@ -142,7 +150,8 @@ func (e Env) attestation(ctx context.Context, r ratchet, version, archive, diges
 	has, asked := e.attested(ctx, digest)
 	if asked == nil && has {
 		// The host is named, as for the question above, so that a GH_HOST set for another server never splits the two.
-		ran := e.run(ctx, "gh", "attestation", "verify", archive, "--hostname", "github.com", "--repo", Repo, "--predicate-type", provenance)
+		ran := e.run(ctx, "gh", "attestation", "verify", archive, "--hostname", "github.com", "--repo", Repo, "--predicate-type", provenance,
+			"--cert-identity", Signer, "--source-ref", signerRef)
 		if ran.Err != nil || ran.Status != 0 {
 			return false, unverified("the attestation of loupe "+version+" did not pass: "+describe(ran), reportIt)
 		}

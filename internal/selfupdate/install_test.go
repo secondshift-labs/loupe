@@ -652,7 +652,9 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 					}
 					return c.api
 				}
-				want := []string{"attestation", "verify", filepath.Join(filepath.Dir(args[2]), archiveName("0.22.0")), "--hostname", "github.com", "--repo", "secondshift-labs/loupe", "--predicate-type", provenance}
+				want := []string{"attestation", "verify", filepath.Join(filepath.Dir(args[2]), archiveName("0.22.0")), "--hostname", "github.com", "--repo", "secondshift-labs/loupe", "--predicate-type", provenance,
+					// Split at the @, which check-tests.sh refuses in a URL: the identity is never fetched.
+					"--cert-identity", "https://github.com/secondshift-labs/loupe/.github/workflows/release.yml" + "@refs/heads/main", "--source-ref", "refs/heads/main"}
 				if !slices.Equal(args, want) {
 					t.Errorf("gh %q, want %q", args, want)
 				}

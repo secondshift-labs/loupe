@@ -777,3 +777,18 @@ func TestUpdateDropsTheBackgroundRecord(t *testing.T) {
 		t.Errorf("record = %v, want none", b)
 	}
 }
+
+// update accepts only an attestation whose certificate names release.yml as main holds it, so that file MUST hold the
+// attest job and run on a push to main.
+func TestReleaseWorkflowMakesTheAttestationUpdateAccepts(t *testing.T) {
+	path, ref, ok := strings.Cut(strings.TrimPrefix(selfupdate.Signer, "https://github.com/secondshift-labs/loupe/"), "@")
+	if !ok || ref != "refs/heads/main" || path == selfupdate.Signer {
+		t.Fatalf("Signer = %q, want this repository's workflow at refs/heads/main", selfupdate.Signer)
+	}
+	workflow := readRepoFile(t, path)
+	for _, want := range []string{"branches: [main]", "  attest:\n", "uses: actions/attest@", "attestations: write"} {
+		if !strings.Contains(workflow, want) {
+			t.Errorf("%s no longer carries %q, and update accepts attestations from it alone", path, want)
+		}
+	}
+}

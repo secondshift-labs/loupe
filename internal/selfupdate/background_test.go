@@ -141,6 +141,16 @@ func TestAfterCommandStartsTheUpdate(t *testing.T) {
 	if lines := f.after(a); len(lines) != 0 || s.startings != 1 {
 		t.Errorf("a second start within half an hour: lines %q, %d starts", lines, s.startings)
 	}
+
+	// Past half an hour the record holds no start back. Without Tell, no command clears it first.
+	if err := updatecheck.Write(updatecheck.CachePath(f.env.Root), updatecheck.Cache{}); err != nil {
+		t.Fatal(err)
+	}
+	f.later(2 * time.Minute)
+	a.Tell = false
+	if f.after(a); s.startings != 2 {
+		t.Errorf("no second start after half an hour: %d starts", s.startings)
+	}
 }
 
 func TestAfterCommandStartsQuietlyForAnAgent(t *testing.T) {
@@ -293,8 +303,13 @@ func TestAfterCommandIsSilentOnFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer release()
+		start := time.Now()
 		if lines := f.after(a); len(lines) != 0 || s.startings != 0 || f.rel.lookups() != 0 {
 			t.Errorf("lines %q, %d starts, %d lookups", lines, s.startings, f.rel.lookups())
+		}
+		// The command does not wait for the lock: another command that holds it does the work.
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("the command waited %v for the lock", took)
 		}
 	})
 	t.Run("a record that cannot be cleared", func(t *testing.T) {

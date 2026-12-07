@@ -232,27 +232,44 @@ func TestARefusedCaptureStillLooks(t *testing.T) {
 
 func TestNoLookupFollows(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{
-		{"--version"},
-		{"--version", "--json"},
-		{"help"},
-		{"capture", "--help"},
-		{"list", "--bogus"},
-		{"__complete", ""},
-		{"show", "--run", owner + "/" + repo + ":local#1", "--json"},
-		{"show", owner + "/" + repo + ":local#1", "--json"},
-		{"capture", "--changed", "--json"},
+	local := owner + "/" + repo + ":local#1"
+	for _, c := range []struct {
+		args []string
+		env  map[string]string
+		// own says that the command reads the latest release itself, so only the lookup's record counts.
+		own bool
+	}{
+		{args: []string{"--version"}},
+		{args: []string{"--version", "--json"}},
+		{args: []string{"help"}},
+		{args: []string{"capture", "--help"}},
+		{args: []string{"list", "--bogus"}},
+		// A usage refusal from the command's own code, after cobra has parsed the flags.
+		{args: []string{"assess", "--json"}},
+		{args: []string{"__complete", ""}},
+		{args: []string{"show", "--run", local, "--json"}},
+		{args: []string{"show", local, "--json"}},
+		{args: []string{"show", "--json"}, env: map[string]string{"LOUPE_RUN": local}},
+		{args: []string{"capture", "--changed", "--json"}},
+		{args: []string{"update", "--json"}, own: true},
+		{args: []string{"uninstall", "--json"}},
 	} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.Version = "0.19.0"
 			h.GH.SetLatestRelease("v0.20.0")
 			h.installedAs()
+			for k, v := range c.env {
+				h.Env[k] = v
+			}
 
-			h.Run(args...)
-			if got := h.releaseLookups(); got != 0 {
+			h.Run(c.args...)
+			if got := h.releaseLookups(); got != 0 && !c.own {
 				t.Errorf("lookups = %d, want 0", got)
+			}
+			if _, err := os.Stat(updatecheck.CachePath(h.Home)); !os.IsNotExist(err) {
+				t.Errorf("the lookup's record was written: %v", err)
 			}
 			if got := h.Started(); len(got) != 0 {
 				t.Errorf("started %v", got)

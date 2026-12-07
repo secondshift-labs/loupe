@@ -456,13 +456,15 @@ func (f *fixture) signedOnMac(t *testing.T, running Ran, fresh bool) {
 		path := args[len(args)-1]
 		switch args[0] {
 		case "-dv":
-			if path != f.target {
-				t.Errorf("codesign -dv ran on %s, not the running binary", path)
+			if want := []string{"-dv", "--verbose=4", f.target}; !slices.Equal(args, want) {
+				t.Errorf("codesign %q, want %q", args, want)
 			}
 			return running
 		case "--verify":
-			if !strings.Contains(args[2], `leaf[subject.OU] = "`+team+`"`) {
-				t.Errorf("the requirement does not name the team: %s", args[2])
+			// Written out, not built with requirement, so that a change to the requirement fails here.
+			want := []string{"--verify", "--strict", `-R=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "ABCDE12345"`, path}
+			if !slices.Equal(args, want) {
+				t.Errorf("codesign %q, want %q", args, want)
 			}
 			if path == f.target {
 				return Ran{}

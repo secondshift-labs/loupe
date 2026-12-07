@@ -37,29 +37,12 @@ func LockNotifying(dir, command string, getenv func(string) string, busy func())
 		return nil, err
 	}
 	path := filepath.Join(dir, ".lock")
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
-	if err != nil {
-		return nil, fmt.Errorf("open lock %s: %w", path, err)
+	f, err := Flock(path, timeout, busy)
+	if errors.Is(err, ErrHeld) {
+		return nil, heldRefusal(path)
 	}
-	deadline := time.Now().Add(timeout)
-	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			_ = f.Close()
-			return nil, fmt.Errorf("lock %s: %w", path, err)
-		}
-		// The hook fires on every observed hold, before the deadline can turn the same observation into a refusal.
-		if busy != nil {
-			busy()
-		}
-		if !time.Now().Before(deadline) {
-			_ = f.Close()
-			return nil, heldRefusal(path)
-		}
-		time.Sleep(lockRetryInterval)
+	if err != nil {
+		return nil, err
 	}
 	held := &Held{file: f}
 	if err := f.Truncate(0); err != nil {
@@ -71,6 +54,39 @@ func LockNotifying(dir, command string, getenv func(string) string, busy func())
 		return nil, fmt.Errorf("write lock %s: %w", path, err)
 	}
 	return held, nil
+}
+
+// ErrHeld is a flock that another process held for the whole wait.
+var ErrHeld = errors.New("another process holds the lock")
+
+// Flock takes an exclusive flock on path, creating the file, and tries for up to wait. It returns the open file,
+// whose Close releases the lock, or ErrHeld when the lock was held for the whole wait. busy, when set, is called each
+// time the lock is found held, so a test can order a race on the lock instead of sleeping.
+func Flock(path string, wait time.Duration, busy func()) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("open lock %s: %w", path, err)
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			_ = f.Close()
+			return nil, fmt.Errorf("lock %s: %w", path, err)
+		}
+		// The hook fires on every observed hold, before the deadline can turn the same observation into a refusal.
+		if busy != nil {
+			busy()
+		}
+		if !time.Now().Before(deadline) {
+			_ = f.Close()
+			return nil, ErrHeld
+		}
+		time.Sleep(lockRetryInterval)
+	}
 }
 
 func (h *Held) Unlock() error {

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"time"
 
 	"github.com/secondshift-labs/loupe/internal/refusal"
@@ -20,8 +19,6 @@ const (
 	stateLock   = "update.lock"
 	installLock = "update-install.lock"
 	logFile     = "update.log"
-	// lockEvery is how long a wait for a lock rests between tries.
-	lockEvery = 25 * time.Millisecond
 	// stateWait is how long an update waits for the state lock, which a command holds for one read and one write.
 	stateWait = 5 * time.Second
 )
@@ -73,23 +70,13 @@ func writeState(root string, st State) error {
 
 func (st State) skips(version string) bool { return slices.Contains(st.Skip, version) }
 
-// errBusy is a lock that another process held for the whole wait.
-var errBusy = errors.New("another loupe holds the lock")
-
-// lock takes an exclusive flock on path, trying for up to wait, and returns what releases it. The kernel drops a
-// flock when its holder dies, so a lock that stays held means a live holder, never one left by a crash.
+// lock takes an exclusive flock on path, trying for up to wait, and returns what releases it. It returns run.ErrHeld
+// when another process held it for the whole wait. The kernel drops a flock when its holder dies, so a lock that
+// stays held means a live holder, never one left by a crash.
 func lock(path string, wait time.Duration) (func(), error) {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	f, err := run.Flock(path, wait, nil)
 	if err != nil {
 		return nil, err
-	}
-	deadline := time.Now().Add(wait)
-	for syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		if !time.Now().Before(deadline) {
-			_ = f.Close()
-			return nil, errBusy
-		}
-		time.Sleep(lockEvery)
 	}
 	return func() { _ = f.Close() }, nil
 }
@@ -104,7 +91,7 @@ func LockInstall(root string, wait time.Duration) (func(), error) {
 		return nil, err
 	}
 	release, err := lock(filepath.Join(root, installLock), wait)
-	if errors.Is(err, errBusy) {
+	if errors.Is(err, run.ErrHeld) {
 		return nil, refusal.New(refusal.Lock, fmt.Sprintf("another loupe update is running, and this one waited %s for it", wait), "run loupe update again once it has ended")
 	}
 	return release, err

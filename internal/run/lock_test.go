@@ -2,6 +2,7 @@ package run
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -157,5 +158,21 @@ func TestLockReturnsATruncateFailure(t *testing.T) {
 	}
 	if _, err := Lock(dir, "test", os.Getenv); err == nil || !strings.HasPrefix(err.Error(), "truncate lock ") {
 		t.Fatalf("got %v, want the truncate failure", err)
+	}
+}
+
+func TestFlock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	held, err := Flock(path, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Close() })
+	busy := 0
+	if _, err := Flock(path, 0, func() { busy++ }); !errors.Is(err, ErrHeld) || busy != 1 {
+		t.Errorf("err = %v after %d tries, want ErrHeld after one", err, busy)
+	}
+	if _, err := Flock(filepath.Join(path, "under-a-file"), 0, nil); err == nil || errors.Is(err, ErrHeld) {
+		t.Errorf("err = %v, want the open to fail", err)
 	}
 }

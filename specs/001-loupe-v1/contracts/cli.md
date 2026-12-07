@@ -64,7 +64,7 @@ Refusal or error (exit 1 or 2):
 | `version` | `--expect-version` mismatch | re-read with `loupe show` and retry |
 | `count` | `summary --expect-findings` mismatch | the included ids and titles |
 | `not-found` | Finding or note id does not exist | `loupe show` |
-| `lock` | Lock held or stale. Also `update` when another update held the install lock for the minute it waited (`specs/062-auto-update`) | the holder; wait for it or stop it |
+| `lock` | Lock held or stale. Also `update` when another update held the install lock for the minute it waited (`specs/062-auto-update`) | the holder; wait for it or stop it. For `update`, run it again once the other update has ended |
 | `tty` | `review` or `publish` without an interactive terminal, or, attended, in one that cannot draw full screen (`TERM=dumb`, or stdin cannot enter raw mode; `specs/037-remove-plain-mode`) | run it in a terminal; for the second, in a terminal that can draw full screen |
 | `head-moved` | The captured commit is no longer in the pull request's history, or GitHub refused to compare a captured commit the pull request's commit list does not hold; or the head moved while publish was confirming. Amended on 2026-11-10 by `specs/056-approve-moved-head`: approve at a head that only gained commits no longer refuses | `loupe capture <url>` for a new round, and `contents: read` when GitHub refused the comparison; after confirming, `loupe publish` again |
 | `own-pr` | approve or request-changes on the viewer's own pull request | `--action comment` |

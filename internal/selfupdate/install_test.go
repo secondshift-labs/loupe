@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -628,8 +629,9 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 					}
 					return c.api
 				}
-				if args[0] != "attestation" || args[1] != "verify" || !strings.HasSuffix(args[2], archiveName("0.22.0")) {
-					t.Errorf("unexpected gh %v", args)
+				want := []string{"attestation", "verify", filepath.Join(filepath.Dir(args[2]), archiveName("0.22.0")), "--hostname", "github.com", "--repo", "secondshift-labs/loupe", "--predicate-type", provenance}
+				if !slices.Equal(args, want) {
+					t.Errorf("gh %q, want %q", args, want)
 				}
 				return c.verify
 			}

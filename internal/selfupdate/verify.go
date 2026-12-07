@@ -141,7 +141,8 @@ func readRatchet(target string) ratchet {
 func (e Env) attestation(ctx context.Context, r ratchet, version, archive, digest string) (bool, error) {
 	has, asked := e.attested(ctx, digest)
 	if asked == nil && has {
-		ran := e.run(ctx, "gh", "attestation", "verify", archive, "--repo", Repo, "--predicate-type", provenance)
+		// The host is named, as for the question above, so that a GH_HOST set for another server never splits the two.
+		ran := e.run(ctx, "gh", "attestation", "verify", archive, "--hostname", "github.com", "--repo", Repo, "--predicate-type", provenance)
 		if ran.Err != nil || ran.Status != 0 {
 			return false, unverified("the attestation of loupe "+version+" did not pass: "+describe(ran), reportIt)
 		}

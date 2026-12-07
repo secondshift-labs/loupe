@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.0](https://github.com/secondshift-labs/loupe/compare/v0.27.0...v0.28.0) (2026-12-07)
+
+
+### Features
+
+* **plugin:** add session start hooks to the claude code plugin ([#169](https://github.com/secondshift-labs/loupe/issues/169)) ([7fa7aef](https://github.com/secondshift-labs/loupe/commit/7fa7aef89e7494a0cfa73eff2aaca268126a1814))
+* **update:** update loupe in the background after a daily lookup ([#170](https://github.com/secondshift-labs/loupe/issues/170)) ([9930d9a](https://github.com/secondshift-labs/loupe/commit/9930d9a4e6c2901f8108f84d0556d169c0aac653))
+
 ## [0.27.0](https://github.com/secondshift-labs/loupe/compare/v0.26.0...v0.27.0) (2026-12-02)
 
 

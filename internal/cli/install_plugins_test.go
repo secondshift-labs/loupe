@@ -451,6 +451,58 @@ func TestInstallScriptPluginsOnly(t *testing.T) {
 	}
 }
 
+// loupe update hands the plugins-only run the archive it checked, so the script downloads nothing and copies
+// Antigravity's skills from that archive.
+func TestInstallScriptPluginsOnlyFromACheckedArchive(t *testing.T) {
+	f := newInstallFixture(t)
+	skills := f.withAntigravity(t)
+	agents, env := f.withAgents(t, "claude")
+	archive := filepath.Join(t.TempDir(), "checked.tar.gz")
+	data := standInArchiveOf(t, standInBinary("1.2.3"),
+		archiveFile{"plugin/skills/human-decide/SKILL.md", "checked\n", 0o644},
+		archiveFile{"plugin/skills/human-review/SKILL.md", "checked\n", 0o644})
+	if err := os.WriteFile(archive, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := f.run(t, append(env, "LOUPE_PLUGINS_ONLY=1", "LOUPE_VERSION=1.2.3", "LOUPE_ARCHIVE="+archive)...)
+	if err != nil {
+		t.Fatalf("plugins-only run failed: %v\n%s", err, stderr)
+	}
+	if got := agents.installed(t, "claude"); got != "secondshift-labs/loupe@v1.2.3" {
+		t.Errorf("claude plugin installed from %q", got)
+	}
+	if got := mustRead(t, filepath.Join(skills, "human-decide", "SKILL.md")); got != "checked\n" {
+		t.Errorf("Antigravity's human-decide is %q, want the checked archive's", got)
+	}
+	if got := f.requests(t); len(got) != 0 {
+		t.Errorf("the script downloaded %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(f.target, "loupe")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a binary appeared: %v", err)
+	}
+	f.assertNoTemporaryFiles(t)
+}
+
+func TestInstallScriptRefusesACheckedArchiveItCannotUse(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.tar.gz")
+	for _, c := range []struct{ name, want string }{
+		{"no version", "LOUPE_ARCHIVE needs LOUPE_VERSION"},
+		{"no archive", "could not read " + missing},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newInstallFixture(t)
+			env := []string{"LOUPE_PLUGINS_ONLY=1", "LOUPE_ARCHIVE=" + missing}
+			if c.name == "no archive" {
+				env = append(env, "LOUPE_VERSION=1.2.3")
+			}
+			f.mustRefuse(t, c.want, env...)
+			if got := f.requests(t); len(got) != 0 {
+				t.Errorf("the script downloaded %v", got)
+			}
+		})
+	}
+}
+
 // A failing agent keeps the binary and the other agents, says what to run, and fails the script.
 func TestInstallScriptPluginsFailureIsContained(t *testing.T) {
 	cases := []struct {

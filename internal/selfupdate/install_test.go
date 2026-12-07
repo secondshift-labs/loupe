@@ -98,6 +98,11 @@ func tarGz(t *testing.T, entries ...entry) []byte {
 	return buf.Bytes()
 }
 
+// script is the install.sh that the archive of version carries.
+func script(version string) string {
+	return "#!/bin/sh\necho 'install.sh of " + version + "'\n"
+}
+
 // standIn prints the line that a release of version prints, whatever it is asked, and exits status.
 func standIn(version string, status int) string {
 	return fmt.Sprintf("#!/bin/sh\necho 'loupe version %s'\nexit %d\n", version, status)
@@ -126,7 +131,7 @@ func (r *releases) publishArchive(version string, data []byte) {
 
 func (r *releases) publish(t *testing.T, version, binary string) {
 	t.Helper()
-	r.publishArchive(version, tarGz(t, entry{name: "README.md", body: "readme"}, entry{name: "loupe", body: binary}))
+	r.publishArchive(version, tarGz(t, entry{name: "README.md", body: "readme"}, entry{name: "loupe", body: binary}, entry{name: "install.sh", body: script(version)}))
 }
 
 type fixture struct {
@@ -256,8 +261,14 @@ func TestInstallPutsTheNewBinaryInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install: %v\n%s", err, f.out)
 	}
-	if done != (Done{To: "0.22.0", Swapped: true}) {
-		t.Errorf("done = %+v", done)
+	if done.To != "0.22.0" || !done.Swapped || done.Replaced || done.Release == nil {
+		t.Fatalf("done = %+v", done)
+	}
+	if got := string(done.Release.script); got != script("0.22.0") {
+		t.Errorf("the release's script is %q", got)
+	}
+	if !bytes.Equal(done.Release.archive, f.rel.files["download/v0.22.0/"+archiveName("0.22.0")]) {
+		t.Error("the release's archive is not the one downloaded")
 	}
 	if got := readFile(t, f.target); got != standIn("0.22.0", 0) {
 		t.Errorf("the binary is %q", got)
@@ -333,19 +344,22 @@ func TestInstallRefusesABadArchive(t *testing.T) {
 		{"no loupe in it", func(t *testing.T, r *releases) {
 			r.publishArchive("0.22.0", tarGz(t, entry{name: "README.md", body: "readme"}))
 		}, refusal.ReleaseUnverified, "it has no file named loupe"},
+		{"no install.sh in it", func(t *testing.T, r *releases) {
+			r.publishArchive("0.22.0", tarGz(t, entry{name: "loupe", body: standIn("0.22.0", 0)}, entry{name: "install.sh", typ: tar.TypeDir}))
+		}, refusal.ReleaseUnverified, "it has no file named install.sh"},
 		{"loupe as a directory", func(t *testing.T, r *releases) {
 			r.publishArchive("0.22.0", tarGz(t, entry{name: "loupe", typ: tar.TypeDir}))
 		}, refusal.ReleaseUnverified, "it has no file named loupe"},
 		{"not gzip", func(t *testing.T, r *releases) {
 			r.publishArchive("0.22.0", []byte("not an archive"))
-		}, refusal.ReleaseUnverified, "holds no loupe binary"},
+		}, refusal.ReleaseUnverified, "cannot be installed from"},
 		{"gzip of no tar", func(t *testing.T, r *releases) {
 			var buf bytes.Buffer
 			zw := gzip.NewWriter(&buf)
 			_, _ = zw.Write([]byte("not a tar header, and too short for one"))
 			_ = zw.Close()
 			r.publishArchive("0.22.0", buf.Bytes())
-		}, refusal.ReleaseUnverified, "holds no loupe binary"},
+		}, refusal.ReleaseUnverified, "cannot be installed from"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -355,6 +369,46 @@ func TestInstallRefusesABadArchive(t *testing.T) {
 			wantRefusal(t, err, c.code, c.message)
 			f.unchanged(t, "0.21.0")
 		})
+	}
+}
+
+func TestInstallRefusesAScriptOverTheLimit(t *testing.T) {
+	limit := scriptLimit
+	scriptLimit = 8
+	t.Cleanup(func() { scriptLimit = limit })
+	f := newFixture(t, "0.21.0")
+	f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
+	_, err := f.install(t, false)
+	wantRefusal(t, err, refusal.ReleaseUnverified, fmt.Sprintf("its install.sh is %d bytes, over the limit of 8", len(script("0.22.0"))))
+	f.unchanged(t, "0.21.0")
+}
+
+// The first entry of each name counts, and a later one changes nothing.
+func TestExtractTakesTheFirstOfEachName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "loupe")
+	got, err := extract(tarGz(t,
+		entry{name: "loupe", body: "first binary"}, entry{name: "install.sh", body: "first script"},
+		entry{name: "loupe", body: "second binary"}, entry{name: "install.sh", body: "second script"}), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "first script" || readFile(t, path) != "first binary" {
+		t.Errorf("extract kept %q and %q", readFile(t, path), got)
+	}
+}
+
+func TestReleaseSetUpPlugins(t *testing.T) {
+	r := &Release{version: "0.22.0", archive: []byte("archive bytes"), script: []byte("#!/bin/sh\ncat \"$LOUPE_ARCHIVE\"; printf ' %s %s' \"$LOUPE_VERSION\" \"$EXTRA\"\n")}
+	var out bytes.Buffer
+	if err := r.SetUpPlugins(context.Background(), "loupe update", &out, "LOUPE_VERSION=0.22.0", "EXTRA=1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "archive bytes 0.22.0 1" {
+		t.Errorf("the script printed %q", got)
+	}
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	if err := r.SetUpPlugins(context.Background(), "loupe update", &out); err == nil || !strings.Contains(err.Error(), "copy the checked archive") {
+		t.Errorf("err = %v, want the copy to fail", err)
 	}
 }
 
@@ -374,8 +428,8 @@ func TestExtractSetsTheMode(t *testing.T) {
 	umask := syscall.Umask(0o077)
 	t.Cleanup(func() { syscall.Umask(umask) })
 	path := filepath.Join(t.TempDir(), "loupe")
-	archive := tarGz(t, entry{name: "loupe", body: "binary"})
-	if err := extract(archive, path); err != nil {
+	archive := tarGz(t, entry{name: "loupe", body: "binary"}, entry{name: "install.sh", body: "script"})
+	if _, err := extract(archive, path); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
@@ -385,7 +439,7 @@ func TestExtractSetsTheMode(t *testing.T) {
 	if got := info.Mode().Perm(); got != 0o755 {
 		t.Errorf("mode = %v, want 0755", got)
 	}
-	if err := extract(archive, path); !errors.Is(err, os.ErrExist) {
+	if _, err := extract(archive, path); !errors.Is(err, os.ErrExist) {
 		t.Errorf("extract over a file = %v, want os.ErrExist", err)
 	}
 }

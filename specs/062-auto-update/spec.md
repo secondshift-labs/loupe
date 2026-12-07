@@ -11,7 +11,7 @@
 ## At a glance
 
 - **Subject**: after a command, at most once a day, loupe looks for a newer release. When it finds one, it starts `loupe update --background` as a detached process, which installs the release and the agent plugins and records how that ended. The next command that a person reads says how it ended, once.
-- **Install**: `loupe update` installs the binary itself, in Go, where `install.sh` did it before. It downloads the archive beside the binary and checks it three ways: the checksum, the Developer ID team on macOS, and the build attestation where one exists. Then it runs the new binary before and after the swap, keeps the old one as `loupe.previous`, and puts it back if the new one fails in its place. Then it runs the release's `install.sh` with `LOUPE_PLUGINS_ONLY=1` for the plugins.
+- **Install**: `loupe update` installs the binary itself, in Go, where `install.sh` did it before. It downloads the archive beside the binary and checks it three ways: the checksum, the Developer ID team on macOS, and the build attestation where one exists. Then it runs the new binary before and after the swap, keeps the old one as `loupe.previous`, and puts it back if the new one fails in its place. Then it runs the `install.sh` inside the checked archive with `LOUPE_PLUGINS_ONLY=1` for the plugins.
 - **Release**: `release.yml` gains an `attest` job that writes build provenance for each archive.
 - **Off**: `LOUPE_NO_AUTO_UPDATE` stops the background install and keeps the lookup and the warnings. `LOUPE_NO_UPDATE_CHECK` and `CI` stop all of it, as before. An install that `loupe update` refuses, such as one under mise, gets no background install.
 - **Constitution**: 6.0.0 lets Principle III's network access include the checks of a release's provenance, and states that an update loupe starts by itself runs as one process that ends.
@@ -28,7 +28,7 @@
 - `specs/049-apply-mode`: its FR-008 stands. A command on a local run, and a local capture, contact no GitHub, so no lookup follows them. The cached warning that a local capture MAY carry comes from a lookup after another command.
 - `specs/055-update-flow`: this spec reverses its answer "No silent auto-update" (owner, 2026-12-06). Its reason was that an update inside an agent session would swap the skill under a running agent and run downloaded code with no human present. That risk is accepted, as the owner's other tool accepts it: a session keeps the skills that it already loaded, and the new binary reads every run file that the old one wrote (`docs/versioning.md`). The code that runs unasked is a release that passed every check below. `loupe update` stays, and gains `--check`.
 - `specs/061-plugin-hooks`: constitution 5.0.0 says that a host-only mechanism MUST NOT download or install, and spec 061 gave spec 055's reason for it. That reason no longer holds, but the rule stands: an install from a hook would reach Claude Code users alone, and would skip the checks that this spec makes.
-- `specs/047-install-script`: `install.sh` gains `LOUPE_PLUGINS_ONLY`, which `loupe update` sets. The script keeps installing the binary when a person runs it.
+- `specs/047-install-script`: `install.sh` gains `LOUPE_PLUGINS_ONLY` and `LOUPE_ARCHIVE`, which `loupe update` sets. The script keeps installing the binary when a person runs it.
 - `specs/001-loupe-v1/contracts/cli.md` changes: the update check, `loupe update`, a new refusal code `release-unverified`, and the variables `LOUPE_NO_AUTO_UPDATE` and `LOUPE_REQUIRE_ATTESTATION`.
 - `docs/install.md` describes the background update and how to turn it off. The Unverified list gains what only a real release can show.
 
@@ -40,7 +40,7 @@
 - Q: Which checks before the swap? → A: All three that the owner's other tool makes (owner, 2026-12-06): the archive's SHA-256 against the release's `checksums.txt`, a valid signature of the Developer ID team that signed the running binary on macOS, and the archive's build provenance attestation through `gh`. A release that has an attestation MUST pass it. Once one has passed on a machine, that machine installs no release without one. `LOUPE_REQUIRE_ATTESTATION` asks for one from the start. A question that `gh` cannot answer counts as no attestation. Releases had no attestation before this spec, so the first one installed after it may have none.
 - Q: When does the lookup run? → A: After any command (owner, 2026-12-06), so that a machine that never captures still updates. It runs after the command's own output, for a command whose own code ran, success or refusal. It does not run after `--version`, help, a usage refusal, `update` or `uninstall`. Nor after a command on a local run, which spec 049's FR-008 already keeps off GitHub; this spec leaves that requirement as it is. `--version` stays free of side effects, because the installer and spec 061's hook both run it.
 - Q: On by default? → A: Yes, as in the owner's other tool. `LOUPE_NO_AUTO_UPDATE` turns it off.
-- Q: Who installs the plugins? → A: The release's own `install.sh`, with `LOUPE_PLUGINS_ONLY=1`, after the binary is in place. The script already sets up Claude Code, Codex, Pi and Antigravity, so this spec writes no second copy of that in Go. The script still downloads and checks the archive, because Antigravity's skills come from it.
+- Q: Who installs the plugins? → A: The release's own `install.sh`, with `LOUPE_PLUGINS_ONLY=1`, after the binary is in place. The script already sets up Claude Code, Codex, Pi and Antigravity, so this spec writes no second copy of that in Go. The copy that runs is the one inside the archive that `update` checked, and `LOUPE_ARCHIVE` hands the script that archive, which holds Antigravity's skills. A script fetched beside the archive would pass only the checksum, so a person who can change a release's files could run code on every machine that updates unasked, even one whose signer and attestation checks would refuse their archive.
 - Q: What does a release that fails in its place do? → A: The old binary goes back, and the version goes on a skip list. The background update skips it from then on. `loupe update` tries it again, because a person reads why.
 - Q: Who hears how it ended? → A: The next command whose stderr is a terminal, once. An agent's commands, whose stderr is a pipe, leave the word for a command that a person runs.
 
@@ -126,18 +126,18 @@ The background update:
 The install:
 
 - **FR-010**: `update` MUST take the install lock, waiting up to 60 seconds, and then run the binary in place with `--version`. When that no longer reports the running version, it MUST install nothing and say that another update replaced it.
-- **FR-011**: It MUST download the release's `checksums.txt` and this platform's archive into a new directory beside the binary, check the archive's SHA-256, and extract `loupe` from it.
+- **FR-011**: It MUST download the release's `checksums.txt` and this platform's archive into a new directory beside the binary, check the archive's SHA-256, and extract `loupe` and `install.sh` from it. An archive that holds either not MUST refuse `release-unverified`.
 - **FR-012**: On macOS, when a Developer ID team signed the running binary, the new binary MUST carry a valid signature of that team, checked with `codesign --verify --strict` and a requirement that names the team. Otherwise it MUST refuse `release-unverified`.
 - **FR-013**: It MUST ask `gh` whether the archive's digest has a build provenance attestation in `secondshift-labs/loupe`. When it has one, `gh attestation verify` MUST pass, or `update` refuses `release-unverified`, and the version MUST be recorded as the first that passed. When it has none, or `gh` cannot answer, `update` MUST refuse `release-unverified` when a release has passed before or `LOUPE_REQUIRE_ATTESTATION` is set, and MUST say that it installs a release without one otherwise.
 - **FR-014**: It MUST run the new binary with `--version`, which must print `loupe version <version>`, and with `update --check`, which must exit 0, before it replaces anything. A failure MUST refuse `release-unverified`.
 - **FR-015**: It MUST copy the running binary to `loupe.previous` beside it, rename the new binary into place, and run `--version` there. When that fails, it MUST rename `loupe.previous` back, put the version on the skip list, and refuse `install-failed` with `details.rolledBack` true.
-- **FR-016**: It MUST then download the release's `install.sh`, refuse `download` unless `checksums.txt` covers it and matches it, and run it with `LOUPE_VERSION`, `LOUPE_INSTALL_DIR`, `LOUPE_PLUGINS_ONLY=1` and an empty `LOUPE_UNINSTALL`. A script that exits non-zero MUST refuse `install-failed`, as before.
-- **FR-017**: When the running version is the latest, `update` MUST run only the step in FR-016, so that a missing plugin is set up again, as before. A successful install MUST remove its version from the skip list.
+- **FR-016**: It MUST then run the `install.sh` from the checked archive with `LOUPE_VERSION`, `LOUPE_INSTALL_DIR`, `LOUPE_PLUGINS_ONLY=1`, an empty `LOUPE_UNINSTALL` and `LOUPE_ARCHIVE` naming a copy of the checked archive. A script that exits non-zero MUST refuse `install-failed`, as before.
+- **FR-017**: When the running version is the latest, `update` MUST run only the step in FR-016, so that a missing plugin is set up again, as before. With no checked archive, it MUST download the release's `install.sh`, refuse `download` unless `checksums.txt` covers it and matches it, and run it with an empty `LOUPE_ARCHIVE`. A successful install MUST remove its version from the skip list.
 - **FR-018**: `update --check` MUST print the latest release and whether it is newer than the running one, install nothing, and exit 0. Under `--json` its payload MUST be `from`, `latest` and `newer`.
 
 The script and the release:
 
-- **FR-019**: With `LOUPE_PLUGINS_ONLY` non-empty, `install.sh` MUST download, check and extract the archive as before, MUST NOT replace or stage the binary, and MUST set up the plugins at that release.
+- **FR-019**: With `LOUPE_PLUGINS_ONLY` non-empty, `install.sh` MUST NOT replace or stage the binary, and MUST set up the plugins at that release. With `LOUPE_ARCHIVE` also non-empty, it MUST read the archive from that file and download nothing. Otherwise it MUST download, check and extract the archive as before. goreleaser MUST put `install.sh` in each archive.
 - **FR-020**: `release.yml` MUST attest each archive of a release after goreleaser publishes it, in a job of its own with `id-token: write` and `attestations: write` and no signing secret, after checking the archives against the release's `checksums.txt`.
 
 Both:
@@ -165,7 +165,7 @@ Both:
 1. Constitution 6.0.0, in a commit of its own.
 2. This spec.
 3. `ci(release)`: the `attest` job.
-4. `install.sh`: `LOUPE_PLUGINS_ONLY`, with a test in `install_script_test.go`.
+4. `install.sh`: `LOUPE_PLUGINS_ONLY` and `LOUPE_ARCHIVE`, with tests in `install_script_test.go` and `install_plugins_test.go`, and `install.sh` in each archive.
 5. A refactor that moves the release downloads, the checksum check and the check of the binary's place from `internal/cli/selfupdate.go` into a new package, `internal/selfupdate`. No behavior changes.
 6. `loupe update` installs in Go with the checks, `loupe.previous`, the way back, the skip list and `--check`. The new refusal code `release-unverified`.
 7. The background update: the lookup after a command, the start, the record, the outcome line, and the removal of `capture`'s own lookup.

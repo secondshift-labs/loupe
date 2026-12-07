@@ -130,6 +130,22 @@ func RunScript(ctx context.Context, script []byte, version, retry string, out io
 	return nil
 }
 
+// SetUpPlugins runs the install.sh that the checked archive carries, for the plugins alone, with vars added to its
+// environment. LOUPE_ARCHIVE names a copy of the archive, so the script downloads nothing and copies Antigravity's
+// skills from bytes that passed the same checks as the binary. retry is the command to run again after a refusal.
+func (r *Release) SetUpPlugins(ctx context.Context, retry string, out io.Writer, vars ...string) error {
+	dir, err := os.MkdirTemp("", "loupe-archive-")
+	path := filepath.Join(dir, "loupe.tar.gz")
+	if err == nil {
+		defer func() { _ = os.RemoveAll(dir) }()
+		err = os.WriteFile(path, r.archive, 0o600)
+	}
+	if err != nil {
+		return fmt.Errorf("copy the checked archive for the install script: %w", err)
+	}
+	return RunScript(ctx, r.script, r.version, retry, out, append(vars, "LOUPE_ARCHIVE="+path)...)
+}
+
 // Unsupported is a running binary that an update cannot replace, and that uninstall cannot remove.
 type Unsupported struct {
 	// Reason is the refusal's details.reason: mise, renamed or not-writable.

@@ -45,8 +45,8 @@ func platformArchive(version string) string {
 	return fmt.Sprintf("loupe_%s_%s_%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
 }
 
-// publish makes version the latest release, with script, an archive for this platform whose binary reports version,
-// and a checksums.txt that covers both.
+// publish makes version the latest release, with script, an archive for this platform whose binary reports version
+// and which carries script too, and a checksums.txt that covers both.
 func (r *releaseServer) publish(version, script string) {
 	r.publishBinary(version, script, standInBinary(version))
 }
@@ -54,7 +54,7 @@ func (r *releaseServer) publish(version, script string) {
 // publishBinary is publish with binary in the archive.
 func (r *releaseServer) publishBinary(version, script, binary string) {
 	sum := sha256.Sum256([]byte(script))
-	archive := standInArchive(r.t, binary)
+	archive := standInArchiveOf(r.t, binary, append([]archiveFile{{"install.sh", script, 0o755}}, standInSkills...)...)
 	sums := fmt.Sprintf("%s  install.sh\n%s  %s\n", hex.EncodeToString(sum[:]), sha256Hex(archive), platformArchive(version))
 	r.files["download/v"+version+"/install.sh"] = []byte(script)
 	r.files["download/v"+version+"/"+platformArchive(version)] = archive
@@ -166,6 +166,24 @@ func TestUpdateRunsTheLatestReleasesScript(t *testing.T) {
 	}
 	if !strings.Contains(f.streams.stderr.String(), "stub script ran") {
 		t.Errorf("stderr does not carry the script's output: %q", f.streams.stderr.String())
+	}
+}
+
+// After a swap the plugins come from the install.sh inside the checked archive, which is handed that archive, so the
+// release's own install.sh is never fetched.
+func TestUpdateRunsTheScriptInsideTheArchive(t *testing.T) {
+	f := newSelfUpdateFixture(t, "0.21.0")
+	kept, named := filepath.Join(t.TempDir(), "archive"), filepath.Join(t.TempDir(), "named")
+	f.releases.publish("0.22.0", fmt.Sprintf("#!/bin/sh\nprintf '%%s' \"$LOUPE_ARCHIVE\" > '%s'\ncp \"$LOUPE_ARCHIVE\" '%s'\n", named, kept))
+	delete(f.releases.files, "download/v0.22.0/install.sh")
+	if code := Execute(f.deps, []string{"update"}); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+	}
+	if mustRead(t, kept) != string(f.releases.files["download/v0.22.0/"+platformArchive("0.22.0")]) {
+		t.Error("the script was not handed the checked archive")
+	}
+	if _, err := os.Stat(mustRead(t, named)); !os.IsNotExist(err) {
+		t.Errorf("the archive handed to the script is still there: %v", err)
 	}
 }
 
@@ -314,12 +332,12 @@ func TestUpdateRefusals(t *testing.T) {
 		{name: "no archive for this platform", version: "0.21.0", code: refusal.Download, message: "names no archive", setup: func(f *selfUpdateFixture) {
 			f.releases.files["latest/download/checksums.txt"] = []byte(strings.Repeat("0", 64) + "  loupe_0.22.0_plan9_mips.tar.gz\n")
 		}},
-		{name: "script not covered", version: "0.21.0", code: refusal.Download, message: "does not cover install.sh", setup: func(f *selfUpdateFixture) {
+		{name: "script not covered", version: "0.22.0", code: refusal.Download, message: "does not cover install.sh", setup: func(f *selfUpdateFixture) {
 			f.releases.publish("0.22.0", stubScript(f.ran, 0))
 			sums := sha256Hex(f.releases.files["download/v0.22.0/"+platformArchive("0.22.0")]) + "  " + platformArchive("0.22.0") + "\n"
 			f.releases.files["download/v0.22.0/checksums.txt"] = []byte(sums)
 		}},
-		{name: "checksum mismatch", version: "0.21.0", code: refusal.Download, message: "does not match", setup: func(f *selfUpdateFixture) {
+		{name: "checksum mismatch", version: "0.22.0", code: refusal.Download, message: "does not match", setup: func(f *selfUpdateFixture) {
 			f.releases.publish("0.22.0", stubScript(f.ran, 0))
 			f.releases.files["download/v0.22.0/install.sh"] = []byte("#!/bin/sh\necho tampered\n")
 		}},
@@ -514,8 +532,8 @@ func TestSelfUpdateFailures(t *testing.T) {
 			delete(f.releases.files, "download/v0.22.0/checksums.txt")
 		}},
 		{name: "a script the checksums name but the release lacks", command: "update", message: "install.sh: HTTP 404", setup: func(t *testing.T, f *selfUpdateFixture) {
-			f.releases.publish("0.22.0", stubScript(f.ran, 0))
-			delete(f.releases.files, "download/v0.22.0/install.sh")
+			f.releases.publish("0.21.0", stubScript(f.ran, 0))
+			delete(f.releases.files, "download/v0.21.0/install.sh")
 		}},
 		{name: "an address that does not parse", command: "update", message: "build the request", setup: func(t *testing.T, f *selfUpdateFixture) {
 			f.deps.Releases = "%zz"

@@ -28,6 +28,9 @@ const checkLimit = 3 * time.Minute
 // binaryLimit bounds the binary extracted from an archive. A variable, so that a test can lower it.
 var binaryLimit int64 = 512 << 20
 
+// scriptLimit bounds the install.sh read from an archive. A variable, so that a test can lower it.
+var scriptLimit int64 = 1 << 20
+
 // Env is what an update needs from the process. A test supplies its own.
 type Env struct {
 	// Root is the data root, which holds update.json, the locks and update.log.
@@ -108,6 +111,15 @@ type Done struct {
 	Swapped bool
 	// Replaced says that another update put To in place while this one waited for the install lock.
 	Replaced bool
+	// Release is the archive that a swap installed from, which passed every check. Nil without a swap.
+	Release *Release
+}
+
+// Release is a release archive that passed every check that its binary did, and the install.sh it carries.
+type Release struct {
+	version string
+	archive []byte
+	script  []byte
 }
 
 // Install installs the latest release over the binary at target when it is newer than the running one. The caller
@@ -138,7 +150,7 @@ func Install(ctx context.Context, e Env, target string, background bool) (Done, 
 		return done, fmt.Errorf("make a directory beside %s: %w", target, err)
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	archive, digest, fresh, err := e.fetch(ctx, tmp, latest)
+	archive, digest, fresh, checked, err := e.fetch(ctx, tmp, latest)
 	if err != nil {
 		return done, err
 	}
@@ -174,7 +186,7 @@ func Install(ctx context.Context, e Env, target string, background bool) (Done, 
 		return Done{To: latest, Swapped: true}, err
 	}
 	e.say("Installed loupe %s at %s; the previous binary is %s", latest, target, previous)
-	return Done{To: latest, Swapped: true}, nil
+	return Done{To: latest, Swapped: true, Release: checked}, nil
 }
 
 // rollBack puts the previous binary back after the new one failed in its place, and skips its version from then on.
@@ -197,13 +209,14 @@ func (e Env) rollBack(version, target, previous string, failure error) error {
 }
 
 // fetch downloads a release's checksums and this platform's archive into dir, checks the archive against the
-// checksums, and extracts the binary. It returns the archive's path and SHA-256, and the binary's path.
-func (e Env) fetch(ctx context.Context, dir, version string) (archive, digest, fresh string, err error) {
+// checksums, and extracts the binary and install.sh. It returns the archive's path and SHA-256, the binary's path,
+// and the archive with its script, which the caller vouches for only once the rest of its checks pass.
+func (e Env) fetch(ctx context.Context, dir, version string) (archive, digest, fresh string, checked *Release, err error) {
 	name := fmt.Sprintf("loupe_%s_%s_%s.tar.gz", version, runtime.GOOS, runtime.GOARCH)
 	base := e.Releases + "/download/v" + version + "/"
 	sums, err := download(ctx, base+checksumsAsset, e.Releases)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", nil, err
 	}
 	want := ""
 	for _, line := range strings.Split(string(sums), "\n") {
@@ -212,62 +225,91 @@ func (e Env) fetch(ctx context.Context, dir, version string) (archive, digest, f
 		}
 	}
 	if want == "" {
-		return "", "", "", refusal.New(refusal.Download, fmt.Sprintf("the %s of loupe %s does not cover %s", checksumsAsset, version, name), "check the release's files at "+e.Releases+"/tag/v"+version)
+		return "", "", "", nil, refusal.New(refusal.Download, fmt.Sprintf("the %s of loupe %s does not cover %s", checksumsAsset, version, name), "check the release's files at "+e.Releases+"/tag/v"+version)
 	}
 	data, err := download(ctx, base+name, e.Releases)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", nil, err
 	}
 	sum := sha256.Sum256(data)
 	if digest = hex.EncodeToString(sum[:]); digest != want {
-		return "", "", "", refusal.New(refusal.Download, fmt.Sprintf("%s does not match the %s of loupe %s", name, checksumsAsset, version), "run loupe update again. If it fails again, report it at "+Issues)
+		return "", "", "", nil, refusal.New(refusal.Download, fmt.Sprintf("%s does not match the %s of loupe %s", name, checksumsAsset, version), "run loupe update again. If it fails again, report it at "+Issues)
 	}
 	e.say("downloaded %s, which matches the release's %s", name, checksumsAsset)
 	archive, fresh = filepath.Join(dir, name), filepath.Join(dir, "loupe")
 	if err := os.WriteFile(archive, data, 0o600); err != nil {
-		return "", "", "", fmt.Errorf("write %s: %w", archive, err)
+		return "", "", "", nil, fmt.Errorf("write %s: %w", archive, err)
 	}
-	if err := extract(data, fresh); err != nil {
-		return "", "", "", unverified(fmt.Sprintf("%s holds no loupe binary that can be extracted: %v", name, err), reportIt)
+	script, err := extract(data, fresh)
+	if err != nil {
+		return "", "", "", nil, unverified(fmt.Sprintf("%s cannot be installed from: %v", name, err), reportIt)
 	}
-	return archive, digest, fresh, nil
+	return archive, digest, fresh, &Release{version: version, archive: data, script: script}, nil
 }
 
-// extract writes the archive's top-level loupe, a regular file, to path.
-func extract(data []byte, path string) error {
+// extract writes the archive's top-level loupe, a regular file, to path, and returns its top-level install.sh. The
+// first entry of each name counts.
+func extract(data []byte, path string) ([]byte, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tr := tar.NewReader(zr)
+	wrote, read := false, false
+	var script []byte
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return errors.New("it has no file named loupe")
+			break
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if h.Name != "loupe" || h.Typeflag != tar.TypeReg {
+		if h.Typeflag != tar.TypeReg {
 			continue
 		}
-		if h.Size > binaryLimit {
-			return fmt.Errorf("its loupe is %d bytes, over the limit of %d", h.Size, binaryLimit)
+		switch {
+		case h.Name == "loupe" && !wrote:
+			if h.Size > binaryLimit {
+				return nil, fmt.Errorf("its loupe is %d bytes, over the limit of %d", h.Size, binaryLimit)
+			}
+			if err := writeBinary(tr, path); err != nil {
+				return nil, err
+			}
+			wrote = true
+		case h.Name == scriptAsset && !read:
+			if h.Size > scriptLimit {
+				return nil, fmt.Errorf("its %s is %d bytes, over the limit of %d", scriptAsset, h.Size, scriptLimit)
+			}
+			if script, err = io.ReadAll(tr); err != nil {
+				return nil, err
+			}
+			read = true
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
-		if err != nil {
-			return err
-		}
-		// OpenFile's mode passes through the umask, and install.sh makes the binary 755 whatever the umask is.
-		cerr := f.Chmod(0o755)
-		if cerr == nil {
-			_, cerr = io.Copy(f, tr)
-		}
-		if err := f.Close(); cerr == nil {
-			cerr = err
-		}
-		return cerr
 	}
+	switch {
+	case !wrote:
+		return nil, errors.New("it has no file named loupe")
+	case !read:
+		return nil, errors.New("it has no file named " + scriptAsset + ", which sets up the plugins")
+	}
+	return script, nil
+}
+
+func writeBinary(r io.Reader, path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
+	if err != nil {
+		return err
+	}
+	// OpenFile's mode passes through the umask, and install.sh makes the binary 755 whatever the umask is.
+	cerr := f.Chmod(0o755)
+	if cerr == nil {
+		_, cerr = io.Copy(f, r)
+	}
+	if err := f.Close(); cerr == nil {
+		cerr = err
+	}
+	return cerr
 }
 
 // tryNew runs the new binary twice before it replaces anything: --version, and its own update --check.

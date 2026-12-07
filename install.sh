@@ -11,7 +11,8 @@
 #
 # LOUPE_UNINSTALL, which loupe uninstall sets, removes the plugins and then the binary instead, and downloads nothing.
 # LOUPE_PLUGINS_ONLY, which loupe update sets once it has put the binary in place itself, sets up the plugins at
-# LOUPE_VERSION and leaves the binary alone. It still downloads and checks the archive, which holds Antigravity's skills.
+# LOUPE_VERSION and leaves the binary alone. Antigravity's skills come from the archive at LOUPE_ARCHIVE, which loupe
+# update has checked as it checked the binary. Without LOUPE_ARCHIVE it downloads and checks the archive itself.
 #
 # All logic runs from main on the last line, so a download cut short runs nothing.
 
@@ -495,18 +496,24 @@ main() {
 
 	version=${LOUPE_VERSION:-}
 	version=${version#v}
-	if [ -n "$version" ]; then
-		fetch "$releases/download/v$version/checksums.txt" "$tmp/checksums.txt"
+	if [ -n "${LOUPE_PLUGINS_ONLY:-}" ] && [ -n "${LOUPE_ARCHIVE:-}" ]; then
+		[ -n "$version" ] || fail "LOUPE_ARCHIVE needs LOUPE_VERSION" "Run loupe update again."
+		archive=loupe_${version}_${os}_${arch}.tar.gz
+		cp "$LOUPE_ARCHIVE" "$tmp/$archive" || fail "could not read $LOUPE_ARCHIVE" "Run loupe update again."
 	else
-		fetch "$releases/latest/download/checksums.txt" "$tmp/checksums.txt"
-	fi
-	find_archive "$tmp/checksums.txt"
+		if [ -n "$version" ]; then
+			fetch "$releases/download/v$version/checksums.txt" "$tmp/checksums.txt"
+		else
+			fetch "$releases/latest/download/checksums.txt" "$tmp/checksums.txt"
+		fi
+		find_archive "$tmp/checksums.txt"
 
-	# By tag, not through latest: a release published since the checksums would have moved latest off this archive.
-	fetch "$releases/download/v$version/$archive" "$tmp/$archive"
-	verify "$tmp/$archive"
-	tar -xzf "$tmp/$archive" -C "$tmp" loupe ||
-		fail "could not extract loupe from $archive" "Run this script again. If it fails again, report it at $issues."
+		# By tag, not through latest: a release published since the checksums would have moved latest off this archive.
+		fetch "$releases/download/v$version/$archive" "$tmp/$archive"
+		verify "$tmp/$archive"
+		tar -xzf "$tmp/$archive" -C "$tmp" loupe ||
+			fail "could not extract loupe from $archive" "Run this script again. If it fails again, report it at $issues."
+	fi
 
 	if [ -z "${LOUPE_PLUGINS_ONLY:-}" ]; then
 		install_binary

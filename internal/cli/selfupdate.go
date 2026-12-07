@@ -32,9 +32,10 @@ update downloads the latest release's archive beside this binary and checks it b
 anything: against the release's checksums.txt, on macOS for the Developer ID team that signed
 this binary, and for the archive's build attestation through gh where it has one. It runs the new
 binary, keeps this one as loupe.previous, and puts this one back if the new one fails in its
-place. Then it runs the release's install.sh for the plugins. That step runs even when this
-release is the latest, so a plugin that is missing or on another release is set up again. The
-script's output goes to stderr. LOUPE_NO_PLUGINS skips the plugins.
+place. Then it runs the install.sh inside that archive for the plugins, so the script passed the
+same checks. That step runs even when this release is the latest, with the release's own
+install.sh checked against checksums.txt, so a plugin that is missing or on another release is
+set up again. The script's output goes to stderr. LOUPE_NO_PLUGINS skips the plugins.
 
 --check says whether a newer release exists, and installs nothing.
 
@@ -145,7 +146,7 @@ func installSteps(ctx context.Context, deps Deps, env selfupdate.Env, dir string
 	case background && !done.Swapped:
 		return done, "", nil
 	}
-	if err := setUpPlugins(ctx, deps, done.To, dir); err != nil {
+	if err := setUpPlugins(ctx, deps, done, dir); err != nil {
 		if done.Swapped {
 			return done, selfupdate.PluginsFailed, err
 		}
@@ -154,13 +155,19 @@ func installSteps(ctx context.Context, deps Deps, env selfupdate.Env, dir string
 	return done, selfupdate.Installed, nil
 }
 
-// setUpPlugins runs the release's own install.sh for the plugins alone, once its binary is in place.
-func setUpPlugins(ctx context.Context, deps Deps, version, dir string) error {
-	script, err := selfupdate.Script(ctx, deps.releases(), version, "loupe update")
+// setUpPlugins runs install.sh for the plugins alone, once the release's binary is in place. After a swap it is the
+// script inside the archive that passed the binary's checks. Without one, when this release is already the latest,
+// it is the release's own install.sh, checked against its checksums.
+func setUpPlugins(ctx context.Context, deps Deps, done selfupdate.Done, dir string) error {
+	vars := []string{"LOUPE_VERSION=" + done.To, "LOUPE_INSTALL_DIR=" + dir, "LOUPE_PLUGINS_ONLY=1", "LOUPE_UNINSTALL="}
+	if done.Release != nil {
+		return done.Release.SetUpPlugins(ctx, "loupe update", deps.Stderr, vars...)
+	}
+	script, err := selfupdate.Script(ctx, deps.releases(), done.To, "loupe update")
 	if err != nil {
 		return err
 	}
-	return selfupdate.RunScript(ctx, script, version, "loupe update", deps.Stderr, "LOUPE_VERSION="+version, "LOUPE_INSTALL_DIR="+dir, "LOUPE_PLUGINS_ONLY=1", "LOUPE_UNINSTALL=")
+	return selfupdate.RunScript(ctx, script, done.To, "loupe update", deps.Stderr, append(vars, "LOUPE_ARCHIVE=")...)
 }
 
 // runUpdateCheck says whether a newer release exists, from the same lookup that update makes.

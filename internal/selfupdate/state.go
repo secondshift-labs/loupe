@@ -19,9 +19,11 @@ const (
 	stateLock   = "update.lock"
 	installLock = "update-install.lock"
 	logFile     = "update.log"
-	// stateWait is how long an update waits for the state lock, which a command holds for one read and one write.
-	stateWait = 5 * time.Second
 )
+
+// stateWait is how long an update waits for the state lock, which a command holds for one read and one write. A
+// variable, so that a test can lower it.
+var stateWait = 5 * time.Second
 
 // What a background update reports in its record.
 const (

@@ -555,6 +555,18 @@ func TestSelfUpdateFailures(t *testing.T) {
 			f.releases.publish("0.22.0", stubScript(f.ran, 0))
 			t.Setenv("PATH", "")
 		}},
+		{name: "update with a data root under a file", command: "update", message: "not a directory", setup: func(t *testing.T, f *selfUpdateFixture) {
+			file := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(file, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			f.deps.Getenv = func(k string) string {
+				if k == "LOUPE_HOME" {
+					return filepath.Join(file, "home")
+				}
+				return ""
+			}
+		}},
 		{name: "update with no data root", command: "update", message: "data root", setup: func(t *testing.T, f *selfUpdateFixture) {
 			f.deps.Getenv = func(string) string { return "" }
 		}},

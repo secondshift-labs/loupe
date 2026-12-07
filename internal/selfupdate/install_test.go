@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -383,6 +384,26 @@ func TestInstallRefusesAScriptOverTheLimit(t *testing.T) {
 	_, err := f.install(t, false)
 	wantRefusal(t, err, refusal.ReleaseUnverified, fmt.Sprintf("its install.sh is %d bytes, over the limit of 8", len(script("0.22.0"))))
 	f.unchanged(t, "0.21.0")
+}
+
+// An archive cut short inside install.sh is refused before anything is installed.
+func TestExtractRefusesAScriptCutShort(t *testing.T) {
+	zr, err := gzip.NewReader(bytes.NewReader(tarGz(t, entry{name: "loupe", body: "binary"}, entry{name: "install.sh", body: strings.Repeat("x", 4096)})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two 512-byte records for loupe, one header for install.sh and part of its body.
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write(whole[:3*512+100])
+	_ = zw.Close()
+	if _, err := extract(buf.Bytes(), filepath.Join(t.TempDir(), "loupe")); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("err = %v, want io.ErrUnexpectedEOF", err)
+	}
 }
 
 // The first entry of each name counts, and a later one changes nothing.

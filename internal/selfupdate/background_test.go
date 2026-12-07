@@ -312,6 +312,53 @@ func TestAfterCommandIsSilentOnFailures(t *testing.T) {
 			t.Errorf("the command waited %v for the lock", took)
 		}
 	})
+	t.Run("a cache that cannot take the release found", func(t *testing.T) {
+		f, s, a := background(t)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			blockWrites(t, f.env.Root)
+			_, _ = w.Write(f.rel.files["latest/download/checksums.txt"])
+		}))
+		t.Cleanup(srv.Close)
+		f.env.Releases = srv.URL + "/releases"
+		if lines := f.after(a); len(lines) != 0 || s.startings != 0 {
+			t.Errorf("lines %q, %d starts", lines, s.startings)
+		}
+	})
+	t.Run("a state lock held through the lookup", func(t *testing.T) {
+		f, s, a := background(t)
+		lowerStateWait(t)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			holdStateLock(t, f.env.Root)
+			_, _ = w.Write(f.rel.files["latest/download/checksums.txt"])
+		}))
+		t.Cleanup(srv.Close)
+		f.env.Releases = srv.URL + "/releases"
+		if lines := f.after(a); len(lines) != 0 || s.startings != 0 {
+			t.Errorf("lines %q, %d starts", lines, s.startings)
+		}
+	})
+	t.Run("a state lock held as the update starts", func(t *testing.T) {
+		f, s, a := background(t)
+		lowerStateWait(t)
+		// The update finds the binary first, so the lock taken there is held when it records the start.
+		f.env.Executable = func() (string, error) {
+			holdStateLock(t, f.env.Root)
+			return f.target, nil
+		}
+		if lines := f.after(a); len(lines) != 0 || s.startings != 0 {
+			t.Errorf("lines %q, %d starts", lines, s.startings)
+		}
+	})
+	t.Run("a record that cannot be written", func(t *testing.T) {
+		f, s, a := background(t)
+		if err := os.Mkdir(filepath.Join(f.env.Root, stateFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(f.env.Root, stateFile, "keep"), "", 0o644)
+		if lines := f.after(a); len(lines) != 0 || s.startings != 0 {
+			t.Errorf("lines %q, %d starts", lines, s.startings)
+		}
+	})
 	t.Run("a record that cannot be cleared", func(t *testing.T) {
 		f := newFixture(t, "0.22.0")
 		record := Background{StartedAt: f.env.now(), From: "0.21.0", To: "0.22.0", Outcome: Installed}
@@ -324,6 +371,43 @@ func TestAfterCommandIsSilentOnFailures(t *testing.T) {
 			t.Errorf("said %q, though the record stays", lines)
 		}
 	})
+}
+
+func lowerStateWait(t *testing.T) {
+	wait := stateWait
+	stateWait = 10 * time.Millisecond
+	t.Cleanup(func() { stateWait = wait })
+}
+
+// holdStateLock takes the state lock, once, and keeps it until the test ends.
+func holdStateLock(t *testing.T, root string) {
+	path := filepath.Join(root, stateLock)
+	if _, err := os.Stat(path + ".held"); err == nil {
+		return
+	}
+	release, err := lock(path, 0)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	writeFile(t, path+".held", "", 0o644)
+	t.Cleanup(release)
+}
+
+// The default start is Detach, which here runs the stand-in binary in its own session.
+func TestAfterCommandStartsWithDetach(t *testing.T) {
+	f, _, a := background(t)
+	a.Start = nil
+	if lines := f.after(a); len(lines) != 1 {
+		t.Fatalf("lines %q, want the start", lines)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(readFile(t, LogPath(f.env.Root)), "loupe version 0.21.0") {
+		if time.Now().After(deadline) {
+			t.Fatalf("the update wrote nothing to its log: %q", readFile(t, LogPath(f.env.Root)))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // blockWrites makes every atomic write in root fail, by taking away the directory's write permission.

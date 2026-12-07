@@ -1,6 +1,20 @@
 package cli
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
+
+// With no data root, nothing follows a command, and nothing is said.
+func TestAfterCommandWithoutADataRoot(t *testing.T) {
+	deps, streams := testDeps(t, nil)
+	deps.Version = "0.19.0"
+	deps.Getenv = func(string) string { return "" }
+	afterCommand(context.Background(), deps)
+	if got := streams.stderr.String(); got != "" {
+		t.Errorf("stderr = %q", got)
+	}
+}
 
 func TestInstallationToken(t *testing.T) {
 	for _, c := range []struct {

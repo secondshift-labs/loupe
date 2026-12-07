@@ -56,7 +56,7 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 	if !a.Auto || updatecheck.Available(e.Version, latest) == "" {
 		return lines
 	}
-	if e.start(latest, a.Start) && a.Tell {
+	if e.start(ctx, latest, a.Start) && a.Tell {
 		lines = append(lines, fmt.Sprintf("loupe %s is out, and this is %s; it is being installed in the background", latest, e.Version))
 	}
 	return lines
@@ -123,14 +123,15 @@ func (e Env) cache(f func(*updatecheck.Cache)) bool {
 }
 
 // start records a background update to version and starts `loupe update --background`, and says whether it did. It
-// starts none while an earlier one may be at work, none for a version on the skip list, and none where update would
-// refuse the binary's place.
-func (e Env) start(version string, startFn func(string, []string, string, string) error) bool {
+// starts none while an earlier one may be at work, none for a version on the skip list, none where update would
+// refuse the binary's place, and none when the binary in place is no longer this one: a command that outlived an
+// update runs the old binary, and the new one has nothing to install.
+func (e Env) start(ctx context.Context, version string, startFn func(string, []string, string, string) error) bool {
 	if startFn == nil {
 		startFn = Detach
 	}
 	target, err := Locate(e.Executable)
-	if err != nil {
+	if err != nil || e.versionAt(ctx, target) != e.Version {
 		return false
 	}
 	release, err := lock(filepath.Join(e.Root, stateLock), stateWait)

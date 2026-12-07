@@ -153,6 +153,23 @@ func TestAfterCommandStartsTheUpdate(t *testing.T) {
 	}
 }
 
+// A command that outlived an update runs the old binary. It starts nothing, since the binary in place has nothing to
+// install, and leaves the record of that update for the new binary to report.
+func TestAfterCommandStartsNothingFromAnOutlivedBinary(t *testing.T) {
+	f, s, a := background(t)
+	writeFile(t, f.target, standIn("0.22.0", 0), 0o755)
+	record := Background{StartedAt: f.env.now().Add(-25 * time.Hour), From: "0.21.0", To: "0.22.0", Outcome: Installed}
+	if err := writeState(f.env.Root, State{Background: &record}); err != nil {
+		t.Fatal(err)
+	}
+	if lines := f.after(a); len(lines) != 0 || s.startings != 0 {
+		t.Errorf("lines %q, %d starts", lines, s.startings)
+	}
+	if b := readState(f.env.Root).Background; b == nil || b.Outcome != Installed || b.From != "0.21.0" {
+		t.Errorf("record = %+v, want the install kept for the new binary", b)
+	}
+}
+
 func TestAfterCommandStartsQuietlyForAnAgent(t *testing.T) {
 	f, s, a := background(t)
 	a.Tell = false

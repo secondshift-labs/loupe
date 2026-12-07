@@ -220,8 +220,12 @@ func (h *harness) execute(stdin io.Reader, stdout, stderr io.Writer, now func() 
 		Context:          h.Context,
 		Releases:         h.releases(),
 		Detach:           h.detach,
-		// No integration test installs a release, and none may run gh or codesign.
-		UpdateRun: func(context.Context, string, ...string) selfupdate.Ran {
+		// No integration test installs a release, and none may run gh or codesign. The binary in place answers
+		// --version, as a background update asks it before it starts.
+		UpdateRun: func(_ context.Context, name string, args ...string) selfupdate.Ran {
+			if resolved, err := filepath.EvalSymlinks(h.Executable); err == nil && name == resolved && slices.Equal(args, []string{"--version"}) {
+				return selfupdate.Ran{Stdout: []byte("loupe version " + h.Version + "\n")}
+			}
 			return selfupdate.Ran{Err: errors.New("an integration test runs no program for update")}
 		},
 	}

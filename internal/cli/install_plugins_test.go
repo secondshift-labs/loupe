@@ -658,6 +658,10 @@ func TestInstallScriptUninstallIgnoresAProjectPiPackage(t *testing.T) {
 func TestInstallScriptUninstall(t *testing.T) {
 	f := newInstallFixture(t)
 	f.placeExisting(t)
+	writeExecutable(t, filepath.Join(f.target, "loupe.previous"), standInBinary("1.2.2"))
+	if err := os.WriteFile(filepath.Join(f.target, "loupe.attested"), []byte("1.2.2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	agents, env := f.withAgents(t, "claude", "codex", "pi")
 	f.seedEveryAgent(t, agents)
 
@@ -684,7 +688,7 @@ func TestInstallScriptUninstall(t *testing.T) {
 	if got := f.requests(t); got != nil {
 		t.Errorf("uninstall downloaded %v", got)
 	}
-	for _, want := range []string{"Claude Code: removed", "Codex: removed", "Pi: removed", "Removed " + f.target + "/loupe"} {
+	for _, want := range []string{"Claude Code: removed", "Codex: removed", "Pi: removed", "Removed " + f.target + "/loupe\n", "Removed " + f.target + "/loupe.previous", "Removed " + f.target + "/loupe.attested"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout does not say %q:\n%s", want, stdout)
 		}

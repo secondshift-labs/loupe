@@ -477,6 +477,13 @@ uninstall() {
 	else
 		printf 'No loupe binary at %s/loupe\n' "$dir"
 	fi
+	# loupe update keeps the binary it replaced, and the record of an attestation that passed, beside the binary.
+	for kept in loupe.previous loupe.attested; do
+		if [ -e "$dir/$kept" ] || [ -L "$dir/$kept" ]; then
+			rm -f "$dir/$kept" || fail "could not remove $dir/$kept" "Check the permissions of $dir."
+			printf 'Removed %s/%s\n' "$dir" "$kept"
+		fi
+	done
 }
 
 main() {

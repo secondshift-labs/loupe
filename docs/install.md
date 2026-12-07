@@ -38,7 +38,7 @@ sh install.sh
 
 loupe updates itself once a day, as [Automatic updates](#automatic-updates) describes. To update the binary and the plugins at once, run `loupe update`. It downloads the latest release's archive beside the binary and checks it against that release's `checksums.txt`. On macOS it checks that the new binary is signed by the same Developer ID team as yours, and, through `gh`, it verifies the archive's build attestation when the release has one. It runs the new binary before it replaces yours, keeps yours as `loupe.previous`, and puts it back if the new one fails where it is installed. Then it runs the `install.sh` inside that archive to update the plugins, so the script passes the same checks as the binary. It needs no GitHub token, and without `gh` it treats the release as having no attestation. `loupe update --check` says whether a newer release exists and installs nothing. Running the curl command again also updates both.
 
-To remove loupe, run `loupe uninstall`. It removes the binary, a symlink on your `PATH` that pointed at it, and the loupe plugin from each agent. It leaves your review runs in the data root, whose path it prints.
+To remove loupe, run `loupe uninstall`. It removes the binary, the `loupe.previous` and `loupe.attested` that `loupe update` keeps beside it, a symlink on your `PATH` that pointed at it, and the loupe plugin from each agent. It leaves your review runs in the data root, whose path it prints.
 
 > [!NOTE]
 > The checksum comes from the same release as the archive, so it detects a corrupt download, not a compromised release. The signer and the attestation, which `loupe update` checks and the script does not, are what tie a release to this repository's release workflow.

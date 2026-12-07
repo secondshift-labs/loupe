@@ -137,7 +137,7 @@ The install:
 
 The script and the release:
 
-- **FR-019**: With `LOUPE_PLUGINS_ONLY` non-empty, `install.sh` MUST NOT replace or stage the binary, and MUST set up the plugins at that release. With `LOUPE_ARCHIVE` also non-empty, it MUST read the archive from that file and download nothing. Otherwise it MUST download, check and extract the archive as before. goreleaser MUST put `install.sh` in each archive.
+- **FR-019**: With `LOUPE_PLUGINS_ONLY` non-empty, `install.sh` MUST NOT replace or stage the binary, and MUST set up the plugins at that release. With `LOUPE_ARCHIVE` also non-empty, it MUST read the archive from that file and download nothing. Otherwise it MUST download, check and extract the archive as before. goreleaser MUST put `install.sh` in each archive. With `LOUPE_UNINSTALL`, the script MUST also remove `loupe.previous` and `loupe.attested` beside the binary.
 - **FR-020**: `release.yml` MUST attest each archive of a release after goreleaser publishes it, in a job of its own with `id-token: write` and `attestations: write` and no signing secret, after checking the archives against the release's `checksums.txt`.
 
 Both:
@@ -149,7 +149,7 @@ Both:
 
 - **`update-check.json`**: the cache of spec 048, unchanged in shape: the time of the last lookup and the version it found.
 - **`update.json`**: at the data root. The record of the background update (`startedAt`, `from`, `to`, `outcome`, `error`) and the skip list (`skip`). A damaged file reads as empty, since an update can learn all of it again.
-- **`loupe.attested`**: beside the binary. The first version whose attestation passed for that binary, on one line.
+- **`loupe.attested`**: beside the binary. The first version whose attestation passed for that binary, on one line. `install.sh` removes it and `loupe.previous` with the binary.
 - **`update.lock`**: a flock held for each read and write of the two files. **`update-install.lock`**: a flock held for a whole install.
 - **`update.log`**: the background update's output.
 - **`loupe.previous`**: the binary that the last install replaced, beside the binary.

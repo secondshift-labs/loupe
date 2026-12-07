@@ -371,7 +371,7 @@ func TestFinish(t *testing.T) {
 func TestDetach(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(t.TempDir(), "update.log")
-	if err := Detach("/bin/sh", []string{"-c", "pwd; echo detached"}, dir, log); err != nil {
+	if err := Detach("/bin/sh", []string{"-c", `pwd; echo "home=$LOUPE_HOME"; echo detached`}, dir, log); err != nil {
 		t.Fatal(err)
 	}
 	resolved, err := filepath.EvalSymlinks(dir)
@@ -384,6 +384,9 @@ func TestDetach(t *testing.T) {
 		if strings.Contains(string(data), "detached") {
 			if !strings.Contains(string(data), resolved) && !strings.Contains(string(data), dir) {
 				t.Errorf("the child ran outside %s: %q", resolved, data)
+			}
+			if !strings.Contains(string(data), "home="+dir+"\n") {
+				t.Errorf("the child's LOUPE_HOME is not %s: %q", dir, data)
 			}
 			break
 		}

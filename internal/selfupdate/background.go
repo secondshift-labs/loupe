@@ -192,8 +192,9 @@ func (e Env) ended(b Background) (line string, over bool) {
 	return fmt.Sprintf("loupe could not update itself to %s and did not say why; run loupe update, which says why, or read %s", b.To, log), true
 }
 
-// Detach starts a command in its own session, with dir as its working directory and its output appended to log, and
-// does not wait for it. The end of this process or of its terminal does not end it.
+// Detach starts a command in its own session, with dir, the data root, as its working directory and as its
+// LOUPE_HOME, and its output appended to log, and does not wait for it. LOUPE_HOME makes the command resolve the root
+// that started it, whichever variable named that root. The end of this process or of its terminal does not end it.
 func Detach(path string, args []string, dir, log string) error {
 	out, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -203,6 +204,7 @@ func Detach(path string, args []string, dir, log string) error {
 	defer func() { _ = out.Close() }()
 	c := exec.Command(path, args...)
 	c.Dir = dir
+	c.Env = append(os.Environ(), "LOUPE_HOME="+dir)
 	c.Stdout, c.Stderr = out, out
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := c.Start(); err != nil {

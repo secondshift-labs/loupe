@@ -95,6 +95,7 @@ type harness struct {
 type startLog struct {
 	mu      sync.Mutex
 	started [][]string
+	dirs    []string
 }
 
 // releases is where the commands look for loupe's latest release: the fake, at the path github.com serves it from.
@@ -103,11 +104,19 @@ func (h *harness) releases() string {
 }
 
 // detach records a background update in place of starting it.
-func (h *harness) detach(path string, args []string, _, _ string) error {
+func (h *harness) detach(path string, args []string, dir, _ string) error {
 	h.starts.mu.Lock()
 	defer h.starts.mu.Unlock()
 	h.starts.started = append(h.starts.started, append([]string{path}, args...))
+	h.starts.dirs = append(h.starts.dirs, dir)
 	return nil
+}
+
+// StartedIn returns the data root that each background update was started in.
+func (h *harness) StartedIn() []string {
+	h.starts.mu.Lock()
+	defer h.starts.mu.Unlock()
+	return slices.Clone(h.starts.dirs)
 }
 
 // Started returns the background updates the commands started, each as its binary and arguments.

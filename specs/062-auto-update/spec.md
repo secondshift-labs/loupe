@@ -117,7 +117,7 @@ The lookup:
 
 The background update:
 
-- **FR-005**: When the lookup finds a newer release, `LOUPE_NO_AUTO_UPDATE` is empty, the version is not on the skip list, the binary is one that `loupe update` accepts, and no update recorded in the last 30 minutes is unfinished, loupe MUST record the update in `update.json` and start `loupe update --background` from the resolved binary, in its own session, with the data root as its working directory and stdout and stderr appended to `update.log`. When the start fails, it MUST remove the record.
+- **FR-005**: When the lookup finds a newer release, `LOUPE_NO_AUTO_UPDATE` is empty, the version is not on the skip list, the binary is one that `loupe update` accepts, and no update recorded in the last 30 minutes is unfinished, loupe MUST record the update in `update.json` and start `loupe update --background` from the resolved binary, in its own session, with the data root, made absolute, as its working directory and its `LOUPE_HOME`, and stdout and stderr appended to `update.log`. When the start fails, it MUST remove the record.
 - **FR-006**: Before it starts the update, loupe MUST cut `update.log` to nothing when it is over 1 MiB, and append a line with the time, the running version and the version to install.
 - **FR-007**: With stderr on a terminal, the command MUST say that the update started. It MUST say nothing otherwise.
 - **FR-008**: `--background` MUST be hidden from help. Under it, `update` MUST skip a version on the skip list, MUST NOT run the plugin step when nothing newer exists, and MUST record its outcome in `update.json`: the version, and whether it installed, failed with its message, or installed the binary but not the plugins.

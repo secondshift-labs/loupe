@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -65,6 +66,10 @@ func afterCommand(ctx context.Context, deps Deps) {
 		return
 	}
 	root, err := run.DataRoot(deps.Getenv)
+	if err == nil {
+		// The background update runs in the data root, where a relative LOUPE_HOME would name another directory.
+		root, err = filepath.Abs(root)
+	}
 	if err != nil {
 		return
 	}

@@ -284,6 +284,24 @@ func TestLookupStartsTheBackgroundUpdate(t *testing.T) {
 	}
 }
 
+// A relative LOUPE_HOME reaches the background update as the absolute root, since it runs in another directory. Not
+// parallel: it changes the working directory.
+func TestARelativeDataRootStaysTheSameRoot(t *testing.T) {
+	h := newHarness(t)
+	h.Version = "0.19.0"
+	h.GH.SetLatestRelease("v0.20.0")
+	h.installedAs()
+	t.Chdir(filepath.Dir(h.Home))
+	h.Env["LOUPE_HOME"] = filepath.Base(h.Home)
+
+	if _, stderr, exit := h.Run("list"); exit != 0 {
+		t.Fatalf("exit %d: %s", exit, stderr)
+	}
+	if got := h.StartedIn(); !slices.Equal(got, []string{h.Home}) {
+		t.Errorf("started in %q, want %q", got, h.Home)
+	}
+}
+
 func TestNoAutoUpdateKeepsTheLookupAndTheWarnings(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

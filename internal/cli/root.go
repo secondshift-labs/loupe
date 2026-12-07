@@ -32,7 +32,8 @@ type Deps struct {
 	// GitHub is a func so commands that never talk to GitHub never build a client or read credentials.
 	GitHub     func() (github.Client, error)
 	IsTerminal func() bool
-	// StderrIsTerminal is consulted only under --json, where human-only commands draw on stderr.
+	// StderrIsTerminal is consulted under --json, where human-only commands draw on stderr, and after a command, which
+	// tells only a person reading stderr how a background update ended.
 	StderrIsTerminal func() bool
 	// TermWidth is the terminal width human output wraps to; nil means the default of 80 columns.
 	TermWidth func() int

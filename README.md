@@ -23,7 +23,7 @@ Install the binary and the agent plugin:
 curl -fsSL https://secondshift-labs.github.io/loupe/install.sh | sh
 ```
 
-The script checks the download against the release's checksum and puts `loupe` in `~/.local/bin`. Then it installs the agent plugin, at the same release, into each of Claude Code, Codex and Pi that it finds on your `PATH`, and copies its skills into Antigravity when `~/.gemini/config/` exists. loupe runs on Linux and macOS, on amd64 and arm64, and needs `git`. loupe keeps both up to date in the background, once it has checked a new release's signer and build attestation; `loupe update` does it at once, and `loupe uninstall` removes both and keeps your review runs. [Install](docs/install.md) covers the script's options, mise, release archives and GitHub Actions.
+The script checks the download against the release's checksum and puts `loupe` in `~/.local/bin`. Then it installs the agent plugin, at the same release, into each of Claude Code, Codex and Pi that it finds on your `PATH`, and copies its skills into Antigravity when `~/.gemini/config/` exists. loupe runs on Linux and macOS, on amd64 and arm64, and needs `git`. loupe keeps both up to date in the background. Before it replaces your binary, it checks the release's checksum, on macOS the Developer ID that signed it, and through `gh`, where `gh` can reach GitHub, its build attestation. `loupe update` does it at once, and `loupe uninstall` removes both and keeps your review runs. [Install](docs/install.md) covers the script's options, mise, release archives and GitHub Actions.
 
 Then start your agent in a clone of the repository and ask it for a review:
 

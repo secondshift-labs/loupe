@@ -16,6 +16,7 @@
 - `specs/001-loupe-v1/contracts/cli.md` gains the `update` command, its result and its refusal codes. Each is additive.
 - `docs/comment-format.md` does not change.
 - Constitution 3.2.0 becomes 4.0.0, a MAJOR amendment. Principle III gains loupe's own release downloads. Principle I states that managing loupe's own plugin through a host's plugin command is not invoking a reviewer.
+- Amended by `specs/062-auto-update`: loupe now updates itself in the background, after a daily lookup, which replaces the owner's "no silent auto-update" in the input and the clarifications. The update installs the binary in Go and checks it first, and a command on a local run never starts one. `LOUPE_NO_AUTO_UPDATE` turns it off.
 
 ## Clarifications
 

@@ -86,7 +86,7 @@ Result (--json):
 
 Local work (apply mode) is captured instead into a local run, local#<n>, whose decisions go back
 to the agent rather than to GitHub. It makes no network call, and warns of a newer release only
-from what an earlier pull request capture found:
+from what an earlier command's lookup found:
   --changed [--base <ref>]    the worktree's staged, unstaged and untracked changes against HEAD,
                               or against the merge base with --base, read through a temporary
                               index so the user's index, refs and files stay untouched

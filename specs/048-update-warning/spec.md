@@ -13,6 +13,7 @@
 - `specs/001-loupe-v1/contracts/cli.md` gains one warning code, one environment variable and an optional `warnings` array in the `capture` result. Each is additive. No existing field, refusal or exit code changes.
 - `docs/comment-format.md` does not change.
 - Amended by `specs/050-pr-state-awareness`: `loupe review` now reads the pull request from the GitHub API for its live state. The update notice still reads only the cache, and no other command gains a network call.
+- Amended by `specs/062-auto-update`: `capture` no longer looks up the latest release. Any command, except one on a local run, looks at most once a day after its own work, from the release's `checksums.txt` with no token, and can start an update in the background. `capture` and `review` warn from the cache that lookup fills. This replaces FR-001, FR-002 and the clarification that only `capture` checks.
 - Constitution 3.1.0 is unchanged. Principle III holds because the check is a GitHub API call and the cache is a plain file. Principle V holds because the warning goes to stderr and follows the existing warning contract.
 
 ## Clarifications
@@ -83,8 +84,8 @@ The network is down, GitHub returns an error, or the check is slow. Capture beha
 
 ### Functional Requirements
 
-- **FR-001**: `loupe capture` of a pull request MUST look up the latest release at most once per 24 hours, after the run is created. A local capture makes no lookup and MAY warn from the cached result (amended by `specs/049-apply-mode`, FR-008).
-- **FR-002**: The lookup MUST use the GitHub API with the token capture already holds, and a time limit of 2 seconds.
+- **FR-001**: `loupe capture` of a pull request MUST look up the latest release at most once per 24 hours, after the run is created. A local capture makes no lookup and MAY warn from the cached result (amended by `specs/049-apply-mode`, FR-008). Replaced by `specs/062-auto-update`, FR-001 and FR-004.
+- **FR-002**: The lookup MUST use the GitHub API with the token capture already holds, and a time limit of 2 seconds. Amended by `specs/062-auto-update`: the lookup reads the latest release's `checksums.txt` with no token, with the same time limit.
 - **FR-003**: A failed lookup MUST NOT change capture's result, output or exit code.
 - **FR-004**: loupe MUST cache the latest version and the time of the check in one plain file under the data root.
 - **FR-005**: When the cached version is newer, a successful capture MUST warn under the code `update-available`, on each capture, and not only on the day of the lookup.

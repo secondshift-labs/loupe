@@ -1,5 +1,5 @@
 // Package updatecheck tells a person running an old release that a newer one exists. The check is a convenience, so
-// nothing here returns an error: a failed lookup or an unreadable cache means loupe says nothing.
+// a failed lookup or an unreadable cache means loupe says nothing.
 package updatecheck
 
 import (

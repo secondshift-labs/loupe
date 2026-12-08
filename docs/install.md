@@ -61,7 +61,7 @@ Each [release](https://github.com/secondshift-labs/loupe/releases) attaches one 
 
 <!-- x-release-please-start-version -->
 ```sh
-version=0.28.0
+version=0.28.1
 os=darwin arch=arm64
 archive="loupe_${version}_${os}_${arch}.tar.gz"
 base="https://github.com/secondshift-labs/loupe/releases/download/v$version"
@@ -123,14 +123,14 @@ The install script and `loupe update` set the plugin up for you. The commands be
 ### Claude Code
 
 ```sh
-claude plugin marketplace add secondshift-labs/loupe@v0.28.0
+claude plugin marketplace add secondshift-labs/loupe@v0.28.1
 claude plugin install loupe@loupe
 ```
 
 ### Codex
 
 ```sh
-codex plugin marketplace add secondshift-labs/loupe@v0.28.0
+codex plugin marketplace add secondshift-labs/loupe@v0.28.1
 codex plugin add loupe@loupe
 ```
 <!-- x-release-please-end -->
@@ -144,7 +144,7 @@ Pi has no sandbox. `pi install` at a new tag replaces the earlier one.
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/secondshift-labs/loupe@v0.28.0
+pi install git:github.com/secondshift-labs/loupe@v0.28.1
 ```
 <!-- x-release-please-end -->
 

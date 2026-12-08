@@ -296,7 +296,7 @@ Amended on 2026-12-06 by `specs/062-auto-update`, which moves the binary's insta
 
 `--check` reads the latest release as above, installs nothing, and prints one line on stdout. Under `--json` its payload is `from` (the running version), `latest` and `newer`, a boolean.
 
-Refuses `update-unsupported` before any download for a version that is not `X.Y.Z`, and, without `--check`, for a binary under a mise install, a binary not named `loupe` and a directory loupe cannot write, with the reasons in the error table. A script that exits non-zero refuses `install-failed`. Under `--json`, the payload is `from` (the running version) and `to` (the version in place afterwards). Without `--json`, it prints one line on stdout.
+Refuses `update-unsupported` before any download for a version that is not `X.Y.Z`, and, without `--check`, for a binary under a mise install, a binary not named `loupe` and a directory loupe cannot write, with the reasons in the error table. A script that exits non-zero refuses `install-failed`. Under `--json`, the payload is `from` (the running version) and `to` (the version in place afterwards). Without `--json`, it prints one line on stdout: `Updated loupe from <from> to <to>` when the version in place changed, by this update or by another that it waited for. Otherwise it says that the running version is up to date, or, from the background update, which also keeps a version on the skip list, that it stays in place. The line says nothing about the plugins, which the script's own lines on stderr cover.
 
 ### `loupe uninstall [--json]` (human only)
 

@@ -104,8 +104,23 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 	if wantJSON(cmd) {
 		return writeSuccess(deps.Stdout, commandName(cmd), invocation{}, nil, map[string]any{"from": current, "to": done.To})
 	}
-	_, err = fmt.Fprintf(deps.Stdout, "Updated loupe from %s to %s\n", current, done.To)
+	_, err = fmt.Fprintln(deps.Stdout, updatedLine(current, done, background))
 	return err
+}
+
+// updatedLine says what update did to the binary. Only a swap, by this update or by another that it waited for,
+// changes the version. It claims nothing about the plugins: the script says on stderr what it did with each, and it
+// skips them all under CI or LOUPE_NO_PLUGINS. The background update says only that the binary stays, since it also
+// stays when the latest release is on the skip list.
+func updatedLine(current string, done selfupdate.Done, background bool) string {
+	switch {
+	case done.Swapped || done.Replaced:
+		return fmt.Sprintf("Updated loupe from %s to %s", current, done.To)
+	case background:
+		return fmt.Sprintf("loupe %s stays in place", current)
+	default:
+		return fmt.Sprintf("loupe %s is up to date", current)
+	}
 }
 
 // install takes the install lock, installs the latest release and sets up its plugins. As the background update it

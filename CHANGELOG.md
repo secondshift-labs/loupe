@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.1](https://github.com/secondshift-labs/loupe/compare/v0.28.0...v0.28.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **update:** say loupe is up to date, not updated to its own version ([#173](https://github.com/secondshift-labs/loupe/issues/173)) ([c077b4a](https://github.com/secondshift-labs/loupe/commit/c077b4ac4dfc50034abf6f1f57f5ecbb8c10d67f))
+
 ## [0.28.0](https://github.com/secondshift-labs/loupe/compare/v0.27.0...v0.28.0) (2026-12-07)
 
 

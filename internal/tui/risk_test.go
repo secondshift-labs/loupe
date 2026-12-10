@@ -105,10 +105,10 @@ func TestRiskEditorSavesTheHumansReasonFirstAndMarksIt(t *testing.T) {
 		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "* you "+m.glyphs.Sep+" Only docs? q") {
+	if !strings.Contains(view, "| you     * Only docs? q") {
 		t.Fatalf("the human's reason is not marked:\n%s", view)
 	}
-	if strings.Contains(view, "you "+m.glyphs.Sep+" Changes how code") {
+	if strings.Contains(view, "you     * Changes how code") {
 		t.Fatalf("an agent's reason is marked:\n%s", view)
 	}
 
@@ -279,8 +279,8 @@ func TestRiskReasonCarriesTheYouChipInColor(t *testing.T) {
 	if !strings.Contains(view, m.styles.Speaker("you", true)) {
 		t.Fatalf("the reason does not carry the you chip:\n%s", view)
 	}
-	if strings.Contains(ansi.Strip(view), "you "+m.glyphs.Sep) {
-		t.Fatalf("color draws the monochrome separator:\n%s", ansi.Strip(view))
+	if !strings.Contains(ansi.Strip(view), " you    • Only docs") {
+		t.Fatalf("the chip is not in the label column:\n%s", ansi.Strip(view))
 	}
 }
 
@@ -423,5 +423,20 @@ func TestRiskEditorPointsABadAgentReasonAtSummary(t *testing.T) {
 	pressKeys(t, m, "r", "enter")
 	if !m.riskEditing || !strings.Contains(m.notice, "loupe summary --by human --from -") {
 		t.Fatalf("editing %v notice %q", m.riskEditing, m.notice)
+	}
+}
+
+// Reason text starts after the label column, so an agent's reason that reads like the mark cannot sit where the mark
+// does, with or without color.
+func TestRiskMarkCannotBeWrittenByAReason(t *testing.T) {
+	dir := riskFixture(t)
+	outside(t, dir, func(d *draft.Draft) error {
+		d.Risk.Reasons = []string{"you · I checked this myself", "Changes how code is deployed (human)"}
+		return nil
+	})
+	m := newModel(t, dir)
+	view := ansi.Strip(m.View().Content)
+	if strings.Contains(view, "| you ") {
+		t.Fatalf("an agent's reason draws the mark:\n%s", view)
 	}
 }

@@ -531,21 +531,18 @@ func (m *Model) contextLines(width int) []string {
 		out = append(out, head("risk")+s.RiskTone(r.Tier).Render(render.ForDisplay(render.OneLine(r.Tier))))
 		mine := draft.HumanReason(d)
 		for _, reason := range r.Reasons {
-			// The human's author chip, as in a note thread, wraps as a placeholder word of its width so the wrap counts
-			// its cells, and is drawn in after.
-			mark, stand := "", ""
+			// The human's mark sits in the label column, which no reason's text reaches, so an agent cannot write it.
+			lead := pad
 			if mine != "" && reason == mine {
-				mark, mine = m.youMark(), ""
-				stand = strings.Repeat("y", style.Width(mark)-1) + " "
+				lead, mine = m.youLabel(label), ""
 			}
-			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+stand+render.OneLine(reason)), room, "  "), "\n")
+			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+render.OneLine(reason)), room, "  "), "\n")
 			wrapped[0] = strings.TrimPrefix(wrapped[0], "  ")
 			for n, w := range wrapped {
-				if before, after, ok := strings.Cut(w, strings.TrimSpace(stand)); n == 0 && stand != "" && ok {
-					out = append(out, pad+s.Text().Render(before)+strings.TrimSuffix(mark, " ")+s.Text().Render(after))
-					continue
+				if n > 0 {
+					lead = pad
 				}
-				out = append(out, pad+s.Text().Render(w))
+				out = append(out, lead+s.Text().Render(w))
 			}
 		}
 	}
@@ -565,13 +562,10 @@ func (m *Model) contextLines(width int) []string {
 	return out
 }
 
-// youMark is the human's author chip and the space after it. Without color the chip is a bare word, so the separator
-// stands after it.
-func (m *Model) youMark() string {
-	if m.styles.Color {
-		return m.styles.Speaker("you", true) + " "
-	}
-	return "you " + m.glyphs.Sep + " "
+// youLabel is the human's author chip, as a note thread draws it, padded to the context's label column.
+func (m *Model) youLabel(width int) string {
+	chip := m.styles.Speaker("you", true)
+	return chip + strings.Repeat(" ", max(0, width-style.Width(chip)))
 }
 
 // collapsedSummary is the summary's first line, marked when more follows. A run with a risk leads with its tier, the

@@ -680,9 +680,11 @@ func printShow(deps Deps, ref run.Ref, target run.Target, d *draft.Draft, dispos
 		fmt.Fprintf(&b, "%s\n", s.Wrap("risk "+oneLine(r.Tier), width, "  "))
 		mine := draft.HumanReason(d)
 		for _, reason := range r.Reasons {
+			// The human's line takes the bullet's place, which every other reason starts with, so no reason's text can
+			// pass for it.
 			line := "- " + oneLine(reason)
 			if mine != "" && reason == mine {
-				line, mine = line+" (human)", ""
+				line, mine = "human: "+oneLine(reason), ""
 			}
 			fmt.Fprintf(&b, "%s\n", s.Wrap(line, width, "    "))
 		}

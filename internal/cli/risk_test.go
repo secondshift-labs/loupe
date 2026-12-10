@@ -164,7 +164,7 @@ func TestShowMarksTheHumansRiskReason(t *testing.T) {
 		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
 	}
 	got := st.stdout.String()
-	if !strings.Contains(got, "- Only the docs build changes (human)") || strings.Contains(got, "deployed (human)") {
+	if !strings.Contains(got, "human: Only the docs build changes") || !strings.Contains(got, "- Changes how code is deployed") {
 		t.Fatalf("show does not mark the human's reason alone:\n%s", got)
 	}
 }

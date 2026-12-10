@@ -477,3 +477,15 @@ func TestReviewRefusesABadLOUPE_CLOSE_SECONDS(t *testing.T) {
 		}
 	}
 }
+
+// Without a terminal review refuses with tty whatever LOUPE_CLOSE_SECONDS holds, so an agent is told the command is
+// not for it rather than how to fix a variable.
+func TestReviewRefusesWithTTYBeforeABadLOUPE_CLOSE_SECONDS(t *testing.T) {
+	deps, s := testDeps(t, map[string]string{"LOUPE_HOME": filepath.Join(t.TempDir(), "loupe-home"), "LOUPE_CLOSE_SECONDS": "abc"})
+	if code := Execute(deps, []string{"review", "o/r#1", "--json"}); code != 1 {
+		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
+	}
+	if e := errorOf(decodeOne(t, s.stdout.Bytes())); e["code"] != "tty" {
+		t.Fatalf("got %v", e)
+	}
+}

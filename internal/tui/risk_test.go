@@ -440,3 +440,23 @@ func TestRiskMarkCannotBeWrittenByAReason(t *testing.T) {
 		t.Fatalf("an agent's reason draws the mark:\n%s", view)
 	}
 }
+
+// The overview's footer names r, so the human learns the risk can be edited without opening help.
+func TestRiskKeyIsInTheOverviewFooterOfBothModes(t *testing.T) {
+	pr := newModel(t, riskFixture(t))
+	local, _ := applyModel(t, "Claude")
+	local.view = viewList
+	for name, m := range map[string]*Model{"pr": pr, "local": local} {
+		if footer := ansi.Strip(strings.Join(m.listFooter(), "\n")); !strings.Contains(footer, "r risk") {
+			t.Fatalf("%s: the footer lacks r:\n%s", name, footer)
+		}
+	}
+}
+
+// Below 80 columns r would add a footer row, which the smallest window cannot spare, so only help lists it there.
+func TestRiskKeyLeavesTheNarrowFooter(t *testing.T) {
+	m := modelOf(t, riskFixture(t), utf8Env, 79, 30)
+	if footer := ansi.Strip(strings.Join(m.listFooter(), "\n")); strings.Contains(footer, "r risk") {
+		t.Fatalf("the footer names r at 79 columns:\n%s", footer)
+	}
+}

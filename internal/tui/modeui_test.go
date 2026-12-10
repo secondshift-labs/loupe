@@ -60,7 +60,7 @@ func decidedFixture(t *testing.T) string {
 // changes none of it.
 func TestPRReviewTablesStayAsTheyWere(t *testing.T) {
 	m := modelOf(t, decidedFixture(t), utf8Env, 100, 40)
-	if got, want := hintText(m.listHints()), "↑↓:move enter:open tab:summary o:open PR(unavailable) p:publish(not ready) ?:help q:quit"; got != want {
+	if got, want := hintText(m.listHints()), "↑↓:move enter:open tab:summary r:risk o:open PR(unavailable) p:publish(not ready) ?:help q:quit"; got != want {
 		t.Errorf("list hints\n got %s\nwant %s", got, want)
 	}
 	for _, c := range []struct{ id, want string }{
@@ -334,7 +334,7 @@ func TestApplyHeaderShowsTheBadge(t *testing.T) {
 func TestApplyVerbsAreAimedAtTheAgent(t *testing.T) {
 	m, _ := applyModel(t, "Claude")
 	press(m, "l")
-	if got, want := hintText(m.listHints()), "↑↓:move enter:open tab:summary p:return to Claude(not ready) ?:help q:quit"; got != want {
+	if got, want := hintText(m.listHints()), "↑↓:move enter:open tab:summary r:risk p:return to Claude(not ready) ?:help q:quit"; got != want {
 		t.Errorf("list hints\n got %s\nwant %s", got, want)
 	}
 	mustOpenFinding(t, m, "f-001")

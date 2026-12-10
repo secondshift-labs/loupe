@@ -207,6 +207,20 @@ func (m *Model) riskView() []string {
 		Titles: style.PaneTitles{TopLeft: "Risk", TopRight: m.styles.InputTitle(focus)}, Tone: style.ToneNote, Focus: true})
 }
 
+// overviewNav is the overview footer's move group in both modes. r joins it from 80 columns up: narrower, it would add
+// a footer row, which the smallest window cannot spare, and ? help still lists it.
+func (m *Model) overviewNav() []style.Hint {
+	hints := []style.Hint{
+		{Key: m.arrows(m.glyphs.Up, m.glyphs.Down), Verb: "move", Role: style.RoleNav},
+		{Key: "enter", Verb: "open", Role: style.RoleNav},
+		{Key: "tab", Verb: "summary", Role: style.RoleNav},
+	}
+	if m.width >= midWidth {
+		hints = append(hints, style.Hint{Key: "r", Verb: "risk", Role: style.RoleNav})
+	}
+	return hints
+}
+
 func (m *Model) riskFooter() []string {
 	return m.keys(style.KeyGroup{{Key: "enter", Verb: "save"}, {Key: "tab", Verb: "tier/reason"},
 		{Key: m.arrows(m.glyphs.Left, m.glyphs.Right), Verb: "tier"}, {Key: "esc", Verb: "cancel"}})

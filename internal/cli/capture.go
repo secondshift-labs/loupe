@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -284,11 +285,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		if carryDir, release, err = carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv); err != nil {
 			return err
 		}
-		defer func() {
-			if releaseErr := release(); releaseErr != nil && err == nil {
-				err = releaseErr
-			}
-		}()
+		defer func() { err = cmp.Or(err, release()) }()
 		// The carried findings came from the source round's reviewer, so the footer keeps crediting it.
 		if !cmd.Flags().Changed("source") {
 			source = newestTarget.Source
@@ -529,15 +526,15 @@ func carryDraft(dir string, target run.Target, newDiff *diff.Diff, optional map[
 	if err != nil {
 		return nil, draft.Carried{}, err
 	}
-	// Loading first refuses a damaged record here rather than in the new round's first wait or review.
-	if _, err := draft.LoadHandBack(dir); err != nil {
-		return nil, draft.Carried{}, err
-	}
 	handBack, err := os.ReadFile(filepath.Join(dir, draft.HandBackFile))
 	switch {
 	case err == nil:
 		optional[draft.HandBackFile] = handBack
 	case !errors.Is(err, fs.ErrNotExist):
+		return nil, draft.Carried{}, err
+	}
+	// Loading too refuses a damaged record here rather than in the new round's first wait or review.
+	if _, err := draft.LoadHandBack(dir); err != nil {
 		return nil, draft.Carried{}, err
 	}
 	return d, draft.Carry(d, oldDiff, newDiff), nil

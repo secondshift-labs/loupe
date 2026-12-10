@@ -303,6 +303,13 @@ func TestCaptureCarryRefusals(t *testing.T) {
 			}
 			rebase(t, f)
 		}, refusal.Record, "pr.diff"},
+		{"an unreadable hand-back", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := os.Mkdir(filepath.Join(dir, draft.HandBackFile), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Internal, draft.HandBackFile},
 		{"a damaged hand-back", func(t *testing.T, f *prFixture) {
 			dir := decidedRound(t, f)
 			if err := os.WriteFile(filepath.Join(dir, draft.HandBackFile), []byte("{"), 0o644); err != nil {

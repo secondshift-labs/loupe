@@ -1,0 +1,161 @@
+package diff
+
+import "testing"
+
+func mustParse(t *testing.T, s string) *Diff {
+	t.Helper()
+	d, err := Parse([]byte(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+const shiftOld = `diff --git a/a.go b/a.go
+--- a/a.go
++++ b/a.go
+@@ -10,4 +10,4 @@
+ one
+-two
++TWO
+ three
+ four
+diff --git a/b.go b/b.go
+--- a/b.go
++++ b/b.go
+@@ -1,2 +1,3 @@
+ x
++y
+ z
+`
+
+// The base gained three lines above a.go's hunk, so the same hunk sits three lines lower on both sides.
+const shiftMoved = `diff --git a/a.go b/a.go
+--- a/a.go
++++ b/a.go
+@@ -13,4 +13,4 @@
+ one
+-two
++TWO
+ three
+ four
+diff --git a/b.go b/b.go
+--- a/b.go
++++ b/b.go
+@@ -1,2 +1,3 @@
+ x
++y
+ z
+`
+
+const shiftChanged = `diff --git a/a.go b/a.go
+--- a/a.go
++++ b/a.go
+@@ -10,4 +10,4 @@
+ one
+-two
++Two
+ three
+ four
+diff --git a/b.go b/b.go
+--- a/b.go
++++ b/b.go
+@@ -1,2 +1,3 @@
+ x
++y
+ z
+`
+
+const shiftTwice = `diff --git a/a.go b/a.go
+--- a/a.go
++++ b/a.go
+@@ -10,4 +10,4 @@
+ one
+-two
++TWO
+ three
+ four
+@@ -40,4 +40,4 @@
+ one
+-two
++TWO
+ three
+ four
+diff --git a/b.go b/b.go
+--- a/b.go
++++ b/b.go
+@@ -1,2 +1,3 @@
+ x
++y
+ z
+`
+
+const shiftNoA = `diff --git a/b.go b/b.go
+--- a/b.go
++++ b/b.go
+@@ -1,2 +1,3 @@
+ x
++y
+ z
+`
+
+func TestShiftFindsTheSameHunkMoved(t *testing.T) {
+	old, moved := mustParse(t, shiftOld), mustParse(t, shiftMoved)
+	for _, c := range []struct {
+		side string
+		line int
+	}{{"RIGHT", 11}, {"LEFT", 11}, {"RIGHT", 13}} {
+		offset, ok := moved.Shift(old, "a.go", c.side, c.line)
+		if !ok || offset != 3 {
+			t.Errorf("Shift(a.go, %s, %d) = %d, %v; want 3, true", c.side, c.line, offset, ok)
+		}
+	}
+	if offset, ok := moved.Shift(old, "b.go", "RIGHT", 2); !ok || offset != 0 {
+		t.Errorf("Shift(b.go) = %d, %v; want 0, true", offset, ok)
+	}
+}
+
+func TestShiftRefusesAnythingButOneSameHunk(t *testing.T) {
+	old := mustParse(t, shiftOld)
+	cases := []struct {
+		name string
+		d    *Diff
+		path string
+		line int
+	}{
+		{"changed hunk", mustParse(t, shiftChanged), "a.go", 11},
+		{"hunk twice", mustParse(t, shiftTwice), "a.go", 11},
+		{"file gone", mustParse(t, shiftNoA), "a.go", 11},
+		{"line not in the old diff", mustParse(t, shiftMoved), "a.go", 30},
+		{"file not in the old diff", mustParse(t, shiftMoved), "c.go", 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if offset, ok := c.d.Shift(old, c.path, "RIGHT", c.line); ok {
+				t.Fatalf("Shift = %d, true; want false", offset)
+			}
+		})
+	}
+}
+
+func TestSameChanges(t *testing.T) {
+	old := mustParse(t, shiftOld)
+	cases := []struct {
+		name string
+		d    *Diff
+		want bool
+	}{
+		{"identical", mustParse(t, shiftOld), true},
+		{"shifted", mustParse(t, shiftMoved), true},
+		{"changed line", mustParse(t, shiftChanged), false},
+		{"extra hunk", mustParse(t, shiftTwice), false},
+		{"file gone", mustParse(t, shiftNoA), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.d.SameChanges(old); got != c.want {
+				t.Fatalf("SameChanges = %v; want %v", got, c.want)
+			}
+		})
+	}
+}

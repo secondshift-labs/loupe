@@ -104,7 +104,11 @@ func TestCarryAcrossARebase(t *testing.T) {
 		d.Decisions[id] = Decision{FindingID: id, Decision: DecisionExcluded, FindingRev: 1}
 	}
 
+	d.Verdict = "approve"
 	got := Carry(d, parseCarry(t, carryOld), parseCarry(t, carryNew))
+	if got.Same || d.Verdict != "" {
+		t.Errorf("same %v, verdict %q; want a changed diff to clear the verdict", got.Same, d.Verdict)
+	}
 
 	if want := []string{"f-001"}; !reflect.DeepEqual(got.Moved, want) {
 		t.Errorf("moved %v; want %v", got.Moved, want)

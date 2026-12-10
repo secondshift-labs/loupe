@@ -13,6 +13,8 @@ const (
 )
 
 type Carried struct {
+	// Same is whether the whole diff is the one reviewed, positions aside.
+	Same bool `json:"same"`
 	// Moved is the findings re-anchored to new lines, their code unchanged.
 	Moved    []string   `json:"moved"`
 	Redecide []Redecide `json:"redecide"`
@@ -30,6 +32,11 @@ type Redecide struct {
 func Carry(d *Draft, oldDiff, newDiff *diff.Diff) Carried {
 	carried := Carried{Moved: []string{}, Redecide: []Redecide{}}
 	same := newDiff.SameChanges(oldDiff)
+	carried.Same = same
+	if !same {
+		// The agent's verdict judged a change that is no longer the whole of this one, such as a file added since.
+		d.Verdict = ""
+	}
 	for i := range d.Findings {
 		f := &d.Findings[i]
 		why := ""

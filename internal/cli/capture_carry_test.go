@@ -89,7 +89,7 @@ func TestCaptureCarryKeepsDecisionsAcrossARebase(t *testing.T) {
 		t.Fatalf("capture --carry exit %d: %s", code, s.stdout.String())
 	}
 	carried, _ := decodeOne(t, s.stdout.Bytes())["carried"].(map[string]any)
-	want := map[string]any{"from": float64(1), "moved": []any{"f-001"}, "redecide": []any{}}
+	want := map[string]any{"from": float64(1), "same": true, "moved": []any{"f-001"}, "redecide": []any{}}
 	if !reflect.DeepEqual(carried, want) {
 		t.Fatalf("carried %v; want %v", carried, want)
 	}
@@ -124,6 +124,7 @@ func TestCaptureCarryPutsChangedCodeBackInFrontOfTheHuman(t *testing.T) {
 		"moved to the new head's lines: f-001",
 		"decide again, the code under them changed: f-002",
 		"decide again, the pull request's changes differ: f-003",
+		"the agent's verdict was cleared",
 	} {
 		if !strings.Contains(s.stdout.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, s.stdout.String())
@@ -325,7 +326,7 @@ func TestCaptureCarryIsForPullRequestsOnly(t *testing.T) {
 }
 
 func TestCarriedLinesNameEachList(t *testing.T) {
-	got := carriedLines(map[string]any{"from": 2, "moved": []string{}, "redecide": []draft.Redecide{{ID: "f-004", Why: draft.WhyGone}}})
+	got := carriedLines(map[string]any{"from": 2, "same": true, "moved": []string{}, "redecide": []draft.Redecide{{ID: "f-004", Why: draft.WhyGone}}})
 	want := []string{"carried from round 2", "decide again, their lines left the diff, so they are general now: f-004"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("carriedLines = %q; want %q", got, want)

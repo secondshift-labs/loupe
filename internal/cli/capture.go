@@ -86,15 +86,17 @@ Result (--json):
             "then the human runs: loupe review owner/repo#123@1"],
    "previous": {"from": "github", "round": 1, "head": "...",
                 "reviewUrl": "https://github.com/owner/repo/pull/123#pullrequestreview-123", "findingCount": 2},
-   "comments": {"read": true, "reviews": 2, "threads": 1, "comments": 3},
-   "carried": {"from": 1, "moved": ["f-001"], "redecide": [{"id": "f-002", "why": "changed"}]}}
+   "comments": {"read": true, "reviews": 2, "threads": 1, "comments": 3}}
   target.previousRound is present from round 2 on; target.source only when --source was given, and target.model only
-  when --model was. previous.from is receipt (with round), github (with round, reviewUrl and findingCount) or none
-  (with reason, and unreadable: true when a loupe review exists but cannot be read back, or the reviews could not be
-  listed). previous.head, the commit the previous round reviewed, is present with receipt or github unless it could
-  not be read back. Run loupe show --previous when it is receipt or github. comments is {read: true} with the three
-  counts, or {read: false, reason}. Run loupe show --comments when read is true. carried appears only
-  with --carry. warnings, an array of warning codes, appears only when nonempty.
+  when --model was, or when --carry took them from the round it copied. previous.from is receipt (with round),
+  github (with round, reviewUrl and findingCount) or none (with reason, and unreadable: true when a loupe review
+  exists but cannot be read back, or the reviews could not be listed). previous.head, the commit the previous round
+  reviewed, is present with receipt or github unless it could not be read back. Run loupe show --previous when it is
+  receipt or github. comments is {read: true} with the three counts, or {read: false, reason}. Run loupe show
+  --comments when read is true. warnings, an array of warning codes, appears only when nonempty. With --carry,
+  the result adds carried, as
+  {"from": 1, "same": false, "moved": ["f-001"], "redecide": [{"id": "f-002", "why": "changed"}]},
+  and next holds only the human's loupe review.
 
 Local work (apply mode) is captured instead into a local run, local#<n>, whose decisions go back
 to the agent rather than to GitHub. It makes no network call, and warns of a newer release only
@@ -406,7 +408,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		if empty, c, err = carryDraft(carryDir, newestTarget, parsed, optional); err != nil {
 			return leftRefs(err)
 		}
-		carried = map[string]any{"from": newest, "moved": c.Moved, "redecide": c.Redecide}
+		carried = map[string]any{"from": newest, "same": c.Same, "moved": c.Moved, "redecide": c.Redecide}
 	}
 	draftJSON, err := json.MarshalIndent(empty, "", "  ")
 	if err != nil {
@@ -673,6 +675,9 @@ func carriedLines(c map[string]any) []string {
 		return nil
 	}
 	lines := []string{fmt.Sprintf("carried from round %v", c["from"])}
+	if c["same"] == false {
+		lines = append(lines, "the pull request's changes differ from the reviewed ones; read the new head, and the agent's verdict was cleared")
+	}
 	if moved := c["moved"].([]string); len(moved) > 0 {
 		lines = append(lines, "moved to the new head's lines: "+strings.Join(moved, ", "))
 	}

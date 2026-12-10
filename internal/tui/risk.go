@@ -1,0 +1,180 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/secondshift-labs/loupe/internal/draft"
+	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/style"
+)
+
+// riskChoices are the editor's tiers in order, then "" for none, which clears the risk.
+var riskChoices = append(slices.Clone(draft.RiskTiers), "")
+
+// riskShown is the risk and the human's reason as the editor opened on them. A save refuses once the stored ones
+// differ, so the human never overwrites a risk they have not seen.
+type riskShown struct {
+	risk   *draft.Risk
+	reason string
+}
+
+func riskShownOf(d *draft.Draft) riskShown {
+	return riskShown{risk: d.Risk, reason: draft.HumanReason(d)}
+}
+
+func (a riskShown) same(b riskShown) bool {
+	if (a.risk == nil) != (b.risk == nil) || a.reason != b.reason {
+		return false
+	}
+	return a.risk == nil || (a.risk.Tier == b.risk.Tier && slices.Equal(a.risk.Reasons, b.risk.Reasons))
+}
+
+func riskChoiceText(tier string) string {
+	if tier == "" {
+		return "none"
+	}
+	return tier
+}
+
+// openRisk opens the risk editor on the draft's risk, with the tier picked and the human's own reason filled in.
+func (m *Model) openRisk() tea.Cmd {
+	m.riskEditing, m.notice = true, ""
+	m.riskOpened = riskShownOf(m.draft)
+	m.riskPick = len(riskChoices) - 1
+	if m.draft.Risk != nil {
+		m.riskPick = max(0, slices.Index(riskChoices, m.draft.Risk.Tier))
+	}
+	m.riskReason = newRewriteInput(false)
+	m.riskReason.Placeholder = "your reason, if you like"
+	m.riskReason.SetValue(m.riskOpened.reason)
+	m.sizeRisk()
+	return m.focusRisk(false)
+}
+
+func (m *Model) focusRisk(reason bool) tea.Cmd {
+	m.riskOnReason = reason
+	if reason {
+		return m.riskReason.Focus()
+	}
+	m.riskReason.Blur()
+	return nil
+}
+
+func (m *Model) closeRisk() {
+	m.riskEditing = false
+	m.riskReason.Blur()
+}
+
+// riskTyping reports whether keys go into the reason, which keeps what was typed.
+func (m *Model) riskTyping() bool { return m.riskEditing && m.riskOnReason }
+
+// updateRisk drives the editor. On the reason, every key it does not name types, so q and ? stay in the text.
+func (m *Model) updateRisk(msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		m.closeRisk()
+		return nil
+	case "enter":
+		return m.saveRisk()
+	case "tab", "shift+tab":
+		return m.focusRisk(!m.riskOnReason)
+	}
+	if m.riskOnReason {
+		return m.typeRisk(msg)
+	}
+	switch msg.String() {
+	case "left", "h":
+		m.riskPick = (m.riskPick + len(riskChoices) - 1) % len(riskChoices)
+	case "right", "l":
+		m.riskPick = (m.riskPick + 1) % len(riskChoices)
+	}
+	return nil
+}
+
+// typeRisk routes a keystroke or a paste into the reason. A reason is one line, so a line break becomes a space.
+func (m *Model) typeRisk(msg tea.Msg) tea.Cmd {
+	msg, _ = normalizeInput(msg, " ")
+	var cmd tea.Cmd
+	m.riskReason, cmd = m.riskReason.Update(msg)
+	m.sizeRisk()
+	return cmd
+}
+
+// saveRisk records the tier and the reason as the human's. A refusal leaves the editor open with what they picked
+// and typed, over the draft as it now is.
+func (m *Model) saveRisk() tea.Cmd {
+	tier, reason, opened := riskChoices[m.riskPick], m.riskReason.Value(), m.riskOpened
+	d, err := draft.Mutate(m.cfg.Dir, "review", nil, m.cfg.Getenv, func(d *draft.Draft) error {
+		if !opened.same(riskShownOf(d)) {
+			return refusal.New(refusal.Version, "the risk changed since it was displayed; nothing was saved", "your pick and text are kept; save again to replace it")
+		}
+		return draft.SetHumanRisk(d, tier, reason, "edit your reason and save again")
+	})
+	if err != nil {
+		r, ok := refusal.As(err)
+		if !ok {
+			return m.fail(err)
+		}
+		reloaded, loadErr := draft.Load(m.cfg.Dir)
+		if loadErr != nil {
+			return m.fail(loadErr)
+		}
+		m.setDraft(reloaded)
+		m.riskOpened = riskShownOf(reloaded)
+		m.say(style.Warn, refusalNotice(r))
+		return m.fail(m.layout())
+	}
+	changed := d.Version != m.version
+	m.setDraft(d)
+	m.closeRisk()
+	switch {
+	case !changed:
+	case d.Risk == nil:
+		m.say(style.Good, "risk cleared")
+	default:
+		m.say(style.Good, fmt.Sprintf("risk is now %s", d.Risk.Tier))
+	}
+	return m.fail(m.layout())
+}
+
+func (m *Model) sizeRisk() {
+	width, _ := style.PaneInner(m.width, 0)
+	m.riskReason.SetWidth(max(1, width))
+	m.riskReason.MaxHeight = 1
+}
+
+// riskView is the editor's pane under the findings. The picked tier is bracketed as well as colored, and the top
+// right names the field with the keys, so both read without color.
+func (m *Model) riskView() []string {
+	width, _ := style.PaneInner(m.width, 0)
+	parts := []string{m.styles.Secondary().Render("Tier:")}
+	for i, tier := range riskChoices {
+		if i == m.riskPick {
+			parts = append(parts, m.styles.Emphasis(m.styles.Accent).Render("["+riskChoiceText(tier)+"]"))
+			continue
+		}
+		parts = append(parts, m.styles.Text().Render(" "+riskChoiceText(tier)+" "))
+	}
+	rows := m.partLines(parts, 1, width)
+	rows = append(rows, m.styles.Dim.Render(strings.Repeat(m.glyphs.HRule, max(1, width))))
+	field := strings.Split(m.styles.Render(m.riskReason.View()), "\n")
+	if m.riskOnReason {
+		markCaret(field, m.riskReason.Cursor())
+	}
+	rows = append(rows, field...)
+	focus := "tier"
+	if m.riskOnReason {
+		focus = "reason"
+	}
+	return m.styles.Pane(style.Pane{Width: m.width, Height: len(rows) + style.PaneRows, Lines: rows,
+		Titles: style.PaneTitles{TopLeft: "Risk", TopRight: m.styles.InputTitle(focus)}, Tone: style.ToneNote, Focus: true})
+}
+
+func (m *Model) riskFooter() []string {
+	return m.keys(style.KeyGroup{{Key: "enter", Verb: "save"}, {Key: "tab", Verb: "tier/reason"},
+		{Key: m.arrows(m.glyphs.Left, m.glyphs.Right), Verb: "tier"}, {Key: "esc", Verb: "cancel"}})
+}

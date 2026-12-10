@@ -144,6 +144,13 @@ type Model struct {
 	rewriteFocus  rewriteField
 	rewriteRev    int
 	rewriteOpened []openedText
+	// riskEditing is true while the risk editor is open on the overview. riskPick indexes riskChoices, riskOnReason
+	// says the reason has the keys, and riskOpened is what the editor stands on.
+	riskEditing  bool
+	riskPick     int
+	riskOnReason bool
+	riskReason   textarea.Model
+	riskOpened   riskShown
 	// keptRewrites holds, per finding, text the human left in the editor with esc. It lives only as long as the program.
 	keptRewrites map[string]keptRewrite
 	glamour      *glamour.TermRenderer
@@ -350,7 +357,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // pollHeld is true while redrawing would move something the human is writing or confirming.
 func (m *Model) pollHeld() bool {
-	return m.noting || m.picking || m.editing || m.rewriting || m.sending || (m.view != viewList && m.view != viewDetail && m.view != viewStart)
+	return m.noting || m.picking || m.editing || m.rewriting || m.riskEditing || m.sending || (m.view != viewList && m.view != viewDetail && m.view != viewStart)
 }
 
 func (m *Model) schedulePoll() tea.Cmd {
@@ -497,6 +504,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.rewriting {
 			return m, m.typeRewrite(msg)
 		}
+		if m.riskTyping() {
+			return m, m.typeRisk(msg)
+		}
 		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -535,7 +545,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		// The label picker behind e takes no text, so it folds like any other screen.
-		if !m.noting && !m.rewriting && !m.confirmTyping() {
+		if !m.noting && !m.rewriting && !m.riskTyping() && !m.confirmTyping() {
 			msg = foldLetter(msg)
 		}
 		if tooSmall(m.width, m.height) {
@@ -571,6 +581,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.rewriting {
 			return m, m.updateRewrite(msg)
+		}
+		if m.riskEditing {
+			return m, m.updateRisk(msg)
 		}
 		if m.help {
 			m.updateHelp(msg)

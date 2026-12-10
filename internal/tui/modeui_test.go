@@ -89,6 +89,7 @@ func TestPRReviewTablesStayAsTheyWere(t *testing.T) {
 ↑/↓ | move | k/j
 enter | open the finding |
 tab | expand or collapse the summary |
+r | edit the risk verdict; enter saves, esc cancels |
 o | open the pull request in the browser |
 p | publish once the review is ready |
 ctrl+r | reload the draft from disk |`,

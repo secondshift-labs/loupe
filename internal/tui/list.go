@@ -33,6 +33,8 @@ func (m *Model) updateList(msg tea.KeyPressMsg) tea.Cmd {
 		return m.fail(m.openFinding(m.order[m.cursor].ID))
 	case "ctrl+r":
 		return m.checkDraft(true)
+	case "r":
+		return m.openRisk()
 	default:
 		cmd, _ := m.ui.listKey(m, msg.String())
 		return cmd
@@ -527,10 +529,22 @@ func (m *Model) contextLines(width int) []string {
 	out := []string{""}
 	if r := d.Risk; r != nil {
 		out = append(out, head("risk")+s.RiskTone(r.Tier).Render(render.ForDisplay(render.OneLine(r.Tier))))
+		mine := draft.HumanReason(d)
 		for _, reason := range r.Reasons {
-			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+render.OneLine(reason)), room, "  "), "\n")
+			// The human's author chip, as in a note thread, wraps as a placeholder word of its width so the wrap counts
+			// its cells, and is drawn in after.
+			mark, stand := "", ""
+			if mine != "" && reason == mine {
+				mark, mine = m.youMark(), ""
+				stand = strings.Repeat("y", style.Width(mark)-1) + " "
+			}
+			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+stand+render.OneLine(reason)), room, "  "), "\n")
 			wrapped[0] = strings.TrimPrefix(wrapped[0], "  ")
-			for _, w := range wrapped {
+			for n, w := range wrapped {
+				if before, after, ok := strings.Cut(w, strings.TrimSpace(stand)); n == 0 && stand != "" && ok {
+					out = append(out, pad+s.Text().Render(before)+strings.TrimSuffix(mark, " ")+s.Text().Render(after))
+					continue
+				}
 				out = append(out, pad+s.Text().Render(w))
 			}
 		}
@@ -551,6 +565,15 @@ func (m *Model) contextLines(width int) []string {
 	return out
 }
 
+// youMark is the human's author chip and the space after it. Without color the chip is a bare word, so the separator
+// stands after it.
+func (m *Model) youMark() string {
+	if m.styles.Color {
+		return m.styles.Speaker("you", true) + " "
+	}
+	return "you " + m.glyphs.Sep + " "
+}
+
 // collapsedSummary is the summary's first line, marked when more follows. A run with a risk leads with its tier, the
 // one part of the context that must stay in sight while the pane is collapsed.
 func (m *Model) collapsedSummary(full []string, width int) []string {
@@ -569,6 +592,9 @@ func (m *Model) collapsedSummary(full []string, width int) []string {
 func (m *Model) listFooter() []string {
 	if m.noting {
 		return m.detailFooter()
+	}
+	if m.riskEditing {
+		return m.riskFooter()
 	}
 	return m.keys(groupHints(m.listHints())...)
 }
@@ -636,6 +662,9 @@ func (m *Model) listView() string {
 	body = append(body, m.styles.Pane(findings)...)
 	if m.noting {
 		body = append(body, m.noteView()...)
+	}
+	if m.riskEditing {
+		body = append(body, m.riskView()...)
 	}
 	return m.shell(body, footer)
 }

@@ -1,0 +1,270 @@
+package tui
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/secondshift-labs/loupe/internal/draft"
+)
+
+// riskFixture is newFixture with the agent's risk: high, with two reasons.
+func riskFixture(t *testing.T) string {
+	t.Helper()
+	dir := newFixture(t)
+	outside(t, dir, func(d *draft.Draft) error {
+		d.Verdict, d.Lenses = "request-changes", []string{"security"}
+		d.Risk = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{"Changes how code is deployed", "Touches the signing token"}}
+		return nil
+	})
+	return dir
+}
+
+func TestRiskEditorChangesTheTier(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r")
+	if !m.riskEditing {
+		t.Fatal("r did not open the risk editor")
+	}
+	pressKeys(t, m, "right", "enter")
+	if m.riskEditing {
+		t.Fatal("the editor stayed open after a save")
+	}
+	d := loadDraft(t, dir)
+	want := &draft.Risk{Tier: draft.RiskNotHigh, Reasons: []string{"Changes how code is deployed", "Touches the signing token"}}
+	if !reflect.DeepEqual(d.Risk, want) || d.HumanRiskReason != "" {
+		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+	if d.Summary != "Two issues to look at." || d.Verdict != "request-changes" || !reflect.DeepEqual(d.Lenses, []string{"security"}) {
+		t.Fatalf("the rest of the summary changed: %q %q %#v", d.Summary, d.Verdict, d.Lenses)
+	}
+	if !strings.Contains(m.notice, "risk is now not-high") {
+		t.Fatalf("notice %q", m.notice)
+	}
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "risk    not-high") {
+		t.Fatalf("the summary pane does not show the new tier:\n%s", view)
+	}
+}
+
+func TestRiskEditorAddsAVerdictWhereThereWasNone(t *testing.T) {
+	dir := newFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r")
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "[none]") {
+		t.Fatalf("the editor did not open on none:\n%s", view)
+	}
+	pressKeys(t, m, "left", "enter")
+	if d := loadDraft(t, dir); !reflect.DeepEqual(d.Risk, &draft.Risk{Tier: draft.RiskUnknown}) {
+		t.Fatalf("risk %#v", d.Risk)
+	}
+}
+
+func TestRiskEditorClearsTheRisk(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "left", "enter")
+	if d := loadDraft(t, dir); d.Risk != nil {
+		t.Fatalf("risk %#v", d.Risk)
+	}
+	if !strings.Contains(m.notice, "risk cleared") {
+		t.Fatalf("notice %q", m.notice)
+	}
+}
+
+func TestRiskEditorEscWritesNothing(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	before := loadDraft(t, dir).Version
+	pressKeys(t, m, "r", "right", "tab")
+	typeText(m, "mine")
+	pressKeys(t, m, "esc")
+	if m.riskEditing || loadDraft(t, dir).Version != before {
+		t.Fatalf("esc: editing %v, version %d from %d", m.riskEditing, loadDraft(t, dir).Version, before)
+	}
+	pressKeys(t, m, "r", "enter")
+	if m.riskEditing || loadDraft(t, dir).Version != before {
+		t.Fatalf("a save with no change wrote: editing %v, version %d from %d", m.riskEditing, loadDraft(t, dir).Version, before)
+	}
+}
+
+func TestRiskEditorSavesTheHumansReasonFirstAndMarksIt(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "right", "tab")
+	// q and ? type into the reason rather than quit or open help.
+	typeText(m, "Only docs? q")
+	pressKeys(t, m, "enter")
+	d := loadDraft(t, dir)
+	if d.Risk.Tier != draft.RiskNotHigh || !reflect.DeepEqual(d.Risk.Reasons, []string{"Only docs? q", "Changes how code is deployed", "Touches the signing token"}) ||
+		d.HumanRiskReason != "Only docs? q" {
+		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "* you "+m.glyphs.Sep+" Only docs? q") {
+		t.Fatalf("the human's reason is not marked:\n%s", view)
+	}
+	if strings.Contains(view, "you "+m.glyphs.Sep+" Changes how code") {
+		t.Fatalf("an agent's reason is marked:\n%s", view)
+	}
+
+	// Reopening fills in the human's reason, and emptying it takes it out.
+	pressKeys(t, m, "r")
+	if got := m.riskReason.Value(); got != "Only docs? q" {
+		t.Fatalf("the reason field holds %q", got)
+	}
+	pressKeys(t, m, "tab")
+	update(t, m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	pressKeys(t, m, "enter")
+	d = loadDraft(t, dir)
+	if !reflect.DeepEqual(d.Risk.Reasons, []string{"Changes how code is deployed", "Touches the signing token"}) || d.HumanRiskReason != "" {
+		t.Fatalf("emptying: risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+}
+
+func TestRiskEditorTurnsAPastedLineBreakIntoASpace(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "tab")
+	update(t, m, tea.PasteMsg{Content: "one\ntwo"})
+	pressKeys(t, m, "enter")
+	if d := loadDraft(t, dir); d.HumanRiskReason != "one two" {
+		t.Fatalf("mark %q", d.HumanRiskReason)
+	}
+}
+
+// A refusal leaves the editor open with what the human picked and typed, so nothing is lost.
+func TestRiskEditorKeepsTheTextOnARefusal(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	before := loadDraft(t, dir).Version
+	pressKeys(t, m, "r", "tab")
+	typeText(m, "see f-001")
+	pressKeys(t, m, "enter")
+	if !m.riskEditing || m.riskReason.Value() != "see f-001" || loadDraft(t, dir).Version != before {
+		t.Fatalf("editing %v text %q version %d", m.riskEditing, m.riskReason.Value(), loadDraft(t, dir).Version)
+	}
+	if !strings.Contains(m.notice, "f-001") {
+		t.Fatalf("notice %q", m.notice)
+	}
+	pressKeys(t, m, "tab", "left", "enter")
+	if !m.riskEditing || !strings.Contains(m.notice, "needs a tier") {
+		t.Fatalf("none with a reason: editing %v notice %q", m.riskEditing, m.notice)
+	}
+}
+
+func TestRiskEditorRefusesWhenTheRiskChangedSinceItOpened(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "right", "tab")
+	typeText(m, "mine")
+	outside(t, dir, func(d *draft.Draft) error {
+		d.Risk = &draft.Risk{Tier: draft.RiskUnknown}
+		return nil
+	})
+	pressKeys(t, m, "enter")
+	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskUnknown || d.HumanRiskReason != "" {
+		t.Fatalf("the save overwrote the agent: %#v", d.Risk)
+	}
+	if !m.riskEditing || m.riskReason.Value() != "mine" || !strings.Contains(m.notice, "risk changed since it was displayed") {
+		t.Fatalf("editing %v text %q notice %q", m.riskEditing, m.riskReason.Value(), m.notice)
+	}
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "risk    unknown") {
+		t.Fatalf("the overview does not show the risk as it now is:\n%s", view)
+	}
+	// The second save stands on the risk now shown.
+	pressKeys(t, m, "enter")
+	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskNotHigh || d.HumanRiskReason != "mine" {
+		t.Fatalf("the second save: %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+}
+
+func TestRiskEditorIgnoresAChangeElsewhere(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "right")
+	outside(t, dir, func(d *draft.Draft) error {
+		d.Summary = "Reworded by the agent."
+		return nil
+	})
+	pressKeys(t, m, "enter")
+	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskNotHigh || d.Summary != "Reworded by the agent." {
+		t.Fatalf("risk %#v summary %q", d.Risk, d.Summary)
+	}
+}
+
+// The picked tier is bracketed, so it reads without color, and the pane names the field with the keys.
+func TestRiskEditorReadsWithoutColor(t *testing.T) {
+	m := modelOf(t, riskFixture(t), utf8Env, 100, 40)
+	pressKeys(t, m, "r")
+	view := m.View().Content
+	if view != ansi.Strip(view) {
+		t.Fatal("NO_COLOR output carries escape sequences")
+	}
+	for _, want := range []string{"Risk", "[high]", " not-high ", " unknown ", " none ", "tier", "enter save", "esc cancel"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("%q missing:\n%s", want, view)
+		}
+	}
+	pressKeys(t, m, "tab")
+	if view := m.View().Content; !strings.Contains(view, "reason") {
+		t.Fatalf("the pane does not name the reason field:\n%s", view)
+	}
+}
+
+// At the smallest window review draws, the editor still shows both fields.
+func TestRiskEditorFitsTheSmallestWindow(t *testing.T) {
+	m := modelOf(t, riskFixture(t), utf8Env, minWidth, minHeight)
+	pressKeys(t, m, "r")
+	view := m.View().Content
+	lines := strings.Split(view, "\n")
+	if len(lines) > minHeight {
+		t.Fatalf("%d rows, want at most %d:\n%s", len(lines), minHeight, view)
+	}
+	for _, l := range lines {
+		if w := ansi.StringWidth(l); w > minWidth {
+			t.Fatalf("a row is %d wide:\n%s", w, view)
+		}
+	}
+	if !strings.Contains(view, "[high]") || !strings.Contains(view, "Risk") {
+		t.Fatalf("the editor is not drawn:\n%s", view)
+	}
+}
+
+func TestRiskKeyIsInTheOverviewHelpOfBothModes(t *testing.T) {
+	for name, m := range map[string]*Model{"pr": newModel(t, riskFixture(t))} {
+		pressKeys(t, m, "?")
+		if help := ansi.Strip(m.View().Content); !strings.Contains(help, "edit the risk verdict") {
+			t.Fatalf("%s: help lacks r:\n%s", name, help)
+		}
+	}
+	m, _ := applyModel(t, "Claude")
+	pressKeys(t, m, "?")
+	if help := ansi.Strip(m.View().Content); !strings.Contains(help, "edit the risk verdict") {
+		t.Fatalf("local: help lacks r:\n%s", help)
+	}
+}
+
+// A local run shows the risk too, so it gets the editor.
+func TestRiskEditorWorksOnALocalRun(t *testing.T) {
+	m, dir := applyModel(t, "Claude")
+	m.view = viewList
+	pressKeys(t, m, "r", "right", "right", "enter")
+	if d := loadDraft(t, dir); d.Risk == nil || d.Risk.Tier != draft.RiskNotHigh {
+		t.Fatalf("risk %#v", d.Risk)
+	}
+}
+
+// The finding detail keeps r for resolving a note.
+func TestRiskKeyDoesNotOpenTheEditorInTheDetail(t *testing.T) {
+	m := newModel(t, riskFixture(t))
+	mustOpenFinding(t, m, "f-001")
+	pressKeys(t, m, "r")
+	if m.riskEditing {
+		t.Fatal("r opened the risk editor in the detail")
+	}
+}

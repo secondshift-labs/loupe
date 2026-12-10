@@ -122,7 +122,7 @@ The same loop works on local work: uncommitted changes, a plan or a spec, with n
 
 ## Handing off in a terminal pane
 
-Inside [Herdr](https://herdr.dev), [tmux](https://github.com/tmux/tmux), [Orca](https://www.onorca.dev/) or, on macOS, [iTerm2](https://iterm2.com) or [Ghostty](https://ghostty.org), `loupe handoff` opens `loupe review` in a split beside the agent's pane. The pane closes when review exits cleanly. Focus differs by terminal:
+Inside [Herdr](https://herdr.dev), [tmux](https://github.com/tmux/tmux), [Orca](https://www.onorca.dev/) or, on macOS, [iTerm2](https://iterm2.com) or [Ghostty](https://ghostty.org), `loupe handoff` opens `loupe review` in a split beside the agent's pane. The pane closes when review exits cleanly. After you publish, review closes on its own once the countdown on its last screen runs out, so the pane goes too (`LOUPE_CLOSE_SECONDS`). Focus differs by terminal:
 
 - **tmux:** The pane never takes focus, so what you type still reaches the agent. Move to the review pane with your usual tmux key. tmux counts only when a client is attached to the agent's session, since a pane in a session nobody watches would be invisible.
 - **Orca:** The pane never takes focus, so a background agent never pulls your view away. The pane waits in the agent's tab.
@@ -188,6 +188,7 @@ In a clone, `mise run demo` opens `loupe review` on seeded runs against an in-me
 | `LOUPE_HOME` | Where runs are stored. The default is `$XDG_DATA_HOME/loupe`, else `~/.local/share/loupe` |
 | `LOUPE_RUN` | The run a command acts on when it names none |
 | `LOUPE_LOCK_TIMEOUT_MS` | How long to wait for a run's lock. Default 3000, maximum 60000 |
+| `LOUPE_CLOSE_SECONDS` | How long review's published screen waits for a key before it closes on its own. Default 15, maximum 3600. `0` or `off` waits for a key |
 | `LOUPE_ICONS` | `ascii`, `unicode` (default) or `nerd` (needs a Nerd Font). A non-UTF-8 locale always gets ASCII |
 | `LOUPE_NO_UPDATE_CHECK` | Any value stops loupe looking up new releases after a command, and turns off the warnings and the background update that follow |
 | `LOUPE_NO_AUTO_UPDATE` | Any value keeps the lookup and the warnings, and stops loupe installing a newer release in the background |

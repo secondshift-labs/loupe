@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/secondshift-labs/loupe/internal/draft"
 	"github.com/secondshift-labs/loupe/internal/github"
@@ -443,5 +444,36 @@ func TestReviewReportsAHandBackItCannotRecord(t *testing.T) {
 	code, s := screenReview(t, home, true, "q", func(*screen.Screen) {})
 	if errObj := wantCode(t, code, s, refusal.Record); !strings.Contains(errObj["message"].(string), "handback.json") {
 		t.Fatalf("error %v", errObj)
+	}
+}
+
+func TestCloseAfterReadsLOUPE_CLOSE_SECONDS(t *testing.T) {
+	for v, want := range map[string]time.Duration{"": 15 * time.Second, "0": 0, "off": 0, "OFF": 0, "30": 30 * time.Second, "3600": time.Hour} {
+		deps, _ := testDeps(t, map[string]string{"LOUPE_CLOSE_SECONDS": v})
+		got, err := closeAfter(deps.Getenv)
+		if err != nil || got != want {
+			t.Errorf("%q: got %v, %v; want %v", v, got, err, want)
+		}
+	}
+}
+
+// A bad value refuses with usage before the run is resolved, so nothing is drawn and the data root is untouched.
+func TestReviewRefusesABadLOUPE_CLOSE_SECONDS(t *testing.T) {
+	for _, v := range []string{"abc", "-1", "3601", "1.5", "15s"} {
+		home := filepath.Join(t.TempDir(), "loupe-home")
+		deps, s := testDeps(t, map[string]string{"LOUPE_HOME": home, "LOUPE_CLOSE_SECONDS": v, "TERM": "xterm-256color"})
+		deps.IsTerminal = func() bool { return true }
+		deps.StderrIsTerminal = func() bool { return true }
+		deps.Screen = &tui.Screen{Width: 100, Height: 30}
+		if code := Execute(deps, []string{"review", "o/r#1", "--json"}); code != 2 {
+			t.Fatalf("%q: exit %d stderr %q", v, code, s.stderr.String())
+		}
+		e := errorOf(decodeOne(t, s.stdout.Bytes()))
+		if e["code"] != "usage" || !strings.Contains(e["message"].(string), "LOUPE_CLOSE_SECONDS") || !strings.Contains(e["fix"].(string), "off") {
+			t.Fatalf("%q: got %v", v, e)
+		}
+		if _, err := os.Stat(home); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%q: LOUPE_HOME was touched or cannot be checked: %v", v, err)
+		}
 	}
 }

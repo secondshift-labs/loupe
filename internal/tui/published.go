@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -70,6 +72,7 @@ func (m *Model) updatePublished(msg tea.KeyPressMsg) tea.Cmd {
 	if msg.String() != "o" || !m.canOpen() || m.openingReview() {
 		return tea.Quit
 	}
+	m.closeLeft = 0
 	m.say(style.Dim, "opening the browser; any key quits")
 	return m.browse(m.published, viewPublished)
 }
@@ -103,12 +106,42 @@ func (m *Model) browserDone(msg browserMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) publishedKeys() []string {
-	app := style.KeyGroup{{Verb: "any other key quits"}}
-	if m.canOpen() && !m.openingReview() {
-		return m.keys(style.KeyGroup{{Key: "o", Verb: "open in browser"}}, app)
+// closeTick is how often the published screen's countdown moves; tests shorten it.
+var closeTick = time.Second
+
+type closeTickMsg struct{}
+
+// startCountdown arms the published screen's countdown, so a pane loupe handoff opened closes with nobody at it.
+func (m *Model) startCountdown() tea.Cmd {
+	m.closeLeft = int((m.cfg.CloseAfter + time.Second - 1) / time.Second)
+	if m.closeLeft <= 0 {
+		m.closeLeft = 0
+		return nil
 	}
-	return m.keys(app)
+	return tea.Tick(closeTick, func(time.Time) tea.Msg { return closeTickMsg{} })
+}
+
+// countDown moves the countdown one second and quits at zero. A tick after o stopped it does nothing.
+func (m *Model) countDown() tea.Cmd {
+	if m.closeLeft == 0 || m.view != viewPublished {
+		return nil
+	}
+	m.closeLeft--
+	if m.closeLeft == 0 {
+		return tea.Quit
+	}
+	return tea.Tick(closeTick, func(time.Time) tea.Msg { return closeTickMsg{} })
+}
+
+func (m *Model) publishedKeys() []string {
+	var groups []style.KeyGroup
+	if m.closeLeft > 0 {
+		groups = append(groups, style.KeyGroup{{Verb: fmt.Sprintf("closing in %ds", m.closeLeft)}})
+	}
+	if m.canOpen() && !m.openingReview() {
+		groups = append(groups, style.KeyGroup{{Key: "o", Verb: "open in browser"}})
+	}
+	return m.keys(append(groups, style.KeyGroup{{Verb: "any other key quits"}})...)
 }
 
 func (m *Model) publishedView() string {

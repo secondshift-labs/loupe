@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
+	"github.com/secondshift-labs/loupe/internal/publish"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/style"
 	"github.com/secondshift-labs/loupe/internal/testutil/fakegh"
@@ -337,5 +338,77 @@ func TestALateOpenerResultLeavesTheNewViewAlone(t *testing.T) {
 	m.Update(cmd())
 	if !m.noting || m.note.Value() != "half a note" || strings.Contains(m.notice, "late") {
 		t.Fatalf("a late result reached the note editor: noting %v value %q notice %q", m.noting, m.note.Value(), m.notice)
+	}
+}
+
+// closingModel is the published screen reached through a sent review, with the countdown set to after.
+func closingModel(t *testing.T, after time.Duration, open func(string) error) (*Model, tea.Cmd) {
+	t.Helper()
+	m := modelOf(t, newFixture(t), testEnv, 120, 20)
+	m.cfg.CloseAfter, m.cfg.OpenURL = after, open
+	cmd := m.publishFinished(publishDone{receipt: publish.Receipt{ReviewURL: reviewURLPrefix + "1"}})
+	return m, cmd
+}
+
+// The published screen counts down a second at a time and quits at zero, so the && exit loupe handoff types closes
+// the pane nobody is watching.
+func TestThePublishedScreenCountsDownAndQuits(t *testing.T) {
+	m, cmd := closingModel(t, 3*time.Second, (&opener{}).open)
+	if cmd == nil {
+		t.Fatal("a sent review started no countdown")
+	}
+	for _, left := range []string{"closing in 3s", "closing in 2s", "closing in 1s"} {
+		footer := strings.Join(m.publishedKeys(), " ")
+		if !strings.Contains(footer, left) || !strings.Contains(footer, "o open in browser") || !strings.Contains(footer, "any other key quits") {
+			t.Fatalf("footer %q, want %q", footer, left)
+		}
+		var next tea.Cmd
+		_, next = m.Update(closeTickMsg{})
+		cmd = next
+	}
+	if !isQuit(cmd) {
+		t.Fatal("the countdown reached zero without quitting")
+	}
+	if m.PublishedURL() != reviewURLPrefix+"1" || m.Err() != nil {
+		t.Fatalf("published %q, error %v", m.PublishedURL(), m.Err())
+	}
+}
+
+func TestACloseAfterOfZeroWaitsForAKey(t *testing.T) {
+	m, cmd := closingModel(t, 0, nil)
+	if cmd != nil {
+		t.Fatal("a zero CloseAfter started a countdown")
+	}
+	if footer := strings.Join(m.publishedKeys(), " "); strings.Contains(footer, "closing in") {
+		t.Fatalf("footer %q shows a countdown", footer)
+	}
+}
+
+// Pressing o says the human is there, so the countdown stops: a failed open keeps its warning until the next key.
+func TestOStopsTheCountdown(t *testing.T) {
+	m, _ := closingModel(t, 2*time.Second, (&opener{err: errors.New("no browser")}).open)
+	_, open := m.Update(keyOf("o"))
+	m.Update(open())
+	if _, next := m.Update(closeTickMsg{}); next != nil {
+		t.Fatal("a tick after o still counts down")
+	}
+	if footer := strings.Join(m.publishedKeys(), " "); strings.Contains(footer, "closing in") {
+		t.Fatalf("footer %q still shows a countdown after o", footer)
+	}
+}
+
+// End to end, the published screen closes the program with no key pressed.
+func TestThePublishedScreenClosesWithNoKey(t *testing.T) {
+	defer func(d time.Duration) { closeTick = d }(closeTick)
+	closeTick = 20 * time.Millisecond
+	dir := readyFixture(t, "reviewer", "author")
+	tm := startPublishAppCfg(t, dir, newPublishFake(t), func(c *Config) { c.CloseAfter = 2 * time.Second })
+	waitFor(t, tm, "3/3 decided")
+	reachConfirmation(t, tm)
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
+	tm.Type("y")
+	// No wait on the countdown's text: the program can be gone, and the screen restored, before a wait reads it.
+	if m := publishedModel(t, tm); !strings.HasPrefix(m.PublishedURL(), reviewURLPrefix) {
+		t.Fatalf("published %q", m.PublishedURL())
 	}
 }

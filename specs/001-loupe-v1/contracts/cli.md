@@ -311,6 +311,7 @@ Refuses `update-unsupported` before any download for the same four reasons as `u
 | `LOUPE_HOME` | Data root |
 | `LOUPE_RUN` | Default run reference |
 | `LOUPE_LOCK_TIMEOUT_MS` | How long to wait for the lock, default 3000, max 60000; a value that is not an integer from 0 to 60000 refuses with `usage` (exit 2) (ruled 2026-09-13) |
+| `LOUPE_CLOSE_SECONDS` | How long `review`'s published screen waits for a key before it quits on its own, default 15, max 3600; `0` or `off` waits for a key; any other value refuses with `usage` (exit 2). Added by `specs/063-review-auto-close` |
 | `NO_COLOR`, `TERM`, `LANG`/`LC_ALL` | Honored for color and glyph selection; `TERM=dumb` refuses `review` and `publish` with `tty`, but not `publish --unattended` |
 | `LOUPE_NO_UPDATE_CHECK` | Any non-empty value stops the lookup after a command, and the warning, the notice in `review` and the background update that follow from it. `CI` has the same effect. Added by `specs/048-update-warning`, amended by `specs/062-auto-update` |
 | `LOUPE_NO_AUTO_UPDATE` | Any non-empty value keeps the lookup, the warning and the notice, and stops the background update. Added by `specs/062-auto-update` |

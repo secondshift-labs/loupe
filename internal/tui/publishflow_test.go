@@ -43,7 +43,13 @@ func startPublishApp(t *testing.T, dir string, gh *fakegh.Server) *teatest.TestM
 
 func startPublishAppWith(t *testing.T, dir string, gh *fakegh.Server, open func(string) error) *teatest.TestModel {
 	t.Helper()
-	cfg := Config{Dir: dir, Getenv: publishEnv(dir), Now: func() time.Time { return testNow }, Output: io.Discard, OpenURL: open}
+	return startPublishAppCfg(t, dir, gh, func(c *Config) { c.OpenURL = open })
+}
+
+func startPublishAppCfg(t *testing.T, dir string, gh *fakegh.Server, set func(*Config)) *teatest.TestModel {
+	t.Helper()
+	cfg := Config{Dir: dir, Getenv: publishEnv(dir), Now: func() time.Time { return testNow }, Output: io.Discard}
+	set(&cfg)
 	if gh != nil {
 		client := gh.Client(t)
 		cfg.GitHub = func() (github.Client, error) { return client, nil }

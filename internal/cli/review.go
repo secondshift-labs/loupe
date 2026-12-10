@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -35,7 +38,8 @@ note, u restores an excluded finding to pending or reinstates a withdrawn one, a
 it, and r or d resolves or dismisses its open note. ? lists the keys for the current view.
 Every decision is saved immediately and is refused if the finding changed since it was
 shown. After a review is sent, review shows its link: o opens it in the browser and any
-other key quits. The link is printed again once the interface closes.
+other key quits. With no key, it quits on its own after LOUPE_CLOSE_SECONDS (default 15;
+0 or off waits for a key). The link is printed again once the interface closes.
 
 On a pull request run, review reads the pull request from GitHub as it opens and 60 seconds after each check. The
 header tags a pull request that merged, closed or gained commits since capture (PR merged,
@@ -85,6 +89,10 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	if err := drawable(deps, "review"); err != nil {
 		return err
 	}
+	closeIn, err := closeAfter(deps.Getenv)
+	if err != nil {
+		return err
+	}
 	positional := ""
 	if len(args) == 1 {
 		positional = args[0]
@@ -99,7 +107,7 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	if err != nil {
 		return err
 	}
-	published, returned, err := reviewSession(deps, dir, jsonMode)
+	published, returned, err := reviewSession(deps, dir, jsonMode, closeIn)
 	if err != nil {
 		_ = session.Release()
 		return err
@@ -108,6 +116,30 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 		return err
 	}
 	return reviewDone(cmd, deps, dir, jsonMode, interactiveOutput(deps, jsonMode), published, returned)
+}
+
+const (
+	closeSecondsEnv     = "LOUPE_CLOSE_SECONDS"
+	defaultCloseSeconds = 15
+	maxCloseSeconds     = 3600
+)
+
+// closeAfter is how long the published screen waits for a key before review quits on its own.
+func closeAfter(getenv func(string) string) (time.Duration, error) {
+	v := getenv(closeSecondsEnv)
+	switch {
+	case v == "":
+		return defaultCloseSeconds * time.Second, nil
+	case strings.EqualFold(v, "off"):
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > maxCloseSeconds {
+		return 0, refusal.New(refusal.Usage,
+			fmt.Sprintf("%s must be off or an integer from 0 to %d, got %q", closeSecondsEnv, maxCloseSeconds, v),
+			fmt.Sprintf("set %s to off or to an integer from 0 to %d, or unset it for %d", closeSecondsEnv, maxCloseSeconds, defaultCloseSeconds))
+	}
+	return time.Duration(n) * time.Second, nil
 }
 
 // updateNotice reads only the cache that the lookup after a command fills, so that opening review never needs the
@@ -130,9 +162,9 @@ func updateNotice(deps Deps) string {
 
 // reviewSession runs the review interface and returns when the human leaves it, with the URL of the review they sent
 // or the return they made, if any.
-func reviewSession(deps Deps, dir string, jsonMode bool) (string, *tui.Returned, error) {
+func reviewSession(deps Deps, dir string, jsonMode bool, closeIn time.Duration) (string, *tui.Returned, error) {
 	ui := interactiveOutput(deps, jsonMode)
-	m, err := tui.New(tui.Config{Dir: dir, UpdateNotice: updateNotice(deps), Getenv: deps.Getenv, Now: deps.Now, Output: ui, GitHub: deps.GitHub, WatchPR: true, OpenURL: deps.OpenURL, Screen: deps.Screen})
+	m, err := tui.New(tui.Config{Dir: dir, UpdateNotice: updateNotice(deps), Getenv: deps.Getenv, Now: deps.Now, Output: ui, GitHub: deps.GitHub, WatchPR: true, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen})
 	if err != nil {
 		return "", nil, err
 	}

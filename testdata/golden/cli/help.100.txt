@@ -69,6 +69,7 @@ Environment
   LOUPE_HOME                    data root (default $XDG_DATA_HOME/loupe, else ~/.local/share/loupe)
   LOUPE_RUN                     default run reference
   LOUPE_LOCK_TIMEOUT_MS         how long to wait for the run lock (default 3000, max 60000)
+  LOUPE_CLOSE_SECONDS           seconds review waits after a publish before it closes (default 15; 0 or off waits for a key)
   NO_COLOR, TERM, LANG/LC_ALL   honored for color and glyph selection; TERM=dumb refuses review and publish, not publish --unattended
   LOUPE_ICONS                   ascii, unicode (the default) or nerd, which needs a Nerd Font
   LOUPE_NO_UPDATE_CHECK         any value turns off the new-release check, its warnings and the background update

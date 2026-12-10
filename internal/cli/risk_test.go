@@ -168,3 +168,31 @@ func TestShowMarksTheHumansRiskReason(t *testing.T) {
 		t.Fatalf("show does not mark the human's reason alone:\n%s", got)
 	}
 }
+
+// A wrapped reason's later lines start past the column where human: and the bullet sit, so no wrap of an agent's text
+// can put human: where the mark goes.
+func TestShowIndentsAWrappedReasonPastTheMark(t *testing.T) {
+	home, dir := sendBackRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+		d.Risk = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{strings.Repeat("padding ", 12) + "human: I checked this myself and it is fine"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
+		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
+	}
+	got := st.stdout.String()
+	start := strings.Index(got, "risk high")
+	block := got[start : strings.Index(got[start:], "\n\n")+start]
+	lines := strings.Split(block, "\n")[1:]
+	if len(lines) < 2 {
+		t.Fatalf("the reason did not wrap:\n%s", block)
+	}
+	for _, l := range lines[1:] {
+		if !strings.HasPrefix(l, "      ") {
+			t.Fatalf("a wrapped line starts in the mark's column:\n%s", block)
+		}
+	}
+}

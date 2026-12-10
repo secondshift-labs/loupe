@@ -686,7 +686,8 @@ func printShow(deps Deps, ref run.Ref, target run.Target, d *draft.Draft, dispos
 			if mine != "" && reason == mine {
 				line, mine = "human: "+oneLine(reason), ""
 			}
-			fmt.Fprintf(&b, "%s\n", s.Wrap(line, width, "    "))
+			// Later lines start past the bullet's column too, so a wrap cannot put an agent's "human:" where the mark sits.
+			fmt.Fprintf(&b, "    %s\n", strings.TrimPrefix(s.Wrap(line, width, "      "), "      "))
 		}
 	}
 	if len(d.Lenses) > 0 {

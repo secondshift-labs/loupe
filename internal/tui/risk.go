@@ -139,7 +139,7 @@ func (m *Model) saveRisk() tea.Cmd {
 			return refusal.New(refusal.Version, fmt.Sprintf("the risk changed to %s since it was displayed; nothing was saved", riskChoiceText(tier)),
 				"your pick and text are kept; save again to replace it")
 		}
-		err := draft.SetHumanRisk(d, tier, reason, "edit your reason, or replace the agent's with loupe summary --by human")
+		err := draft.SetHumanRisk(d, tier, reason, "edit your reason, or replace the agent's with loupe summary --by human --from -")
 		changed = err == nil
 		return err
 	})

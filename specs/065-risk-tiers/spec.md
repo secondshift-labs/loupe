@@ -29,7 +29,7 @@
 - Q: Does `low` replace `not-high`, or sit beside it? → A: It replaces it, as a breaking change (owner, 2026-12-10). Two tiers that mean "not high" would split one verdict across two words. Input refuses `not-high` and says that `low` replaces it. The release is a major version, so a reviewer pinned to an older loupe keeps working.
 - Q: What happens to a draft that already holds `not-high`? → A: A draft from before schema 12 reads it as `low`, and its next write stores `low` at schema 12. The tier means the same thing, so the reviewer's verdict survives. An older loupe refuses a schema 12 draft with `record` and the fix `upgrade loupe`, which it would not do if the schema stayed at 11 and the tier read `low`.
 - Q: What happens to the `not-high` gauge? → A: New reviews never draw it, but its files stay under `assets/review/v1/`, because every review published with it hotlinks them. Its words stay too, so an earlier sticky round that carries the gauge still reads as `[risk not high]` in the terminal.
-- Q: How do the new tiers look? → A: As the existing gauge, three bars at a code chip's height. `high` lights three red bars, `medium` two amber bars, `low` one green bar, and `unknown` shows a gray question mark. The amber is the `minor` pill's: `#9a6700` light and `#e3b341` dark. The words are `medium risk` and `low risk`. In the terminal, `medium` takes the warning tone and `low` the good tone.
+- Q: How do the new tiers look? → A: As the existing gauge, three bars at a code chip's height. `high` lights three red bars, `medium` two amber bars, `low` one green bar, and `unknown` shows a gray question mark. The amber is the `minor` pill's, `#e3b341` on dark. On light, the pill's `#9a6700` and the `not-high` gauge's `#1a7f37` fall below 4.5:1 against the gauge's ground, so the light gauges darken them to `#926200` and `#197934`. The words are `medium risk` and `low risk`. In the terminal, `medium` takes the warning tone and `low` the good tone.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -65,11 +65,11 @@ The human presses `r` on the overview. The editor lists `high`, `medium`, `low`,
 ### Functional Requirements
 
 - **FR-001**: `risk.tier` MUST be `high`, `medium`, `low` or `unknown`, in `loupe summary`, by agent and by human, in the risk editor and in the recheck at publish. A refusal MUST name the four. A refusal of `not-high` MUST also say that `low` replaces it.
-- **FR-002**: The draft `schema` MUST go from 11 to 12. A draft from before schema 12 MUST read a stored `not-high` as `low`.
+- **FR-002**: The draft `schema` MUST go from 11 to 12. A draft from before schema 12 MUST read a stored `not-high` as `low`, and then reads as schema 12, so `loupe show --json` never reports `low` beside schema 11.
 - **FR-003**: The body MUST draw `low` and `medium` with gauges under `assets/review/v1/`, light and dark, in the style of the existing gauges, with the words `low risk` and `medium risk`. The files MUST be pinned by hash beside the existing ones. Every tier MUST have words and both gauge files. The `not-high` files and words MUST stay.
 - **FR-004**: The terminal MUST draw `medium` in the warning tone and `low` in the good tone, and no two tiers MAY share a tone.
 - **FR-005**: The risk editor MUST offer `high`, `medium`, `low`, `unknown` and `none`, in that order.
-- **FR-006**: `loupe summary --help`, `contracts/cli.md`, `docs/comment-format.md`, `docs/versioning.md`, `docs/tui-design.md`, `docs/review-workflow.md` and the `human-review` skill MUST name the new tiers and say that `not-high` is refused.
+- **FR-006**: `loupe summary --help`, `contracts/cli.md`, `docs/comment-format.md`, `docs/tui-design.md`, `docs/review-workflow.md` and the `human-review` skill MUST name the new tiers. The ones that describe input, `loupe summary --help`, `contracts/cli.md`, `docs/comment-format.md` and the skill, MUST say that `not-high` is refused. `docs/versioning.md` MUST record schema 12 and its migration.
 - **FR-007**: Tests MUST use local Git repositories, the fake GitHub and injected terminal input (Principle VII).
 
 ## Success Criteria *(mandatory)*

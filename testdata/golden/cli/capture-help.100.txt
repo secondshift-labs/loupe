@@ -25,6 +25,15 @@ A closed pull request, merged or not, is refused with pr unless --allow-closed i
 With it, capture runs as for an open one. target.prState records the state GitHub
 reported, open or closed, so a reader can tell a closed pull request's run apart.
 
+--carry starts the new round with the newest round's draft instead of an empty one, for a
+head the author rewrote, as a rebase does. That round must be unpublished. A finding keeps
+its decision when the diff hunk under it holds the same lines at the new head, and its lines
+move with that hunk. An acceptance on code that changed is dropped, so the human decides
+again; an exclusion stays. A finding whose lines left the diff becomes a general finding,
+with no decision. A general finding keeps its decision only when the whole diff is the same.
+The result's carried lists the moved findings and, under redecide, each finding to decide
+again with why: changed, gone or diff-changed.
+
 The clone is --repo, or the working directory.
 
 At most once a day, any loupe command looks up loupe's latest release once its own work is
@@ -49,14 +58,15 @@ Result (--json)
             "then the human runs: loupe review owner/repo#123@1"],
    "previous": {"from": "github", "round": 1, "head": "...",
                 "reviewUrl": "https://github.com/owner/repo/pull/123#pullrequestreview-123", "findingCount": 2},
-   "comments": {"read": true, "reviews": 2, "threads": 1, "comments": 3}}
+   "comments": {"read": true, "reviews": 2, "threads": 1, "comments": 3},
+   "carried": {"from": 1, "moved": ["f-001"], "redecide": [{"id": "f-002", "why": "changed"}]}}
   target.previousRound is present from round 2 on; target.source only when --source was given, and target.model only
   when --model was. previous.from is receipt (with round), github (with round, reviewUrl and findingCount) or none
   (with reason, and unreadable: true when a loupe review exists but cannot be read back, or the reviews could not be
   listed). previous.head, the commit the previous round reviewed, is present with receipt or github unless it could
   not be read back. Run loupe show --previous when it is receipt or github. comments is {read: true} with the three
-  counts, or {read: false, reason}. Run loupe show --comments when read is true. warnings, an array of
-  warning codes, appears only when nonempty.
+  counts, or {read: false, reason}. Run loupe show --comments when read is true. carried appears only
+  with --carry. warnings, an array of warning codes, appears only when nonempty.
 
 Local work (apply mode) is captured instead into a local run, local#<n>, whose decisions go back
 to the agent rather than to GitHub. It makes no network call, and warns of a newer release only
@@ -89,6 +99,7 @@ Flags
       --allow-closed[=true|false]   accept a closed or merged pull request; without it capture refuses one with pr
       --applier string              who will apply a local run's decisions, as the human knows them, at most 64 characters
       --base string                 with --changed, diff against the merge base of HEAD and this ref instead of HEAD
+      --carry[=true|false]          start the new round with the newest round's draft and decisions, re-anchored to the new head; that round must be unpublished
       --changed[=true|false]        capture the changed files of the current Git worktree: staged, unstaged and untracked, against HEAD or --base
       --files stringArray           capture this file whole; repeat for more files
   -h, --help[=true|false]           help for capture
@@ -103,5 +114,6 @@ Examples
   loupe capture https://github.com/owner/repo/pull/123 --json
   loupe capture https://github.com/owner/repo/pull/123 --repo ~/src/repo
   loupe capture https://github.com/owner/repo/pull/123 --allow-closed --json
+  loupe capture https://github.com/owner/repo/pull/123 --carry --json
   loupe capture --changed --base main --json
   loupe capture --files docs/plan.md --applier Claude --json

@@ -443,8 +443,8 @@ func TestRiskMarkCannotBeWrittenByAReason(t *testing.T) {
 
 // The overview's footer names r, so the human learns the risk can be edited without opening help.
 func TestRiskKeyIsInTheOverviewFooterOfBothModes(t *testing.T) {
-	pr := newModel(t, riskFixture(t))
-	local, _ := applyModel(t, "Claude")
+	pr := modelOf(t, riskFixture(t), utf8Env, midWidth, 30)
+	local := modelOf(t, func() string { _, dir := applyModel(t, "Claude"); return dir }(), utf8Env, midWidth, 30)
 	local.view = viewList
 	for name, m := range map[string]*Model{"pr": pr, "local": local} {
 		if footer := ansi.Strip(strings.Join(m.listFooter(), "\n")); !strings.Contains(footer, "r risk") {

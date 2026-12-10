@@ -290,10 +290,10 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 			}
 		}()
 		// The carried findings came from the source round's reviewer, so the footer keeps crediting it.
-		if source == "" {
+		if !cmd.Flags().Changed("source") {
 			source = newestTarget.Source
 		}
-		if model == "" {
+		if !cmd.Flags().Changed("model") {
 			model = newestTarget.Model
 		}
 	}
@@ -486,7 +486,8 @@ func carrySource(root string, pr run.Ref, newest int, prURL string, getenv func(
 }
 
 func carryable(dir string, ref run.Ref, prURL string) error {
-	published, err := run.HasReceipt(dir)
+	// Loading, not only finding, the receipt refuses a damaged one with its own fix before calling the round published.
+	_, published, err := publish.LoadReceipt(dir)
 	if err != nil {
 		return err
 	}

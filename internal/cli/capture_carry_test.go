@@ -152,6 +152,16 @@ func TestCaptureCarryKeepsTheReviewerOfTheFindings(t *testing.T) {
 	if err != nil || target.Source != "gadfly@4.1.0" || target.Model != "anthropic/claude-opus-5-5" {
 		t.Fatalf("round 2 source %q, model %q, %v; want round 1's", target.Source, target.Model, err)
 	}
+
+	// A flag given empty asks for none, so it is not filled from the round carried.
+	f.repo.PushHead(map[string]string{"README.md": "# widgets, again\n"})
+	f.setHead()
+	if code, s := f.capture(t, nil, "--carry", "--model=", "--json"); code != 0 {
+		t.Fatalf("capture --carry --model= exit %d: %s", code, s.stdout.String())
+	}
+	if target, err := run.LoadTarget(run.RunDir(f.home, "o", "r", 7, 3)); err != nil || target.Model != "" || target.Source != "gadfly@4.1.0" {
+		t.Fatalf("round 3 source %q, model %q, %v; want round 2's source and no model", target.Source, target.Model, err)
+	}
 }
 
 func TestCaptureCarryKeepsTheFlagInItsRetries(t *testing.T) {
@@ -228,17 +238,17 @@ func TestCaptureCarryRefusals(t *testing.T) {
 		}, refusal.Viewer, `decided as "reviewer", not "someone-else"`},
 		{"a published round", func(t *testing.T, f *prFixture) {
 			dir := decidedRound(t, f)
-			if err := os.WriteFile(filepath.Join(dir, "receipt.json"), []byte("{}"), 0o644); err != nil {
+			if err := publish.SaveReceipt(dir, &publish.Receipt{ReviewID: 1}); err != nil {
 				t.Fatal(err)
 			}
 		}, refusal.NotFound, "was published"},
-		{"a receipt it cannot stat", func(t *testing.T, f *prFixture) {
+		{"a damaged receipt", func(t *testing.T, f *prFixture) {
 			dir := decidedRound(t, f)
-			if err := os.Symlink("receipt.json", filepath.Join(dir, "receipt.json")); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "receipt.json"), []byte("{}"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			rebase(t, f)
-		}, refusal.Internal, "receipt.json"},
+		}, refusal.Record, "receipt.json"},
 		{"a source round another command holds", func(t *testing.T, f *prFixture) {
 			dir := decidedRound(t, f)
 			held, err := run.Lock(dir, "review", os.Getenv)

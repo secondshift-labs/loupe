@@ -78,8 +78,8 @@ func TestGatesRunInOrder(t *testing.T) {
 	in.IsTerminal = true
 	wantRefusal(t, gateErr(ctx, in), refusal.HeadMoved, "loupe capture "+prLink+" --carry")
 	in.Target.Source = "gadfly@2.0.0"
-	if msg := wantRefusal(t, gateErr(ctx, in), refusal.HeadMoved, "loupe capture "+prLink+" --carry"); strings.Contains(msg, "--source") {
-		t.Errorf("message %q names a source the carried round may not have", msg)
+	if r := refusaltest.Want(t, gateErr(ctx, in), refusal.HeadMoved); r.Fix != "loupe capture "+prLink+" --carry" {
+		t.Errorf("fix %q; want --carry alone, since the carried round may have another source", r.Fix)
 	}
 	in.Target.Source = ""
 

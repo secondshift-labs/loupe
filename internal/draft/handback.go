@@ -21,7 +21,10 @@ type HandBack struct {
 	Notes []string `json:"notes"`
 }
 
-func handBackPath(dir string) string { return filepath.Join(dir, "handback.json") }
+// HandBackFile is the set's file in the run directory.
+const HandBackFile = "handback.json"
+
+func handBackPath(dir string) string { return filepath.Join(dir, HandBackFile) }
 
 // LoadHandBack reads the set; a run that never recorded one is empty.
 func LoadHandBack(dir string) (*HandBack, error) {

@@ -175,6 +175,14 @@ func TestCaptureCarryKeepsTheFlagInTheRepoFix(t *testing.T) {
 	}
 }
 
+func TestCaptureCarryKeepsTheFlagInAnInputFix(t *testing.T) {
+	deps, s := testDeps(t, map[string]string{"LOUPE_HOME": t.TempDir()})
+	code := Execute(deps, []string{"capture", "not-a-pull-request", "--carry", "--json"})
+	if errObj := errorOf(decodeOne(t, s.stdout.Bytes())); code != 1 || !strings.HasSuffix(fmt.Sprint(errObj["fix"]), " --carry") {
+		t.Fatalf("exit %d error %v; want a fix that keeps --carry", code, errObj)
+	}
+}
+
 func TestCaptureCarryCopiesTheHandBack(t *testing.T) {
 	f := newPRFixture(t)
 	dir := decidedRound(t, f)
@@ -266,13 +274,13 @@ func TestCaptureCarryRefusals(t *testing.T) {
 			}
 			rebase(t, f)
 		}, refusal.Record, "pr.diff"},
-		{"an unreadable hand-back", func(t *testing.T, f *prFixture) {
+		{"a damaged hand-back", func(t *testing.T, f *prFixture) {
 			dir := decidedRound(t, f)
-			if err := os.Mkdir(filepath.Join(dir, draft.HandBackFile), 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, draft.HandBackFile), []byte("{"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			rebase(t, f)
-		}, refusal.Internal, draft.HandBackFile},
+		}, refusal.Record, draft.HandBackFile},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

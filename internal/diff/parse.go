@@ -55,6 +55,8 @@ type Line struct {
 	OldNum int
 	NewNum int
 	Text   string
+	// NoNewline marks the file's last line when it ends without a newline.
+	NoNewline bool
 }
 
 type lineRef struct {
@@ -97,7 +99,7 @@ func convertHunk(frag *gitdiff.TextFragment) *Hunk {
 	}
 	oldNum, newNum := h.OldStart, h.NewStart
 	for _, gl := range frag.Lines {
-		l := Line{Text: strings.TrimSuffix(gl.Line, "\n")}
+		l := Line{Text: strings.TrimSuffix(gl.Line, "\n"), NoNewline: !strings.HasSuffix(gl.Line, "\n")}
 		switch gl.Op {
 		case gitdiff.OpContext:
 			l.Kind, l.OldNum, l.NewNum = Context, oldNum, newNum

@@ -50,5 +50,7 @@ func alike(f *File, h *Hunk) []*Hunk {
 }
 
 func sameLines(a, b *Hunk) bool {
-	return slices.EqualFunc(a.Lines, b.Lines, func(x, y Line) bool { return x.Kind == y.Kind && x.Text == y.Text })
+	return slices.EqualFunc(a.Lines, b.Lines, func(x, y Line) bool {
+		return x.Kind == y.Kind && x.Text == y.Text && x.NoNewline == y.NoNewline
+	})
 }

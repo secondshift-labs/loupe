@@ -183,3 +183,11 @@ func TestSameChanges(t *testing.T) {
 		})
 	}
 }
+
+func TestShiftSeesAnAddedFinalNewline(t *testing.T) {
+	old := mustParse(t, "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,1 +1,2 @@\n one\n+two\n\\ No newline at end of file\n")
+	fixed := mustParse(t, "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,1 +1,2 @@\n one\n+two\n")
+	if offset, ok := fixed.Shift(old, "a.go", "RIGHT", 2); ok {
+		t.Fatalf("Shift across an added final newline = %d, true; want false", offset)
+	}
+}

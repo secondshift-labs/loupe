@@ -100,7 +100,7 @@ After the human's edit, gadfly runs `loupe summary` again and sends back the ris
 
 **Acceptance Scenarios**:
 
-1. **Given** the editor open, **When** an agent call changes the risk before the human saves, **Then** nothing is written, the notice says the risk changed since it was displayed, the summary pane shows the new risk, and the editor stays open with what the human picked and typed.
+1. **Given** the editor open, **When** an agent call changes the risk before the human saves, **Then** nothing is written, the notice names the tier the risk changed to, the summary pane shows the new risk, and the editor stays open with what the human picked and typed.
 2. **Given** the editor open, **When** an agent call changes only a finding or the summary text, **Then** the human's save is written.
 
 ### Edge Cases
@@ -117,12 +117,12 @@ After the human's edit, gadfly runs `loupe summary` again and sends back the ris
 
 - **FR-001**: On the overview, `r` MUST open a risk editor in its own pane under the findings, on a run with a risk and on one without. The finding detail's `r` MUST keep its meaning.
 - **FR-002**: The editor MUST offer the tiers `high`, `not-high` and `unknown`, then `none`, which clears the risk. It MUST open on the stored tier, or on `none` when the draft has no risk. The picked tier MUST be bracketed as well as colored.
-- **FR-003**: The editor MUST hold one line of text, the human's reason, filled with the stored human reason when there is one. A line break typed or pasted into it MUST become a space.
+- **FR-003**: The editor MUST hold one line of text, the human's reason, filled with the stored human reason when there is one. A line break typed or pasted into it, U+0085, U+2028 and U+2029 included, MUST become a space. `ctrl+v` MUST NOT act in it, because review does not route the clipboard's answer back to the input. The terminal's own paste works.
 - **FR-004**: `tab` and `shift+tab` MUST move between the tier and the reason. On the tier, `left`, `right`, `h` and `l` MUST move the pick. `enter` MUST save from either field. `esc` MUST close the editor and write nothing. The pane's top right MUST name the field with the keys, so focus reads without color.
 - **FR-005**: Saving with a tier MUST store that tier, and reasons that are the human's reason, when not empty, then the agent's reasons in their order. The agent's reasons are the stored reasons less the stored human reason. A human reason equal to an agent's reason MUST be stored once, first. The result MUST pass the checks of a `summary` risk (`specs/060-review-metadata` FR-015). Saving `none` MUST clear the risk and the mark, and MUST refuse when the reason is not empty. The summary, the verdict and the lenses MUST NOT change.
 - **FR-006**: The draft MUST gain an optional `humanRiskReason` string, and the draft `schema` MUST go from 10 to 11 under `docs/versioning.md`. A save MUST set it to the human's reason, or clear it when the reason is empty. No command MAY set it.
 - **FR-007**: Every `summary` call, by agent or by human, MUST keep `humanRiskReason` only when the risk it leaves holds that text among its reasons, and MUST clear it otherwise.
-- **FR-008**: A save MUST refuse, write nothing and say so when the stored risk or mark differs from the one the editor opened on. A change elsewhere in the draft MUST NOT refuse it. On any refusal the editor MUST stay open with the human's pick and text, and the overview MUST show the draft as it now is.
+- **FR-008**: A save MUST refuse, write nothing and say so, naming the stored tier, when the stored risk or mark differs from the one the editor opened on. A small window gives the notice the summary's rows, so the notice is where the human sees the new tier. A change elsewhere in the draft MUST NOT refuse it. On any refusal the editor MUST stay open with the human's pick and text, and the overview MUST show the draft as it now is.
 - **FR-009**: The summary pane MUST mark the human's reason with `you`, drawn as a note thread draws the human's author chip. `loupe show` without `--json` MUST end that reason's line with `(human)`. Neither the published review, `loupe show --json` nor the digest MAY carry the mark.
 - **FR-010**: The overview's help MUST list `r` in both modes. The editor's footer MUST list its keys.
 - **FR-011**: The editor MUST meet the width tiers, `NO_COLOR` and monochrome rules of `docs/tui-design.md` and `specs/038-review-visual-design/contracts/layout.md`, and MUST work by keyboard alone.

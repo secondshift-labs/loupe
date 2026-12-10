@@ -1,0 +1,99 @@
+# Feature Specification: Carry decisions across a rewritten head
+
+**Feature Branch**: `feat/publish-after-rebase`
+
+**Created**: 2026-12-10
+
+**Status**: Implemented
+
+**Input**: The owner, 2026-12-10. The owner reviews stacked pull requests whose authors rebase and force-push often. After such a push, `loupe publish` refuses a finished draft with `head-moved`: "the captured commit is no longer in the pull request's history; loupe capture <url>". That capture starts an empty round, so every decision is made again, although a rebase that replays the same commits onto a new base changes nothing the owner reviewed.
+
+## At a glance
+
+- **Subject**: `loupe capture <pr-url> --carry` starts the new round with the newest round's draft, decisions included, re-anchored to the new head.
+- **Same-code test**: a finding keeps its decision when the diff hunk under it holds the same lines at the new head, in exactly one place. Its lines move by that hunk's offset.
+- **Otherwise**: an accepted finding loses its acceptance and goes back to the human, and capture says which and why. Publish refuses a finding whose lines left the diff.
+- **Scope**: one capture flag, one capture result key, one new publish refusal case, and new fix text for `head-moved`. No run file, draft field or published format changes.
+- **Open**: none blocking. The picks below are the owner's to overturn.
+
+## Relationship to earlier specifications
+
+- It amends the `loupe capture` section of `specs/001-loupe-v1/contracts/cli.md` with `--carry` and the `carried` result key, and the `head-moved` and `location` rows of its error table.
+- It amends `loupe publish`: a finding it would publish whose location is not in the run's diff refuses with `location`.
+- `specs/056-approve-moved-head` does not change. A head that only gained commits still publishes at the captured commit.
+- `docs/comment-format.md`, `draft.json` and every other run file keep their fields and schemas. A carried draft is an ordinary draft.
+
+## Problem
+
+When a pull request's head is rewritten, the captured commit leaves its history. loupe then has nothing to pin the review to, and refuses. The fix it names, `loupe capture <url>`, makes a new round with an empty draft. The old round's findings and decisions stay on disk but nothing reads them, so the agent reviews again and the human decides again.
+
+Two facts shape the fix. First, capture holds the clone and computes both diffs with the same `git diff`, while publish reads only GitHub and runs in CI without a clone. So the code comparison belongs at capture. Second, nobody has observed whether GitHub accepts a review whose `commit_id` is a commit that left the pull request's history. A design that sends at the new head does not depend on it.
+
+## Behavior
+
+1. `loupe capture <pr-url> --carry` MUST capture the pull request as it does today, then fill the new round's draft from the source round, the pull request's newest round, instead of an empty draft.
+2. `--carry` MUST refuse with `usage` on a local capture form, before anything is read.
+3. `--carry` MUST refuse with `not-found` when the pull request has no earlier round, and when the source round holds a receipt, since its decisions are already on GitHub and `show --previous` lists them. It MUST refuse with `attempt` when the source round holds an unresolved attempt, and with `review-open` when a review session is open on it. Each refusal MUST come before any fetch, and the fix MUST name the command that resolves it.
+4. A source round at the pull request's live head still refuses with `same-head`, as today.
+5. The carried draft MUST hold the source draft's summary, verdict, lenses, risk, findings, decisions, notes, replies, assessments and `assessedAgainst`, with each finding's id, rev and history as stored. Its `version` MUST start at 0, with no `changedIn`. The source round's `handback.json` MUST be copied when it exists.
+6. For each finding with a location, capture MUST find the diff hunk that holds its last line on its side in the source round's diff. When the new diff holds a hunk with the same lines, in the same order and of the same kinds, in exactly one place in the same file, the finding is **moved**: its `line` and `startLine` shift by that hunk's offset on the finding's side, and its decision stays.
+7. A located finding with no such hunk is **changed** when its location is still in the new diff, and **gone** when it is not. Its location is left as stored.
+8. A general finding keeps its decision when the two diffs hold the same changes: the same files in the same order, each with hunks of the same lines, positions aside. Otherwise it is **diff-changed**.
+9. A changed, gone or diff-changed finding with a current acceptance MUST lose that acceptance, so it is pending again. An exclusion MUST stay, since an excluded finding publishes nothing. A withdrawn finding stays withdrawn.
+10. The result MUST carry `carried: {from, moved, redecide}`. `from` is the source round. `moved` lists the ids of moved findings whose lines changed. `redecide` lists `{id, why}` for each finding that lost an acceptance, and for each included finding without a current exclusion that is gone. `why` is `changed`, `gone` or `diff-changed`. Without `--json`, capture prints one line per list that is not empty.
+11. `loupe publish` MUST refuse with `location`, after the readiness gate and before the confirmation, when a finding it would publish has a location that is not in the run's diff. The message MUST name the finding and the location, and the fix MUST name `loupe review` to exclude it and `loupe edit` to move it.
+12. The `head-moved` refusal for a captured commit that left the history MUST name `loupe capture <url> --carry` as the fix, with `--source` when the run has one.
+
+## Picks
+
+Each pick is the owner's to overturn.
+
+| Question | Pick | Why |
+| :--- | :--- | :--- |
+| Carry by default, or behind a flag? | A flag, `--carry` | An agent that captures a new round to review again would get the old findings and file them twice. The human asks for the carry, and the refusal names it. |
+| Send at the old commit, or at the new head? | The new head, through a new round | GitHub's answer to a `commit_id` outside the history is unobserved. A new round also gives the human the new code to read in `loupe review`. |
+| What counts as the same code? | The hunk under the finding has the same lines, in one place | See the table below. |
+| What happens to a changed finding's exclusion? | It stays | An exclusion posts nothing, so keeping it cannot put unread code under the human's name. |
+| What happens to a general finding? | It keeps its decision only when the whole diff is the same | A general finding is about the change as a whole, so any change to the diff may change it. |
+| Where does a gone finding go? | It stays in the draft, and publish refuses it until it is excluded or moved | Finding ids are append-only, so a finding cannot be dropped. Withdrawing it would record loupe's act as the agent's. |
+| Which round is the source? | The newest, and it MUST be unpublished | A published round's findings already reach the next round through `show --previous`. |
+
+The same-code test, compared:
+
+| Test | Trade-off | Verdict |
+| :--- | :--- | :--- |
+| The hunk under the finding, matched by its lines | Survives a moved base and changes elsewhere in the file. A change in the same hunk counts as changed, which is conservative. Needs only the two stored diffs | Chosen |
+| The file's whole patch | Any base change that shifts the file's lines, or any change elsewhere in it, counts as changed | Rejected: too coarse for the stacked case |
+| `git range-diff` | Matches commits, not findings, and needs both commit ranges in the clone | Rejected: heavier and answers a different question |
+| The file's content at the finding's lines | Misses changes to the context the human read around the finding, and needs both blobs | Rejected |
+
+## How
+
+- `internal/diff`: `(*Diff).Shift(old *Diff, path, side string, line int) (offset int, ok bool)` finds the hunk in `old` that holds `line`, then the one hunk in `d` with the same lines. `(*Diff).SameChanges(old *Diff) bool` compares the two diffs positions aside.
+- `internal/draft`: `Carry(source *Draft, oldDiff, newDiff *diff.Diff) (*Draft, Carried)` applies rules 5 to 10 to a copy and returns the lists.
+- `internal/cli/capture.go`: `--carry` checks rule 3 under the capture lock, before the fetch. After the new diff parses, it loads the source draft and diff, calls `draft.Carry`, writes the carried draft in place of the empty one, and copies `handback.json` through the optional files. The result and the human output gain `carried`.
+- `internal/publish`: `locationRefusal` loads the run's diff and validates each publishable located finding, called in `publishNew` after the gates. `leftHistory` names `RecaptureCommand(target) + " --carry"`.
+
+### Constitution Check
+
+| Principle | Result | How the design meets it |
+| :--- | :--- | :--- |
+| I. A tool for agents, not a tool that uses agents | Pass | A flag and a refusal, reachable from `--help`. No host-only path. |
+| II. Nothing posts unread under a human's name | Pass | An acceptance carries only where the code under the finding is the same. Any other acceptance is dropped, and the human decides again at the new code. The confirmation and its one request do not change. |
+| III. Local files, no service | Pass | The carry reads two local runs. No network call is added. |
+| IV. Never touch the user's checkout | Pass | Capture fetches into its private refs as today. The carry reads only run files. |
+| V. Machine contract first | Pass | `--carry`, `carried` and the refusals are amendments to `contracts/cli.md`. No run file changes, so no schema bump. |
+| VI. Simplicity over ceremony | Pass | Two diff helpers, one draft function and one publish gate. No new dependency. |
+| VII. Verified means ran | Pass, with Unverified | Tests use `gitrepo` and `fakegh`. A live force-pushed pull request goes on the Unverified list. |
+
+### Complexity Tracking
+
+None. The change departs from no principle, research note or contract.
+
+## Verification
+
+- `internal/diff`: `Shift` for a hunk moved by a base change on each side, for a changed hunk, for a hunk that appears twice, and for a file missing from the new diff. `SameChanges` for an equal, shifted and changed diff.
+- `internal/draft`: `Carry` keeps and moves an accepted finding, drops a changed one's acceptance, keeps an exclusion, reports a gone finding, and treats general findings by rule 8.
+- `internal/cli`: `capture --carry` after a rebase onto a moved base carries every decision; after an amend, lists the changed finding; refuses each case of rule 3; and `--carry` on a local form refuses with `usage`.
+- `internal/publish`: a publishable finding outside the run's diff refuses with `location`; the rewritten-history refusal names `--carry`.
+- Unverified: a live force-pushed pull request carried and published, on the Unverified list in `specs/001-loupe-v1/validation.md`.

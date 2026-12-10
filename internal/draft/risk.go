@@ -147,8 +147,12 @@ func SetHumanRisk(d *Draft, tier, reason, fix string) error {
 		reasons = append(reasons, agent...)
 	}
 	if len(reasons) > maxRiskReasons {
-		return refusal.New(refusal.Input, fmt.Sprintf("the risk already holds %d reasons, the most it can", maxRiskReasons),
-			"leave your reason empty, or drop one with loupe summary --by human --from -")
+		fix := "leave your reason empty, or drop one with loupe summary --by human --from -"
+		if d.Risk == nil || d.Risk.Tier != tier {
+			// A new tier needs the human's reason, so emptying it is no way out.
+			fix = "drop one of the agent's reasons with loupe summary --by human --from -"
+		}
+		return refusal.New(refusal.Input, fmt.Sprintf("the risk already holds %d reasons, the most it can", maxRiskReasons), fix)
 	}
 	risk, err := CheckRisk(&Risk{Tier: tier, Reasons: reasons}, fix)
 	if err != nil {

@@ -334,3 +334,17 @@ func TestSetHumanRiskKeepingTheTierNeedsNoReason(t *testing.T) {
 		t.Fatalf("reasons %#v mark %q", d.Risk.Reasons, d.HumanRiskReason)
 	}
 }
+
+// With ten agent reasons, a new tier cannot leave the human's reason empty, so the fix names only dropping one.
+func TestSetHumanRiskAtTheLimitPointsAtDroppingAReason(t *testing.T) {
+	ten := make([]string, 10)
+	for i := range ten {
+		ten[i] = "agent reason " + string(rune('a'+i))
+	}
+	d := NewEmpty()
+	d.Risk = &Risk{Tier: RiskHigh, Reasons: ten}
+	r := refusaltest.Want(t, SetHumanRisk(d, RiskNotHigh, "mine", "fix"), refusal.Input)
+	if strings.Contains(r.Fix, "empty") || !strings.Contains(r.Fix, "loupe summary --by human --from -") {
+		t.Fatalf("fix %q", r.Fix)
+	}
+}

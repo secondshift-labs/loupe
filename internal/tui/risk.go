@@ -49,12 +49,12 @@ func (m *Model) openRisk() tea.Cmd {
 		m.riskPick = max(0, slices.Index(riskChoices, m.draft.Risk.Tier))
 	}
 	m.riskReason = newRewriteInput(false)
-	m.riskReason.Placeholder = "your reason, if you like"
 	// review drops the clipboard's answer to ctrl+v, so the key would only delete the selection.
 	m.riskReason.KeyMap.Paste.SetEnabled(false)
 	// Sized before the text goes in, which sets the height the text wraps to.
 	m.sizeRisk()
 	m.riskReason.SetValue(m.riskOpened.reason)
+	m.placeRiskPrompt()
 	return m.focusRisk(false)
 }
 
@@ -98,7 +98,18 @@ func (m *Model) updateRisk(msg tea.KeyPressMsg) tea.Cmd {
 	case "right", "l":
 		m.riskPick = (m.riskPick + 1) % len(riskChoices)
 	}
+	m.placeRiskPrompt()
 	return nil
+}
+
+// placeRiskPrompt says in the empty reason whether the picked tier needs it: a new tier does, since the agent's
+// reasons explain the agent's tier.
+func (m *Model) placeRiskPrompt() {
+	tier, opened := riskChoices[m.riskPick], m.riskOpened.risk
+	m.riskReason.Placeholder = "your reason, if you like"
+	if tier != "" && (opened == nil || opened.Tier != tier) {
+		m.riskReason.Placeholder = "your reason, required for a new tier"
+	}
 }
 
 // typeRisk routes a keystroke or a paste into the reason. A reason is one line, so a line break becomes a space.
@@ -154,6 +165,7 @@ func (m *Model) saveRisk() tea.Cmd {
 		}
 		m.setDraftKeepingCursor(reloaded)
 		m.riskOpened = riskShownOf(reloaded)
+		m.placeRiskPrompt()
 		m.say(style.Warn, refusalNotice(r))
 		return m.fail(m.layout())
 	}

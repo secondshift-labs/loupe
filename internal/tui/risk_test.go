@@ -451,8 +451,8 @@ func TestRiskMarkCannotBeWrittenByAReason(t *testing.T) {
 
 // The overview's footer names r, so the human learns the risk can be edited without opening help.
 func TestRiskKeyIsInTheOverviewFooterOfBothModes(t *testing.T) {
-	pr := modelOf(t, riskFixture(t), utf8Env, midWidth, 30)
-	local := modelOf(t, func() string { _, dir := applyModel(t, "Claude"); return dir }(), utf8Env, midWidth, 30)
+	pr := modelOf(t, riskFixture(t), utf8Env, 80, 30)
+	local := modelOf(t, func() string { _, dir := applyModel(t, "Claude"); return dir }(), utf8Env, 80, 30)
 	local.view = viewList
 	for name, m := range map[string]*Model{"pr": pr, "local": local} {
 		if footer := ansi.Strip(strings.Join(m.listFooter(), "\n")); !strings.Contains(footer, "r risk") {
@@ -502,5 +502,18 @@ func TestRiskEditorRefusesANewTierWithoutAReason(t *testing.T) {
 	pressKeys(t, m, "r", "right", "enter")
 	if !m.riskEditing || loadDraft(t, dir).Version != before || !strings.Contains(m.notice, "reason") {
 		t.Fatalf("editing %v version %d notice %q", m.riskEditing, loadDraft(t, dir).Version, m.notice)
+	}
+}
+
+// The reason's placeholder says when the picked tier needs it, so the refusal is no surprise.
+func TestRiskReasonPlaceholderSaysWhenItIsRequired(t *testing.T) {
+	m := newModel(t, riskFixture(t))
+	pressKeys(t, m, "r")
+	if view := ansi.Strip(m.View().Content); strings.Contains(view, "required") {
+		t.Fatalf("the stored tier asks for a reason:\n%s", view)
+	}
+	pressKeys(t, m, "right")
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "your reason, required for a new tier") {
+		t.Fatalf("a new tier does not ask for a reason:\n%s", view)
 	}
 }

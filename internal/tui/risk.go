@@ -186,11 +186,13 @@ func (m *Model) riskView() []string {
 	width, _ := style.PaneInner(m.width, 0)
 	parts := []string{m.styles.Secondary().Render("Tier:")}
 	for i, tier := range riskChoices {
+		// Each tier takes its gauge's color, as the summary pane draws it; the pick is bold as well as bracketed.
+		tone := m.styles.RiskTone(tier).Bold(false)
 		if i == m.riskPick {
-			parts = append(parts, m.styles.Emphasis(m.styles.Accent).Render("["+riskChoiceText(tier)+"]"))
+			parts = append(parts, m.styles.Emphasis(tone).Render("["+riskChoiceText(tier)+"]"))
 			continue
 		}
-		parts = append(parts, m.styles.Text().Render(" "+riskChoiceText(tier)+" "))
+		parts = append(parts, tone.Render(" "+riskChoiceText(tier)+" "))
 	}
 	rows := m.partLines(parts, 1, width)
 	rows = append(rows, m.styles.Dim.Render(strings.Repeat(m.glyphs.HRule, max(1, width))))

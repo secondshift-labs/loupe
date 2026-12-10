@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/secondshift-labs/loupe/internal/draft"
@@ -458,5 +459,31 @@ func TestRiskKeyLeavesTheNarrowFooter(t *testing.T) {
 	m := modelOf(t, riskFixture(t), utf8Env, 79, 30)
 	if footer := ansi.Strip(strings.Join(m.listFooter(), "\n")); strings.Contains(footer, "r risk") {
 		t.Fatalf("the footer names r at 79 columns:\n%s", footer)
+	}
+}
+
+// Each tier is drawn in its gauge's color, so the editor teaches what the published gauge shows; the pick is bold.
+func TestRiskEditorDrawsEachTierInItsGaugeColor(t *testing.T) {
+	m := modelOf(t, riskFixture(t), map[string]string{"LANG": "en_US.UTF-8"}, 100, 40)
+	m.styles.SetColorProfile(colorprofile.TrueColor)
+	m.styles.Color = true
+	pressKeys(t, m, "r")
+	view := m.View().Content
+	if m.styles.Good.Render("x") == m.styles.Bad.Render("x") {
+		t.Fatal("the palette draws good and bad alike")
+	}
+	for _, want := range []string{
+		m.styles.Emphasis(m.styles.Bad).Render("[high]"),
+		m.styles.Good.Render(" not-high "),
+		m.styles.Overlay().Render(" unknown "),
+		m.styles.Overlay().Render(" none "),
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("%q is not drawn in its color:\n%q", ansi.Strip(want), view)
+		}
+	}
+	pressKeys(t, m, "right")
+	if view := m.View().Content; !strings.Contains(view, m.styles.Emphasis(m.styles.Good).Render("[not-high]")) || !strings.Contains(view, m.styles.Bad.Render(" high ")) {
+		t.Fatalf("the pick did not move its color:\n%q", view)
 	}
 }

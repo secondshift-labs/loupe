@@ -149,3 +149,22 @@ func TestAgentEchoOfShowKeepsTheHumansRiskReason(t *testing.T) {
 		t.Fatalf("the echo lost the human's edit: risk %#v mark %q err %v", d.Risk, d.HumanRiskReason, err)
 	}
 }
+
+// A clipped summary pane sends the human to show, so show marks the reason the human wrote, as the pane does.
+func TestShowMarksTheHumansRiskReason(t *testing.T) {
+	home, dir := sendBackRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+		d.Risk = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{"Changes how code is deployed"}}
+		return draft.SetHumanRisk(d, draft.RiskNotHigh, "Only the docs build changes", "fix")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
+		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
+	}
+	got := st.stdout.String()
+	if !strings.Contains(got, "- Only the docs build changes (human)") || strings.Contains(got, "deployed (human)") {
+		t.Fatalf("show does not mark the human's reason alone:\n%s", got)
+	}
+}

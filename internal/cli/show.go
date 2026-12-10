@@ -678,8 +678,13 @@ func printShow(deps Deps, ref run.Ref, target run.Target, d *draft.Draft, dispos
 	// The review window sends a human here when its summary pane clips, so the context the pane holds is printed too.
 	if r := d.Risk; r != nil {
 		fmt.Fprintf(&b, "%s\n", s.Wrap("risk "+oneLine(r.Tier), width, "  "))
+		mine := draft.HumanReason(d)
 		for _, reason := range r.Reasons {
-			fmt.Fprintf(&b, "%s\n", s.Wrap("- "+oneLine(reason), width, "    "))
+			line := "- " + oneLine(reason)
+			if mine != "" && reason == mine {
+				line, mine = line+" (human)", ""
+			}
+			fmt.Fprintf(&b, "%s\n", s.Wrap(line, width, "    "))
 		}
 	}
 	if len(d.Lenses) > 0 {

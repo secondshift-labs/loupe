@@ -268,3 +268,41 @@ func TestRiskKeyDoesNotOpenTheEditorInTheDetail(t *testing.T) {
 		t.Fatal("r opened the risk editor in the detail")
 	}
 }
+
+// In color the human's reason leads with the author chip a note thread gives them, not the bare word.
+func TestRiskReasonCarriesTheYouChipInColor(t *testing.T) {
+	dir := riskFixture(t)
+	outside(t, dir, func(d *draft.Draft) error { return draft.SetHumanRisk(d, draft.RiskNotHigh, "Only docs", "fix") })
+	m := modelOf(t, dir, utf8Env, 100, 40)
+	m.styles.Color = true
+	view := m.View().Content
+	if !strings.Contains(view, m.styles.Speaker("you", true)) {
+		t.Fatalf("the reason does not carry the you chip:\n%s", view)
+	}
+	if strings.Contains(ansi.Strip(view), "you "+m.glyphs.Sep) {
+		t.Fatalf("color draws the monochrome separator:\n%s", ansi.Strip(view))
+	}
+}
+
+func TestRiskEditorRefusesWhenTheAgentAddedARiskSinceItOpened(t *testing.T) {
+	dir := newFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "right")
+	outside(t, dir, func(d *draft.Draft) error {
+		d.Risk = &draft.Risk{Tier: draft.RiskUnknown}
+		return nil
+	})
+	pressKeys(t, m, "enter")
+	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskUnknown || !m.riskEditing {
+		t.Fatalf("risk %#v editing %v", d.Risk, m.riskEditing)
+	}
+}
+
+func TestRiskEditorEndsReviewOnALockFailure(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "right")
+	breakLock(t, dir)
+	_, cmd := m.Update(keyOf("enter"))
+	wantLockFailure(t, m, cmd)
+}

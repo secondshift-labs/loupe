@@ -35,7 +35,10 @@ type File struct {
 	// OldMode and NewMode are zero when the diff names no mode.
 	OldMode os.FileMode
 	NewMode os.FileMode
-	Hunks   []*Hunk
+	// OldOID and NewOID are the abbreviated blob ids of the index line, empty when the diff has none.
+	OldOID string
+	NewOID string
+	Hunks  []*Hunk
 
 	right map[int]lineRef
 	left  map[int]lineRef
@@ -46,7 +49,9 @@ type Hunk struct {
 	OldLines int
 	NewStart int
 	NewLines int
-	Lines    []Line
+	// Section is the text git prints after the hunk header, often the enclosing function.
+	Section string
+	Lines   []Line
 }
 
 // Line numbers are zero on the side where the line does not exist: OldNum for Add, NewNum for Delete.
@@ -79,6 +84,8 @@ func Parse(data []byte) (*Diff, error) {
 			IsBinary: gf.IsBinary,
 			OldMode:  gf.OldMode,
 			NewMode:  gf.NewMode,
+			OldOID:   gf.OldOIDPrefix,
+			NewOID:   gf.NewOIDPrefix,
 			Hunks:    make([]*Hunk, 0, len(gf.TextFragments)),
 		}
 		for _, frag := range gf.TextFragments {
@@ -95,6 +102,7 @@ func convertHunk(frag *gitdiff.TextFragment) *Hunk {
 		OldLines: int(frag.OldLines),
 		NewStart: int(frag.NewPosition),
 		NewLines: int(frag.NewLines),
+		Section:  frag.Comment,
 		Lines:    make([]Line, 0, len(frag.Lines)),
 	}
 	oldNum, newNum := h.OldStart, h.NewStart

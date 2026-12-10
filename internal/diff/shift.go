@@ -31,11 +31,14 @@ func (d *Diff) Shift(old *Diff, path, side string, line int) (offset int, ok boo
 	return match.NewStart - oh.NewStart, true
 }
 
-// SameChanges reports whether d and old change the same files with the same hunks, wherever those hunks sit. A binary
-// file never counts as the same, since the diff holds none of its content.
+// SameChanges reports whether d and old change the same files with the same hunks, wherever those hunks sit. An entry
+// with no hunk, such as a binary file or a mode change, shows no content, so its blob ids must match instead.
 func (d *Diff) SameChanges(old *Diff) bool {
 	return slices.EqualFunc(d.Files, old.Files, func(a, b *File) bool {
-		return !a.IsBinary && !b.IsBinary && a.OldName == b.OldName && a.NewName == b.NewName && a.IsNew == b.IsNew &&
+		if len(a.Hunks) == 0 && (a.OldOID != b.OldOID || a.NewOID != b.NewOID) {
+			return false
+		}
+		return a.IsBinary == b.IsBinary && a.OldName == b.OldName && a.NewName == b.NewName && a.IsNew == b.IsNew &&
 			a.IsDelete == b.IsDelete && a.OldMode == b.OldMode && a.NewMode == b.NewMode && slices.EqualFunc(a.Hunks, b.Hunks, sameLines)
 	})
 }
@@ -50,8 +53,9 @@ func alike(f *File, h *Hunk) []*Hunk {
 	return out
 }
 
+// sameLines also compares the section git names, since alike edits in two functions differ only there.
 func sameLines(a, b *Hunk) bool {
-	return slices.EqualFunc(a.Lines, b.Lines, func(x, y Line) bool {
+	return a.Section == b.Section && slices.EqualFunc(a.Lines, b.Lines, func(x, y Line) bool {
 		return x.Kind == y.Kind && x.Text == y.Text && x.NoNewline == y.NoNewline
 	})
 }

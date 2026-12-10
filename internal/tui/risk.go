@@ -50,8 +50,9 @@ func (m *Model) openRisk() tea.Cmd {
 	}
 	m.riskReason = newRewriteInput(false)
 	m.riskReason.Placeholder = "your reason, if you like"
-	m.riskReason.SetValue(m.riskOpened.reason)
+	// Sized before the text goes in, which sets the height the text wraps to.
 	m.sizeRisk()
+	m.riskReason.SetValue(m.riskOpened.reason)
 	return m.focusRisk(false)
 }
 
@@ -108,11 +109,14 @@ func (m *Model) typeRisk(msg tea.Msg) tea.Cmd {
 // and typed, over the draft as it now is.
 func (m *Model) saveRisk() tea.Cmd {
 	tier, reason, opened := riskChoices[m.riskPick], m.riskReason.Value(), m.riskOpened
+	changed := false
 	d, err := draft.Mutate(m.cfg.Dir, "review", nil, m.cfg.Getenv, func(d *draft.Draft) error {
 		if !opened.same(riskShownOf(d)) {
 			return refusal.New(refusal.Version, "the risk changed since it was displayed; nothing was saved", "your pick and text are kept; save again to replace it")
 		}
-		return draft.SetHumanRisk(d, tier, reason, "edit your reason and save again")
+		err := draft.SetHumanRisk(d, tier, reason, "edit your reason and save again")
+		changed = err == nil
+		return err
 	})
 	if err != nil {
 		r, ok := refusal.As(err)
@@ -123,13 +127,12 @@ func (m *Model) saveRisk() tea.Cmd {
 		if loadErr != nil {
 			return m.fail(loadErr)
 		}
-		m.setDraft(reloaded)
+		m.setDraftKeepingCursor(reloaded)
 		m.riskOpened = riskShownOf(reloaded)
 		m.say(style.Warn, refusalNotice(r))
 		return m.fail(m.layout())
 	}
-	changed := d.Version != m.version
-	m.setDraft(d)
+	m.setDraftKeepingCursor(d)
 	m.closeRisk()
 	switch {
 	case !changed:

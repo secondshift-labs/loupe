@@ -306,3 +306,41 @@ func TestRiskEditorEndsReviewOnALockFailure(t *testing.T) {
 	_, cmd := m.Update(keyOf("enter"))
 	wantLockFailure(t, m, cmd)
 }
+
+// An agent write between opening and saving can reorder the list. The selection stays on the finding it was on, and a
+// save that changes nothing says nothing.
+func TestRiskEditorKeepsTheSelectionAndSaysNothingForNoChange(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "down")
+	selected := m.order[m.cursor].ID
+	pressKeys(t, m, "r")
+	outside(t, dir, func(d *draft.Draft) error {
+		_, err := draft.Add(d, []draft.FindingInput{{Title: "New blocker", Body: "b", General: true, Label: "issue", Blocking: true}}, m.diff, draft.Rules{}, draft.ByAgent, testNow)
+		return err
+	})
+	pressKeys(t, m, "enter")
+	if got := m.order[m.cursor].ID; got != selected {
+		t.Fatalf("the selection moved from %s to %s", selected, got)
+	}
+	if strings.Contains(m.notice, "risk is now") {
+		t.Fatalf("a save with no change says %q", m.notice)
+	}
+}
+
+// The reason is one row however long the text, and follows the window's width.
+func TestRiskReasonStaysOneRowAndFollowsTheWidth(t *testing.T) {
+	dir := riskFixture(t)
+	outside(t, dir, func(d *draft.Draft) error {
+		return draft.SetHumanRisk(d, draft.RiskHigh, strings.Repeat("long reason ", 12), "fix")
+	})
+	m := modelOf(t, dir, utf8Env, 60, 30)
+	pressKeys(t, m, "r")
+	if h := m.riskReason.Height(); h != 1 {
+		t.Fatalf("the reason is %d rows", h)
+	}
+	update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	if w, want := m.riskReason.Width(), 100-4; w != want {
+		t.Fatalf("the reason is %d wide after the resize, want %d", w, want)
+	}
+}

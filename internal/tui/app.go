@@ -400,15 +400,8 @@ func (m *Model) reload() (string, error) {
 		return "", nil
 	}
 	changed := changeNotice(m.draft, d, "")
-	id, offset := "", m.body.YOffset()
-	if len(m.order) > 0 {
-		id = m.order[m.cursor].ID
-	}
-	m.setDraft(d)
-	if j := orderedIndex(m.order, id); j >= 0 {
-		m.cursor = j
-	}
-	m.cursor = max(min(m.cursor, len(m.order)-1), 0)
+	offset := m.body.YOffset()
+	m.setDraftKeepingCursor(d)
 	if m.view == viewDetail {
 		if err := m.refreshDetail(); err != nil {
 			return "", err
@@ -672,6 +665,9 @@ func (m *Model) layout() error {
 	if m.rewriting {
 		m.sizeRewrite()
 	}
+	if m.riskEditing {
+		m.sizeRisk()
+	}
 	switch m.view {
 	case viewDetail:
 		return m.refreshDetail()
@@ -684,6 +680,20 @@ func (m *Model) layout() error {
 // setDraft takes a freshly loaded draft and rebuilds the order every surface reads, so the two can never disagree.
 func (m *Model) setDraft(d *draft.Draft) {
 	m.draft, m.version, m.order = d, d.Version, draft.Ordered(d)
+}
+
+// setDraftKeepingCursor is setDraft with the list's selection kept on the finding it was on, since another process
+// can add a finding that sorts ahead of it.
+func (m *Model) setDraftKeepingCursor(d *draft.Draft) {
+	id := ""
+	if len(m.order) > 0 {
+		id = m.order[m.cursor].ID
+	}
+	m.setDraft(d)
+	if j := orderedIndex(m.order, id); j >= 0 {
+		m.cursor = j
+	}
+	m.cursor = max(min(m.cursor, len(m.order)-1), 0)
 }
 
 // Decide applies fn to the finding as displayed and reports whether it was recorded. A refusal reloads the draft and

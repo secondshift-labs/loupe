@@ -161,6 +161,20 @@ func TestCaptureCarryKeepsTheFlagInItsRetries(t *testing.T) {
 	}
 }
 
+func TestCaptureCarryKeepsTheFlagInTheRepoFix(t *testing.T) {
+	f := newPRFixture(t)
+	decidedRound(t, f)
+	rebase(t, f)
+	other := t.TempDir()
+	f.repo.Git("init", "--quiet", other)
+	f.repo.Git("-C", other, "remote", "add", "origin", "https://github.com/someone/else.git")
+	code, s := f.capture(t, nil, "--carry", "--repo", other, "--json")
+	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+	if code != 1 || errObj["code"] != string(refusal.Origin) || !strings.HasSuffix(fmt.Sprint(errObj["fix"]), " --carry") {
+		t.Fatalf("exit %d error %v; want an origin refusal whose fix keeps --carry", code, errObj)
+	}
+}
+
 func TestCaptureCarryCopiesTheHandBack(t *testing.T) {
 	f := newPRFixture(t)
 	dir := decidedRound(t, f)

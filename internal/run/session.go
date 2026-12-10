@@ -42,6 +42,25 @@ func (s *Session) Release() error {
 	return nil
 }
 
+// ClaimSession takes the review session exclusively, so a review that starts before Release waits for it. ok is false,
+// and nothing is held, when a review is already running.
+func ClaimSession(dir string) (s *Session, ok bool, err error) {
+	path := sessionPath(dir)
+	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, false, fmt.Errorf("open review session %s: %w", path, err)
+	}
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	switch {
+	case errors.Is(err, syscall.EWOULDBLOCK):
+		return nil, false, f.Close()
+	case err != nil:
+		_ = f.Close()
+		return nil, false, fmt.Errorf("claim review session %s: %w", path, err)
+	}
+	return &Session{file: f}, true, nil
+}
+
 // SessionOpen reports whether any review of the run is running: an exclusive flock fails only while one holds it.
 func SessionOpen(dir string) (bool, error) {
 	path := sessionPath(dir)

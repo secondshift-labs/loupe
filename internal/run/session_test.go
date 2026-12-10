@@ -193,3 +193,25 @@ func TestOpenSessionReturnsTheErrorsOfAPullRequest(t *testing.T) {
 		}
 	})
 }
+
+func TestClaimSessionKeepsReviewsOut(t *testing.T) {
+	dir := t.TempDir()
+	claim, ok, err := ClaimSession(dir)
+	if err != nil || !ok {
+		t.Fatalf("ClaimSession = %v, %v; want a claim", ok, err)
+	}
+	if open, err := SessionOpen(dir); err != nil || !open {
+		t.Fatalf("SessionOpen under a claim = %v, %v; want true", open, err)
+	}
+	if err := claim.Release(); err != nil {
+		t.Fatal(err)
+	}
+	review, err := HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = review.Release() }()
+	if _, ok, err := ClaimSession(dir); err != nil || ok {
+		t.Fatalf("ClaimSession beside a review = %v, %v; want refused", ok, err)
+	}
+}

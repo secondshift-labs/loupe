@@ -261,13 +261,13 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
 	var carryDir string
 	if carry {
-		var sourceHeld *run.Held
-		if carryDir, sourceHeld, err = carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv); err != nil {
+		var release func() error
+		if carryDir, release, err = carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv); err != nil {
 			return err
 		}
 		defer func() {
-			if unlockErr := sourceHeld.Unlock(); unlockErr != nil && err == nil {
-				err = unlockErr
+			if releaseErr := release(); releaseErr != nil && err == nil {
+				err = releaseErr
 			}
 		}()
 		// The carried findings came from the source round's reviewer, so the footer keeps crediting it.
@@ -287,6 +287,9 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	}
 	clone = filepath.Clean(clone)
 	if err := gitx.OriginMatches(clone, owner, repo); err != nil {
+		if r, ok := refusal.As(err); ok && carry {
+			r.Fix += " --carry"
+		}
 		return err
 	}
 
@@ -439,56 +442,60 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	return printCapture(deps, ref, target, cleanup, next, previous, comments, carried)
 }
 
-// carrySource checks the round --carry reads before anything is fetched, and returns its directory with its run lock
-// held, which every draft write and publication takes, so no decision or publication lands there between the check and
-// the new round. A published round already reaches the next one through show --previous, and an unknown attempt or an
-// open review could still change what its draft holds (specs/065-carry-decisions).
-func carrySource(root string, pr run.Ref, newest int, prURL string, getenv func(string) string) (dir string, held *run.Held, err error) {
+// carrySource checks the round --carry reads before anything is fetched, and returns its directory and a release.
+// Until release, capture holds the round's run lock, which every draft write and publication takes, and its review
+// session, so neither a decision nor a review lands there between the check and the new round. A published round
+// already reaches the next one through show --previous, and an unknown attempt or an open review could still change
+// what its draft holds (specs/065-carry-decisions).
+func carrySource(root string, pr run.Ref, newest int, prURL string, getenv func(string) string) (dir string, release func() error, err error) {
 	if newest == 0 {
 		return "", nil, refusal.New(refusal.NotFound, fmt.Sprintf("%s has no earlier round to carry decisions from", pr), "loupe capture "+prURL)
 	}
 	ref := pr
 	ref.Round = newest
 	dir = run.RunDir(root, pr.Owner, pr.Repo, pr.Number, newest)
-	if held, err = run.Lock(dir, "capture", getenv); err != nil {
+	held, err := run.Lock(dir, "capture", getenv)
+	if err != nil {
 		return "", nil, err
 	}
-	if err := carryable(dir, ref, prURL); err != nil {
+	session, err := carryable(dir, ref, prURL)
+	if err != nil {
 		return "", nil, errors.Join(err, held.Unlock())
 	}
-	return dir, held, nil
+	return dir, func() error { return errors.Join(session.Release(), held.Unlock()) }, nil
 }
 
-func carryable(dir string, ref run.Ref, prURL string) error {
+func carryable(dir string, ref run.Ref, prURL string) (*run.Session, error) {
 	published, err := run.HasReceipt(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if published {
-		return refusal.New(refusal.NotFound,
+		return nil, refusal.New(refusal.NotFound,
 			fmt.Sprintf("%s was published, so its decisions are already on GitHub and loupe show --previous lists its findings; there is nothing to carry", ref),
 			"loupe capture "+prURL)
 	}
 	if _, found, err := publish.LoadAttempt(dir); err != nil || found {
 		if err != nil {
-			return err
+			return nil, err
 		}
-		// After a rewrite a retry refuses head-moved, so the attempt would never clear by publishing.
-		return refusal.New(refusal.Attempt, fmt.Sprintf("%s has a publication whose outcome is unknown, so its draft cannot be carried yet", ref),
-			fmt.Sprintf("run loupe publish %s, which looks for the review on GitHub; if it finds none, delete %s and run loupe capture %s --carry again",
-				ref, filepath.Join(dir, "attempt.json"), prURL))
+		// After a rewrite a retry refuses head-moved, so the attempt never clears by publishing. Only the human can tell
+		// that no review went out, since an edited marker also hides one from reconciliation.
+		return nil, refusal.New(refusal.Attempt, fmt.Sprintf("%s has a publication whose outcome is unknown, so its draft cannot be carried yet", ref),
+			fmt.Sprintf("run loupe publish %s, which looks for the review on GitHub; if it finds none, check %s yourself, and only when no review from this round is there, delete %s and run loupe capture %s --carry again",
+				ref, prURL, filepath.Join(dir, "attempt.json"), prURL))
 	}
-	open, err := run.SessionOpen(dir)
+	session, ok, err := run.ClaimSession(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if open {
+	if !ok {
 		r := refusal.New(refusal.ReviewOpen, fmt.Sprintf("loupe review is open for %s, so decisions made there could be left behind", ref),
 			"finish or quit loupe review of "+ref.String()+", then run loupe capture "+prURL+" --carry again")
 		r.Details = map[string]any{"run": ref.String()}
-		return r
+		return nil, r
 	}
-	return nil
+	return session, nil
 }
 
 // carryDraft re-anchors the draft in dir to the new diff, and adds the notes that round handed back to optional.

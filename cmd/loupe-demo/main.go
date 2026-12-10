@@ -199,10 +199,10 @@ var stickyRounds = []struct {
 	{headSHA, []int{0, 1, 2, 3, 4}, summary, demoRisk},
 	{movedSHA, []int{0, 2, 3}, "The expiry fix resolves the blocking finding, and the size limit is now documented. " +
 		"The lock held across the network call, the metrics reset and the untested 304 path remain.",
-		&draft.Risk{Tier: draft.RiskNotHigh, Reasons: []string{"The remaining changes touch metrics and docs only"}}},
+		&draft.Risk{Tier: draft.RiskLow, Reasons: []string{"The remaining changes touch metrics and docs only"}}},
 	{"5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f", []int{0, 2}, "The 304 path now has a test. Two findings remain, and " +
 		"neither blocks: the lock held across the network call, and the metrics reset on every scrape.",
-		&draft.Risk{Tier: draft.RiskNotHigh}},
+		&draft.Risk{Tier: draft.RiskLow}},
 }
 
 // demoStickyBody composes #43 as an unattended sticky pipeline would after three rounds. Each round reads the body

@@ -53,12 +53,12 @@ as a gauge in its top line and the rest in a block above its footer, and loupe r
 all under the summary while the human decides.
 lenses are the ways of reviewing that ran: at most 8, each matching ^[a-z0-9][a-z0-9-]{0,39}$,
 repeats dropped and order kept. risk is the reviewer's verdict on the whole change: tier is
-high, not-high or unknown, and reasons holds at most 10 entries, each one line of at most 200
-characters that passes the Markdown allowlist and names no finding id. loupe gives neither a
-meaning. Like the verdict, each agent call sets them, so a call without them clears the ones
-before. A --by human call changes only the keys it names: a value replaces the agent's, null
-clears it, and an absent key keeps it, so the human can correct what publishes under their
-name. They have no flag, and a local run takes them too.
+high, medium, low or unknown, and not-high, which low replaced, is refused. reasons holds
+at most 10 entries, each one line of at most 200 characters that passes the Markdown allowlist
+and names no finding id. loupe gives neither a meaning. Like the verdict, each agent call sets
+them, so a call without them clears the ones before. A --by human call changes only the keys it
+names: a value replaces the agent's, null clears it, and an absent key keeps it, so the human
+can correct what publishes under their name. They have no flag, and a local run takes them too.
 
 Result (--json):
   {"loupe": 1, "ok": true, "command": "summary", "run": "owner/repo#123@1",

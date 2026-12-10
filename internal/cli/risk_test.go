@@ -71,8 +71,10 @@ func TestSummaryByHumanChangesOnlyTheContextItNames(t *testing.T) {
 		t.Fatalf("a human call did not set what it named: lenses %#v risk %#v err %v", d.Lenses, d.Risk, err)
 	}
 	checkRefusals(t, home, []refusalCase{
-		{"bad tier", `{"summary": "x", "risk": {"tier": "medium"}}`, []string{"summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"}, refusal.Input, `risk.tier "medium"`},
-		{"bad human tier", `{"summary": "x", "risk": {"tier": "medium"}}`, []string{"summary", "--run", "o/r#1", "--by", "human", "--from", "-"}, refusal.Input, `risk.tier "medium"`},
+		{"bad tier", `{"summary": "x", "risk": {"tier": "severe"}}`, []string{"summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"}, refusal.Input, `risk.tier "severe" must be high, medium, low or unknown`},
+		{"not-high", `{"summary": "x", "risk": {"tier": "not-high"}}`, []string{"summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"}, refusal.Input, "low replaces not-high"},
+		{"human not-high", `{"summary": "x", "risk": {"tier": "not-high"}}`, []string{"summary", "--run", "o/r#1", "--by", "human", "--from", "-"}, refusal.Input, "low replaces not-high"},
+		{"bad human tier", `{"summary": "x", "risk": {"tier": "severe"}}`, []string{"summary", "--run", "o/r#1", "--by", "human", "--from", "-"}, refusal.Input, `risk.tier "severe"`},
 		{"unknown risk key", `{"summary": "x", "risk": {"tier": "high", "score": 3}}`, []string{"summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"}, refusal.Input, `"score"`},
 		{"bad lens", `{"summary": "x", "lenses": ["A"]}`, []string{"summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"}, refusal.Input, "lenses[0]"},
 	})
@@ -85,7 +87,7 @@ func TestSummaryHelpShowsTheContextKeys(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	got := s.stdout.String()
-	for _, want := range []string{`"lenses": [`, `"risk": {"tier": "high"`, "not-high", "at most 10"} {
+	for _, want := range []string{`"lenses": [`, `"risk": {"tier": "high"`, "high, medium, low or unknown", "at most 10"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("summary --help lacks %q:\n%s", want, got)
 		}
@@ -122,7 +124,7 @@ func TestShowTextPrintsTheReviewsContext(t *testing.T) {
 func TestAgentEchoOfShowKeepsTheHumansRiskReason(t *testing.T) {
 	home, dir := sendBackRun(t)
 	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
-		return draft.SetHumanRisk(d, draft.RiskNotHigh, "Only the docs build changes", "fix")
+		return draft.SetHumanRisk(d, draft.RiskLow, "Only the docs build changes", "fix")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +133,7 @@ func TestAgentEchoOfShowKeepsTheHumansRiskReason(t *testing.T) {
 		t.Fatalf("show: exit %d", code)
 	}
 	risk := env["risk"]
-	if !reflect.DeepEqual(risk, map[string]any{"tier": "not-high", "reasons": []any{"Only the docs build changes"}}) {
+	if !reflect.DeepEqual(risk, map[string]any{"tier": "low", "reasons": []any{"Only the docs build changes"}}) {
 		t.Fatalf("show risk %#v", risk)
 	}
 	if _, ok := env["humanRiskReason"]; ok {
@@ -145,7 +147,7 @@ func TestAgentEchoOfShowKeepsTheHumansRiskReason(t *testing.T) {
 		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
 	}
 	d, err := draft.Load(dir)
-	if err != nil || d.Risk.Tier != draft.RiskNotHigh || draft.HumanReason(d) != "Only the docs build changes" {
+	if err != nil || d.Risk.Tier != draft.RiskLow || draft.HumanReason(d) != "Only the docs build changes" {
 		t.Fatalf("the echo lost the human's edit: risk %#v mark %q err %v", d.Risk, d.HumanRiskReason, err)
 	}
 }
@@ -155,7 +157,7 @@ func TestShowMarksTheHumansRiskReason(t *testing.T) {
 	home, dir := sendBackRun(t)
 	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
 		d.Risk = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{"Changes how code is deployed"}}
-		return draft.SetHumanRisk(d, draft.RiskNotHigh, "Only the docs build changes", "fix")
+		return draft.SetHumanRisk(d, draft.RiskLow, "Only the docs build changes", "fix")
 	}); err != nil {
 		t.Fatal(err)
 	}

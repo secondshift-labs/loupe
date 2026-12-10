@@ -48,6 +48,9 @@ func Load(dir string) (*Draft, error) {
 			d.ChangedIn[f.ID] = d.Version
 		}
 	}
+	if d.Schema < 12 && d.Risk != nil && d.Risk.Tier == riskNotHigh {
+		d.Risk.Tier = RiskLow
+	}
 	return &d, nil
 }
 

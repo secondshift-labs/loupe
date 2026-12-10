@@ -50,6 +50,8 @@ func (m *Model) openRisk() tea.Cmd {
 	}
 	m.riskReason = newRewriteInput(false)
 	m.riskReason.Placeholder = "your reason, if you like"
+	// review drops the clipboard's answer to ctrl+v, so the key would only delete the selection.
+	m.riskReason.KeyMap.Paste.SetEnabled(false)
 	// Sized before the text goes in, which sets the height the text wraps to.
 	m.sizeRisk()
 	m.riskReason.SetValue(m.riskOpened.reason)
@@ -98,11 +100,25 @@ func (m *Model) updateRisk(msg tea.KeyPressMsg) tea.Cmd {
 
 // typeRisk routes a keystroke or a paste into the reason. A reason is one line, so a line break becomes a space.
 func (m *Model) typeRisk(msg tea.Msg) tea.Cmd {
-	msg, _ = normalizeInput(msg, " ")
+	msg, _ = normalizeInput(unicodeBreaks(msg), " ")
 	var cmd tea.Cmd
 	m.riskReason, cmd = m.riskReason.Update(msg)
 	m.sizeRisk()
 	return cmd
+}
+
+// unicodeBreaks turns the line breaks normalizeInput leaves, which a reason refuses, into spaces.
+func unicodeBreaks(msg tea.Msg) tea.Msg {
+	spaced := strings.NewReplacer("\u0085", " ", "\u2028", " ", "\u2029", " ")
+	switch input := msg.(type) {
+	case tea.KeyPressMsg:
+		input.Text = spaced.Replace(input.Text)
+		return input
+	case tea.PasteMsg:
+		input.Content = spaced.Replace(input.Content)
+		return input
+	}
+	return msg
 }
 
 // saveRisk records the tier and the reason as the human's. A refusal leaves the editor open with what they picked
@@ -111,8 +127,14 @@ func (m *Model) saveRisk() tea.Cmd {
 	tier, reason, opened := riskChoices[m.riskPick], m.riskReason.Value(), m.riskOpened
 	changed := false
 	d, err := draft.Mutate(m.cfg.Dir, "review", nil, m.cfg.Getenv, func(d *draft.Draft) error {
-		if !opened.same(riskShownOf(d)) {
-			return refusal.New(refusal.Version, "the risk changed since it was displayed; nothing was saved", "your pick and text are kept; save again to replace it")
+		if now := riskShownOf(d); !opened.same(now) {
+			// The tier is named because a small window gives the notice the summary's rows, which would show it.
+			tier := ""
+			if now.risk != nil {
+				tier = now.risk.Tier
+			}
+			return refusal.New(refusal.Version, fmt.Sprintf("the risk changed to %s since it was displayed; nothing was saved", riskChoiceText(tier)),
+				"your pick and text are kept; save again to replace it")
 		}
 		err := draft.SetHumanRisk(d, tier, reason, "edit your reason and save again")
 		changed = err == nil

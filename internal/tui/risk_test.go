@@ -170,7 +170,7 @@ func TestRiskEditorRefusesWhenTheRiskChangedSinceItOpened(t *testing.T) {
 	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskUnknown || d.HumanRiskReason != "" {
 		t.Fatalf("the save overwrote the agent: %#v", d.Risk)
 	}
-	if !m.riskEditing || m.riskReason.Value() != "mine" || !strings.Contains(m.notice, "risk changed since it was displayed") {
+	if !m.riskEditing || m.riskReason.Value() != "mine" || !strings.Contains(m.notice, "risk changed to unknown since it was displayed") {
 		t.Fatalf("editing %v text %q notice %q", m.riskEditing, m.riskReason.Value(), m.notice)
 	}
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "risk    unknown") {
@@ -342,5 +342,30 @@ func TestRiskReasonStaysOneRowAndFollowsTheWidth(t *testing.T) {
 	update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	if w, want := m.riskReason.Width(), 100-4; w != want {
 		t.Fatalf("the reason is %d wide after the resize, want %d", w, want)
+	}
+}
+
+// The reason is one line, so every kind of pasted line break becomes a space, as FR-003 says.
+func TestRiskReasonTurnsUnicodeLineBreaksIntoSpaces(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "tab")
+	update(t, m, tea.PasteMsg{Content: "one\u2028two\u0085three\u2029four"})
+	pressKeys(t, m, "enter")
+	if d := loadDraft(t, dir); d.HumanRiskReason != "one two three four" {
+		t.Fatalf("mark %q, notice %q", d.HumanRiskReason, m.notice)
+	}
+}
+
+// review never routes the clipboard's answer back to the input, so ctrl+v would only delete the selection. The
+// terminal's own paste still works.
+func TestRiskReasonCtrlVDeletesNothing(t *testing.T) {
+	m := newModel(t, riskFixture(t))
+	pressKeys(t, m, "r", "tab")
+	typeText(m, "abc")
+	update(t, m, tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	update(t, m, tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+	if got := m.riskReason.Value(); got != "abc" {
+		t.Fatalf("the reason is %q", got)
 	}
 }

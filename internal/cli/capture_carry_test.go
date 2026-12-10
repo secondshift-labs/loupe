@@ -231,6 +231,18 @@ func TestCaptureCarryRefusals(t *testing.T) {
 		message string
 	}{
 		{"no earlier round", func(*testing.T, *prFixture) {}, refusal.NotFound, "has no earlier round"},
+		{"a pipeline's round", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			target, err := run.LoadTarget(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target.Viewer = ""
+			if err := run.WriteJSONAtomic(filepath.Join(dir, "target.json"), target); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Viewer, "captured by a pipeline"},
 		{"another account's round", func(t *testing.T, f *prFixture) {
 			decidedRound(t, f)
 			rebase(t, f)
@@ -343,8 +355,9 @@ func TestCaptureCarryIsForPullRequestsOnly(t *testing.T) {
 }
 
 func TestCarriedLinesNameEachList(t *testing.T) {
-	got := carriedLines(map[string]any{"from": 2, "same": true, "moved": []string{}, "redecide": []draft.Redecide{{ID: "f-004", Why: draft.WhyGone}}})
-	want := []string{"carried from round 2", "decide again, their lines left the diff, so they are general now: f-004"}
+	gone := draft.Redecide{ID: "f-004", Why: draft.WhyGone, Was: &draft.Location{Path: "a.go", Side: draft.SideRight, Line: 31}}
+	got := carriedLines(map[string]any{"from": 2, "same": true, "moved": []string{}, "redecide": []draft.Redecide{gone}})
+	want := []string{"carried from round 2", "decide again, their lines left the diff, so they are general now: f-004 (was a.go:31)"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("carriedLines = %q; want %q", got, want)
 	}

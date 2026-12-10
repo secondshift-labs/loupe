@@ -23,6 +23,8 @@ type Carried struct {
 type Redecide struct {
 	ID  string `json:"id"`
 	Why string `json:"why"`
+	// Was is where a gone finding pointed, since its draft no longer says.
+	Was *Location `json:"was,omitempty"`
 }
 
 // Carry turns d, the draft of a round captured against oldDiff, into the draft of a new round against newDiff. A
@@ -64,11 +66,12 @@ func Carry(d *Draft, oldDiff, newDiff *diff.Diff) Carried {
 		case why == WhyGone:
 			// Lines outside the diff can be neither shown nor published, so the finding becomes general, a new rev
 			// that no decision covers.
+			was := loc.Published()
 			f.Location, f.General = nil, true
 			f.Rev++
 			delete(d.Decisions, f.ID)
 			if f.Included {
-				carried.Redecide = append(carried.Redecide, Redecide{ID: f.ID, Why: why})
+				carried.Redecide = append(carried.Redecide, Redecide{ID: f.ID, Why: why, Was: &was})
 			}
 		case why != "" && disposition(d, *f) == DispositionAccepted:
 			delete(d.Decisions, f.ID)

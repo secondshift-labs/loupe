@@ -274,18 +274,27 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	}
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
 	var carryDir string
+	// release frees the source round's lock. It runs before the result prints once the round exists, and on any
+	// earlier return through the defer, so a failed release never follows a printed success.
+	release := func() error { return nil }
+	defer func() { err = cmp.Or(err, release()) }()
 	if carry {
 		// Each acceptance is the viewer's own, so it cannot pass to another account.
+		if newest > 0 && newestTarget.Viewer == "" {
+			return refusal.New(refusal.Viewer,
+				fmt.Sprintf("round %d was captured by a pipeline, which records no human decisions to carry", newest),
+				"loupe capture "+canonical)
+		}
 		if newest > 0 && newestTarget.Viewer != viewer {
 			return refusal.New(refusal.Viewer,
 				fmt.Sprintf("round %d was decided as %q, not %q, so its decisions cannot be carried", newest, newestTarget.Viewer, viewer),
 				"sign in as "+newestTarget.Viewer+" and run loupe capture "+canonical+" --carry again, or loupe capture "+canonical+" to review afresh")
 		}
-		var release func() error
-		if carryDir, release, err = carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv); err != nil {
+		dir, sourceRelease, err := carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv)
+		if err != nil {
 			return err
 		}
-		defer func() { err = cmp.Or(err, release()) }()
+		carryDir, release = dir, sourceRelease
 		// The carried findings came from the source round's reviewer, so the footer keeps crediting it.
 		if !cmd.Flags().Changed("source") {
 			source = newestTarget.Source
@@ -415,8 +424,8 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again); err != nil {
 		return leftRefs(err)
 	}
-	unlockErr := held.Unlock()
-	held = nil
+	unlockErr := errors.Join(release(), held.Unlock())
+	release, held = func() error { return nil }, nil
 	if unlockErr != nil {
 		return unlockErr
 	}
@@ -681,7 +690,11 @@ func carriedLines(c map[string]any) []string {
 	}
 	byWhy := map[string][]string{}
 	for _, r := range c["redecide"].([]draft.Redecide) {
-		byWhy[r.Why] = append(byWhy[r.Why], r.ID)
+		id := r.ID
+		if r.Was != nil {
+			id += fmt.Sprintf(" (was %s:%d)", r.Was.Path, r.Was.Line)
+		}
+		byWhy[r.Why] = append(byWhy[r.Why], id)
 	}
 	for _, why := range []struct{ key, text string }{
 		{draft.WhyChanged, "decide again, the code under them changed"},

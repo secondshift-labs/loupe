@@ -124,9 +124,10 @@ func TestCarryAcrossARebase(t *testing.T) {
 			t.Errorf("gone %s has location %v, general %v, rev %d; want a general finding at rev 2", f.ID, f.Location, f.General, f.Rev)
 		}
 	}
+	was := func(line int) *Location { return &Location{Path: "a.go", Side: SideRight, Line: line} }
 	want := []Redecide{
-		{ID: "f-002", Why: WhyChanged}, {ID: "f-003", Why: WhyGone}, {ID: "f-004", Why: WhyGone},
-		{ID: "f-006", Why: WhyDiffChanged}, {ID: "f-008", Why: WhyGone},
+		{ID: "f-002", Why: WhyChanged}, {ID: "f-003", Why: WhyGone, Was: was(32)}, {ID: "f-004", Why: WhyGone, Was: was(31)},
+		{ID: "f-006", Why: WhyDiffChanged}, {ID: "f-008", Why: WhyGone, Was: was(30)},
 	}
 	if !reflect.DeepEqual(got.Redecide, want) {
 		t.Errorf("redecide %+v; want %+v", got.Redecide, want)

@@ -504,6 +504,11 @@ func TestRunRefusesWhenCapturedHeadLeftHistory(t *testing.T) {
 				if unattended {
 					fx = newUnattendedRun(t, readyDraft())
 				}
+				// A pipeline's run has no human decisions to carry.
+				recapture := "loupe capture " + prLink + " --carry"
+				if unattended {
+					recapture = "loupe capture " + prLink + ","
+				}
 				fx.gh.SetHead("acme", "widgets", 42, movedSHA)
 				fx.fillCommits(3)
 				switch status {
@@ -515,11 +520,11 @@ func TestRunRefusesWhenCapturedHeadLeftHistory(t *testing.T) {
 				}
 				_, err := fx.run()
 				if status == "forbidden" {
-					msg := wantRefusal(t, err, refusal.HeadMoved, "loupe capture "+prLink+" --carry", "contents: read")
+					msg := wantRefusal(t, err, refusal.HeadMoved, recapture, "contents: read")
 					if !strings.Contains(msg, "HTTP 403") {
 						t.Errorf("message %q", msg)
 					}
-				} else if msg := wantRefusal(t, err, refusal.HeadMoved, "loupe capture "+prLink+" --carry"); !strings.Contains(msg, "no longer in the pull request's history") {
+				} else if msg := wantRefusal(t, err, refusal.HeadMoved, strings.TrimSuffix(recapture, ",")); !strings.Contains(msg, "no longer in the pull request's history") {
 					t.Errorf("message %q", msg)
 				}
 				if !fx.compared() {

@@ -184,7 +184,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	if carry, _ := cmd.Flags().GetBool("carry"); carry {
 		// A capture without --carry after a failed carry starts an empty round, which then is the newest to carry from.
 		defer func() {
-			if r, ok := refusal.As(err); ok && strings.HasPrefix(r.Fix, "loupe capture ") && !strings.Contains(r.Fix, "--carry") {
+			if r, ok := refusal.As(err); ok && r.Code != refusal.NotFound && r.Code != refusal.Token && strings.HasPrefix(r.Fix, "loupe capture ") && !strings.Contains(r.Fix, "--carry") {
 				r.Fix += " --carry"
 			}
 		}()
@@ -232,6 +232,9 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		if err != nil {
 			return githubReadRefusal(err, again)
 		}
+	} else if carry {
+		return refusal.New(refusal.Token, "--carry carries a human's decisions, and an installation token publishes with none",
+			"loupe capture "+canonical)
 	}
 
 	root, err := run.DataRoot(deps.Getenv)
@@ -269,6 +272,12 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
 	var carryDir string
 	if carry {
+		// Each acceptance is the viewer's own, so it cannot pass to another account.
+		if newest > 0 && newestTarget.Viewer != viewer {
+			return refusal.New(refusal.Viewer,
+				fmt.Sprintf("round %d was decided as %q, not %q, so its decisions cannot be carried", newest, newestTarget.Viewer, viewer),
+				"capture with the account that decided the round, or loupe capture "+canonical+" to review afresh")
+		}
 		var release func() error
 		if carryDir, release, err = carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv); err != nil {
 			return err

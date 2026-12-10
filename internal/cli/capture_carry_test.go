@@ -175,6 +175,16 @@ func TestCaptureCarryKeepsTheFlagInTheRepoFix(t *testing.T) {
 	}
 }
 
+func TestCaptureCarryRefusesAnInstallationToken(t *testing.T) {
+	f := newPRFixture(t)
+	f.client = installationGitHub{f.gh.Client(t)}
+	code, s := f.capture(t, nil, "--carry", "--json")
+	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+	if code != 1 || errObj["code"] != string(refusal.Token) || errObj["fix"] != "loupe capture https://github.com/o/r/pull/7" {
+		t.Fatalf("exit %d error %v; want a token refusal with a plain capture fix", code, errObj)
+	}
+}
+
 func TestCaptureCarryKeepsTheFlagInAnInputFix(t *testing.T) {
 	deps, s := testDeps(t, map[string]string{"LOUPE_HOME": t.TempDir()})
 	code := Execute(deps, []string{"capture", "not-a-pull-request", "--carry", "--json"})
@@ -207,6 +217,11 @@ func TestCaptureCarryRefusals(t *testing.T) {
 		message string
 	}{
 		{"no earlier round", func(*testing.T, *prFixture) {}, refusal.NotFound, "has no earlier round"},
+		{"another account's round", func(t *testing.T, f *prFixture) {
+			decidedRound(t, f)
+			rebase(t, f)
+			f.gh.SetViewer("someone-else")
+		}, refusal.Viewer, `decided as "reviewer", not "someone-else"`},
 		{"a published round", func(t *testing.T, f *prFixture) {
 			dir := decidedRound(t, f)
 			if err := os.WriteFile(filepath.Join(dir, "receipt.json"), []byte("{}"), 0o644); err != nil {
@@ -290,6 +305,9 @@ func TestCaptureCarryRefusals(t *testing.T) {
 			errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
 			if code != 1 || errObj["code"] != string(c.code) || !strings.Contains(fmt.Sprint(errObj["message"]), c.message) {
 				t.Fatalf("exit %d error %v; want %s containing %q", code, errObj, c.code, c.message)
+			}
+			if c.code == refusal.NotFound && strings.Contains(fmt.Sprint(errObj["fix"]), "--carry") {
+				t.Fatalf("fix %q repeats the refused --carry", errObj["fix"])
 			}
 		})
 	}

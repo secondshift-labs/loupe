@@ -78,7 +78,9 @@ func TestGatesRunInOrder(t *testing.T) {
 	in.IsTerminal = true
 	wantRefusal(t, gateErr(ctx, in), refusal.HeadMoved, "loupe capture "+prLink+" --carry")
 	in.Target.Source = "gadfly@2.0.0"
-	wantRefusal(t, gateErr(ctx, in), refusal.HeadMoved, "loupe capture "+prLink+" --source gadfly@2.0.0 --carry")
+	if msg := wantRefusal(t, gateErr(ctx, in), refusal.HeadMoved, "loupe capture "+prLink+" --carry"); strings.Contains(msg, "--source") {
+		t.Errorf("message %q names a source the carried round may not have", msg)
+	}
 	in.Target.Source = ""
 
 	gh.SetHead("acme", "widgets", 42, headSHA)
@@ -192,7 +194,9 @@ func TestGatesUnattendedSkipsTTYOwnPRAndReadinessButKeepsHeadMovedAndEmpty(t *te
 	}
 
 	gh.SetHead("acme", "widgets", 42, "3333333333333333333333333333333333333333")
-	wantRefusal(t, gateErr(context.Background(), in), refusal.HeadMoved, "loupe capture "+prLink)
+	if r := refusaltest.Want(t, gateErr(context.Background(), in), refusal.HeadMoved); r.Fix != "loupe capture "+prLink {
+		t.Errorf("unattended fix %q; want a fresh capture, since a pipeline has no decisions to carry", r.Fix)
+	}
 	gh.SetHead("acme", "widgets", 42, headSHA)
 
 	in.Draft = draft.NewEmpty()

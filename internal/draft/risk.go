@@ -154,6 +154,11 @@ func SetHumanRisk(d *Draft, tier, reason, fix string) error {
 	if err != nil {
 		return err
 	}
+	// The agent's reasons explain the agent's tier, so a new tier needs the human's own reason ahead of them.
+	if reason == "" && (d.Risk == nil || d.Risk.Tier != tier) {
+		return refusal.New(refusal.Input, "a new tier needs your reason: the agent's reasons explain its own tier",
+			"write why in your reason, keep the tier, or pick none to clear the risk")
+	}
 	d.Risk, d.HumanRiskReason = risk, reason
 	return nil
 }

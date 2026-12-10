@@ -31,13 +31,15 @@ func TestRiskEditorChangesTheTier(t *testing.T) {
 	if !m.riskEditing {
 		t.Fatal("r did not open the risk editor")
 	}
-	pressKeys(t, m, "right", "enter")
+	pressKeys(t, m, "right", "tab")
+	typeText(m, "Docs only")
+	pressKeys(t, m, "enter")
 	if m.riskEditing {
-		t.Fatal("the editor stayed open after a save")
+		t.Fatalf("the editor stayed open after a save: %q", m.notice)
 	}
 	d := loadDraft(t, dir)
-	want := &draft.Risk{Tier: draft.RiskNotHigh, Reasons: []string{"Changes how code is deployed", "Touches the signing token"}}
-	if !reflect.DeepEqual(d.Risk, want) || d.HumanRiskReason != "" {
+	want := &draft.Risk{Tier: draft.RiskNotHigh, Reasons: []string{"Docs only", "Changes how code is deployed", "Touches the signing token"}}
+	if !reflect.DeepEqual(d.Risk, want) || d.HumanRiskReason != "Docs only" {
 		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
 	if d.Summary != "Two issues to look at." || d.Verdict != "request-changes" || !reflect.DeepEqual(d.Lenses, []string{"security"}) {
@@ -59,8 +61,10 @@ func TestRiskEditorAddsAVerdictWhereThereWasNone(t *testing.T) {
 	if !strings.Contains(view, "[none]") {
 		t.Fatalf("the editor did not open on none:\n%s", view)
 	}
-	pressKeys(t, m, "left", "enter")
-	if d := loadDraft(t, dir); !reflect.DeepEqual(d.Risk, &draft.Risk{Tier: draft.RiskUnknown}) {
+	pressKeys(t, m, "left", "tab")
+	typeText(m, "Not checked yet")
+	pressKeys(t, m, "enter")
+	if d := loadDraft(t, dir); !reflect.DeepEqual(d.Risk, &draft.Risk{Tier: draft.RiskUnknown, Reasons: []string{"Not checked yet"}}) {
 		t.Fatalf("risk %#v", d.Risk)
 	}
 }
@@ -187,7 +191,8 @@ func TestRiskEditorRefusesWhenTheRiskChangedSinceItOpened(t *testing.T) {
 func TestRiskEditorIgnoresAChangeElsewhere(t *testing.T) {
 	dir := riskFixture(t)
 	m := newModel(t, dir)
-	pressKeys(t, m, "r", "right")
+	pressKeys(t, m, "r", "right", "tab")
+	typeText(m, "why")
 	outside(t, dir, func(d *draft.Draft) error {
 		d.Summary = "Reworded by the agent."
 		return nil
@@ -254,7 +259,9 @@ func TestRiskKeyIsInTheOverviewHelpOfBothModes(t *testing.T) {
 func TestRiskEditorWorksOnALocalRun(t *testing.T) {
 	m, dir := applyModel(t, "Claude")
 	m.view = viewList
-	pressKeys(t, m, "r", "right", "right", "enter")
+	pressKeys(t, m, "r", "right", "right", "tab")
+	typeText(m, "why")
+	pressKeys(t, m, "enter")
 	if d := loadDraft(t, dir); d.Risk == nil || d.Risk.Tier != draft.RiskNotHigh {
 		t.Fatalf("risk %#v", d.Risk)
 	}
@@ -485,5 +492,15 @@ func TestRiskEditorDrawsEachTierInItsGaugeColor(t *testing.T) {
 	pressKeys(t, m, "right")
 	if view := m.View().Content; !strings.Contains(view, m.styles.Emphasis(m.styles.Good).Render("[not-high]")) || !strings.Contains(view, m.styles.Bad.Render(" high ")) {
 		t.Fatalf("the pick did not move its color:\n%q", view)
+	}
+}
+
+func TestRiskEditorRefusesANewTierWithoutAReason(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	before := loadDraft(t, dir).Version
+	pressKeys(t, m, "r", "right", "enter")
+	if !m.riskEditing || loadDraft(t, dir).Version != before || !strings.Contains(m.notice, "reason") {
+		t.Fatalf("editing %v version %d notice %q", m.riskEditing, loadDraft(t, dir).Version, m.notice)
 	}
 }

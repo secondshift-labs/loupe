@@ -163,10 +163,10 @@ func TestSetHumanRiskStoresAReasonTheAgentGaveOnce(t *testing.T) {
 
 func TestSetHumanRiskAddsAVerdictWhereThereWasNone(t *testing.T) {
 	d := NewEmpty()
-	if err := SetHumanRisk(d, RiskUnknown, "", "fix"); err != nil {
+	if err := SetHumanRisk(d, RiskUnknown, "Not checked yet", "fix"); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(d.Risk, &Risk{Tier: RiskUnknown}) || d.HumanRiskReason != "" {
+	if !reflect.DeepEqual(d.Risk, &Risk{Tier: RiskUnknown, Reasons: []string{"Not checked yet"}}) || d.HumanRiskReason != "Not checked yet" {
 		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
 }
@@ -307,5 +307,30 @@ func TestSetHumanRiskUnchangedStillChecksTheStoredRisk(t *testing.T) {
 	d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"see f-001"}}
 	if r := refusaltest.Want(t, SetHumanRisk(d, RiskHigh, "", "fix"), refusal.Markdown); !strings.Contains(r.Message, "f-001") {
 		t.Fatalf("message %q", r.Message)
+	}
+}
+
+// The agent's reasons explain the agent's tier, so a human who changes the tier MUST say why; their reason goes first.
+func TestSetHumanRiskRequiresAReasonForANewTier(t *testing.T) {
+	for name, risk := range map[string]*Risk{"changed": {Tier: RiskHigh, Reasons: []string{"agent"}}, "added": nil} {
+		t.Run(name, func(t *testing.T) {
+			d := NewEmpty()
+			d.Risk = risk
+			r := refusaltest.Want(t, SetHumanRisk(d, RiskNotHigh, "  ", "fix"), refusal.Input)
+			if !strings.Contains(r.Message, "reason") || d.Risk != risk {
+				t.Fatalf("message %q risk %#v", r.Message, d.Risk)
+			}
+		})
+	}
+}
+
+func TestSetHumanRiskKeepingTheTierNeedsNoReason(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"mine", "agent"}}, "mine"
+	if err := SetHumanRisk(d, RiskHigh, "", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Risk.Reasons, []string{"agent"}) || d.HumanRiskReason != "" {
+		t.Fatalf("reasons %#v mark %q", d.Risk.Reasons, d.HumanRiskReason)
 	}
 }

@@ -81,7 +81,7 @@ type Context struct {
 func SetContext(d *Draft, c Context, by string) error {
 	const fix = "see loupe summary --help for the input shape"
 	setLenses, setRisk := c.SetLenses || by != ByHuman, c.SetRisk || by != ByHuman
-	lenses, risk := d.Lenses, d.Risk
+	lenses, risk, mine := d.Lenses, d.Risk, HumanReason(d)
 	var err error
 	if setLenses {
 		if lenses, err = NormalizeLenses(c.Lenses, "lenses", fix); err != nil {
@@ -93,7 +93,9 @@ func SetContext(d *Draft, c Context, by string) error {
 			return err
 		}
 	}
-	d.Lenses, d.Risk = lenses, risk
+	// The mark is read against the risk before the call too, so a summary that brings back its text cannot revive a
+	// stale one.
+	d.Lenses, d.Risk, d.HumanRiskReason = lenses, risk, mine
 	d.HumanRiskReason = HumanReason(d)
 	return nil
 }
@@ -125,12 +127,18 @@ func SetHumanRisk(d *Draft, tier, reason, fix string) error {
 		reasons = append(reasons, reason)
 	}
 	if d.Risk != nil {
-		mine := HumanReason(d)
-		for _, r := range d.Risk.Reasons {
-			if r != mine && r != reason {
-				reasons = append(reasons, r)
+		// Only the first copy of each is dropped: an agent MAY give the same text twice, and only one copy is the human's.
+		agent := slices.Clone(d.Risk.Reasons)
+		drops := []string{HumanReason(d)}
+		if reason != drops[0] {
+			drops = append(drops, reason)
+		}
+		for _, drop := range drops {
+			if i := slices.Index(agent, drop); drop != "" && i >= 0 {
+				agent = slices.Delete(agent, i, i+1)
 			}
 		}
+		reasons = append(reasons, agent...)
 	}
 	if len(reasons) > maxRiskReasons {
 		return refusal.New(refusal.Input, fmt.Sprintf("the risk already holds %d reasons, the most it can", maxRiskReasons),

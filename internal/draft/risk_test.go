@@ -255,3 +255,39 @@ func TestHumanReasonIsEmptyWhenItsTextIsNotAmongTheReasons(t *testing.T) {
 		t.Fatalf("HumanReason with no risk = %q", got)
 	}
 }
+
+// Only the marked copy is the human's, so replacing it leaves an agent's reason with the same text in place.
+func TestSetHumanRiskReplacesOnlyTheMarkedCopy(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"mine", "agent", "mine"}}, "mine"
+	if err := SetHumanRisk(d, RiskHigh, "new", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Risk.Reasons, []string{"new", "agent", "mine"}) {
+		t.Fatalf("reasons %#v", d.Risk.Reasons)
+	}
+}
+
+// A mark that named no reason before the call is stale, so a summary that brings that text in does not credit the
+// human with it.
+func TestSetContextDoesNotReviveAStaleMark(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}, "x"
+	if err := SetContext(d, Context{Risk: &Risk{Tier: RiskHigh, Reasons: []string{"x", "agent"}}}, ByAgent); err != nil {
+		t.Fatal(err)
+	}
+	if d.HumanRiskReason != "" {
+		t.Fatalf("mark %q", d.HumanRiskReason)
+	}
+}
+
+func TestSetHumanRiskKeepingTheReasonKeepsTheAgentsCopy(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"mine", "agent", "mine"}}, "mine"
+	if err := SetHumanRisk(d, RiskNotHigh, "mine", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Risk.Reasons, []string{"mine", "agent", "mine"}) {
+		t.Fatalf("reasons %#v", d.Risk.Reasons)
+	}
+}

@@ -12,8 +12,8 @@ with or without a terminal. Then, before anything is shown, publish refuses, in 
 
 Refuses
   tty          stdin or stdout, or stderr under --json, is not an interactive terminal
-  head-moved   the captured commit left the pull request's history; loupe capture <url> starts
-               a new round
+  head-moved   the captured commit left the pull request's history; loupe capture <url> --carry
+               starts a new round with this round's decisions where the code is the same
   own-pr       approve or request-changes on your own pull request; use --action comment
   blocking     approve while a publishable (accepted or pending) finding is blocking
   empty        no summary and no publishable findings; and, after you confirm, no message and

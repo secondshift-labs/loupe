@@ -76,7 +76,10 @@ func TestGatesRunInOrder(t *testing.T) {
 	}
 
 	in.IsTerminal = true
-	wantRefusal(t, gateErr(ctx, in), refusal.HeadMoved, "loupe capture "+prLink)
+	wantRefusal(t, gateErr(ctx, in), refusal.HeadMoved, "loupe capture "+prLink+" --carry")
+	in.Target.Source = "gadfly@2.0.0"
+	wantRefusal(t, gateErr(ctx, in), refusal.HeadMoved, "loupe capture "+prLink+" --source gadfly@2.0.0 --carry")
+	in.Target.Source = ""
 
 	gh.SetHead("acme", "widgets", 42, headSHA)
 	wantRefusal(t, gateErr(ctx, in), refusal.OwnPR, "--action comment")

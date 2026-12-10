@@ -181,7 +181,7 @@ func checkHead(ctx context.Context, client github.Client, target run.Target, pr 
 			return refusal.New(refusal.HeadMoved,
 				fmt.Sprintf("the pull request head moved from %s to %s and the captured commit is not among the pull request's commits; GitHub refused to compare them (HTTP 403: %s), so loupe cannot tell a rewritten history from a base branch that took the commit in",
 					target.HeadSHA, pr.HeadSHA, httpErr.Message),
-				"loupe capture "+target.URL+", or grant the token contents: read so loupe can compare")
+				RecaptureCommand(target)+" --carry, or grant the token contents: read so loupe can compare")
 		})
 	}
 	if err != nil {
@@ -251,10 +251,12 @@ func contentsRefusal(target run.Target, pr github.PullRequest, why string) func(
 	}
 }
 
+// leftHistory sends the human to a new round that carries this one's decisions, since a rewritten head often holds the
+// same code (specs/065-carry-decisions).
 func leftHistory(target run.Target, pr github.PullRequest) error {
 	return refusal.New(refusal.HeadMoved,
 		fmt.Sprintf("the pull request head moved from %s to %s and the captured commit is no longer in the pull request's history", target.HeadSHA, pr.HeadSHA),
-		"loupe capture "+target.URL)
+		RecaptureCommand(target)+" --carry")
 }
 
 func headMoved(captured, live string, cmp github.Comparison, d *draft.Draft) *HeadMoved {

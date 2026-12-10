@@ -515,11 +515,11 @@ func TestRunRefusesWhenCapturedHeadLeftHistory(t *testing.T) {
 				}
 				_, err := fx.run()
 				if status == "forbidden" {
-					msg := wantRefusal(t, err, refusal.HeadMoved, "loupe capture "+prLink, "contents: read")
+					msg := wantRefusal(t, err, refusal.HeadMoved, "loupe capture "+prLink+" --carry", "contents: read")
 					if !strings.Contains(msg, "HTTP 403") {
 						t.Errorf("message %q", msg)
 					}
-				} else if msg := wantRefusal(t, err, refusal.HeadMoved, "loupe capture "+prLink); !strings.Contains(msg, "no longer in the pull request's history") {
+				} else if msg := wantRefusal(t, err, refusal.HeadMoved, "loupe capture "+prLink+" --carry"); !strings.Contains(msg, "no longer in the pull request's history") {
 					t.Errorf("message %q", msg)
 				}
 				if !fx.compared() {

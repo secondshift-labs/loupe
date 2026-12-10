@@ -136,6 +136,30 @@ func TestShiftRefusesAnythingButOneSameHunk(t *testing.T) {
 			}
 		})
 	}
+	// One of two alike hunks was removed: the survivor is not the one a finding on the other was decided on.
+	for _, line := range []int{11, 41} {
+		if offset, ok := old.Shift(mustParse(t, shiftTwice), "a.go", "RIGHT", line); ok {
+			t.Fatalf("Shift from line %d of a hunk the old diff holds twice = %d, true; want false", line, offset)
+		}
+	}
+}
+
+func TestSameChangesComparesFileMetadata(t *testing.T) {
+	cases := []struct{ name, old, new string }{
+		{"rename source", "diff --git a/x.go b/y.go\nsimilarity index 100%\nrename from x.go\nrename to y.go\n",
+			"diff --git a/z.go b/y.go\nsimilarity index 100%\nrename from z.go\nrename to y.go\n"},
+		{"mode", "diff --git a/s.sh b/s.sh\nold mode 100644\nnew mode 100755\n",
+			"diff --git a/s.sh b/s.sh\nold mode 100644\nnew mode 100644\n"},
+		{"binary", "diff --git a/i.png b/i.png\nindex 1111111..2222222 100644\nBinary files a/i.png and b/i.png differ\n",
+			"diff --git a/i.png b/i.png\nindex 1111111..2222222 100644\nBinary files a/i.png and b/i.png differ\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if mustParse(t, c.new).SameChanges(mustParse(t, c.old)) {
+				t.Fatal("SameChanges = true; want false")
+			}
+		})
+	}
 }
 
 func TestSameChanges(t *testing.T) {

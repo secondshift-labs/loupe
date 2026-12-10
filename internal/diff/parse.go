@@ -4,6 +4,7 @@ package diff
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
@@ -31,7 +32,10 @@ type File struct {
 	IsNew    bool
 	IsDelete bool
 	IsBinary bool
-	Hunks    []*Hunk
+	// OldMode and NewMode are zero when the diff names no mode.
+	OldMode os.FileMode
+	NewMode os.FileMode
+	Hunks   []*Hunk
 
 	right map[int]lineRef
 	left  map[int]lineRef
@@ -71,6 +75,8 @@ func Parse(data []byte) (*Diff, error) {
 			IsNew:    gf.IsNew,
 			IsDelete: gf.IsDelete,
 			IsBinary: gf.IsBinary,
+			OldMode:  gf.OldMode,
+			NewMode:  gf.NewMode,
 			Hunks:    make([]*Hunk, 0, len(gf.TextFragments)),
 		}
 		for _, frag := range gf.TextFragments {

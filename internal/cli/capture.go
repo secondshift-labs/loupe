@@ -438,7 +438,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	}
 	if carried != nil {
 		// The findings and summary came with the draft; what is left is the human's.
-		next = []string{fmt.Sprintf("the human runs: loupe review %s, then loupe publish %s", ref, ref)}
+		next = []string{fmt.Sprintf("the human runs: loupe review %s, decides what came back, and publishes with p", ref)}
 	}
 	if wantJSON(cmd) {
 		payload := map[string]any{

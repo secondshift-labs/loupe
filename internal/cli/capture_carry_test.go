@@ -93,7 +93,7 @@ func TestCaptureCarryKeepsDecisionsAcrossARebase(t *testing.T) {
 	if !reflect.DeepEqual(carried, want) {
 		t.Fatalf("carried %v; want %v", carried, want)
 	}
-	if next := decodeOne(t, s.stdout.Bytes())["next"]; !reflect.DeepEqual(next, []any{"the human runs: loupe review o/r#7@2, then loupe publish o/r#7@2"}) {
+	if next := decodeOne(t, s.stdout.Bytes())["next"]; !reflect.DeepEqual(next, []any{"the human runs: loupe review o/r#7@2, decides what came back, and publishes with p"}) {
 		t.Errorf("next %v; want only the human's steps", next)
 	}
 	d, err := draft.Load(run.RunDir(f.home, "o", "r", 7, 2))

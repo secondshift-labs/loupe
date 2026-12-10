@@ -163,20 +163,30 @@ func (m *Model) saveRisk() tea.Cmd {
 		if loadErr != nil {
 			return m.fail(loadErr)
 		}
+		// The editor holds the poll, so what the agent wrote meanwhile is named here or nowhere.
+		elsewhere := elsewhereNotice(m.draft, reloaded, "")
 		m.setDraftKeepingCursor(reloaded)
 		m.riskOpened = riskShownOf(reloaded)
 		m.placeRiskPrompt()
-		m.say(style.Warn, refusalNotice(r))
+		m.say(style.Warn, joinNotice(refusalNotice(r), elsewhere))
 		return m.fail(m.layout())
 	}
+	elsewhere := elsewhereNotice(m.draft, d, "")
 	m.setDraftKeepingCursor(d)
 	m.closeRisk()
+	text := ""
 	switch {
 	case !changed:
 	case d.Risk == nil:
-		m.say(style.Good, "risk cleared")
+		text = "risk cleared"
 	default:
-		m.say(style.Good, fmt.Sprintf("risk is now %s", d.Risk.Tier))
+		text = fmt.Sprintf("risk is now %s", d.Risk.Tier)
+	}
+	if text == "" {
+		text, elsewhere = elsewhere, ""
+	}
+	if text != "" {
+		m.say(style.Good, joinNotice(text, elsewhere))
 	}
 	return m.fail(m.layout())
 }

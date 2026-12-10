@@ -334,6 +334,34 @@ func TestRiskEditorKeepsTheSelectionAndSaysNothingForNoChange(t *testing.T) {
 	if strings.Contains(m.notice, "risk is now") {
 		t.Fatalf("a save with no change says %q", m.notice)
 	}
+	// The editor holds the poll, so the save is where the human learns what the agent did meanwhile.
+	if !strings.Contains(m.notice, "f-004 filed") {
+		t.Fatalf("the save does not name the finding the agent filed: %q", m.notice)
+	}
+}
+
+func TestRiskEditorNamesTheAgentsOtherWritesOnASaveAndARefusal(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "right", "tab")
+	typeText(m, "why")
+	outside(t, dir, func(d *draft.Draft) error {
+		d.Summary = "Reworded by the agent."
+		return nil
+	})
+	pressKeys(t, m, "enter")
+	if !strings.Contains(m.notice, "risk is now not-high; summary changed") {
+		t.Fatalf("save notice %q", m.notice)
+	}
+	pressKeys(t, m, "r", "right")
+	outside(t, dir, func(d *draft.Draft) error {
+		d.Risk.Tier, d.Summary = draft.RiskUnknown, "Reworded again."
+		return nil
+	})
+	pressKeys(t, m, "enter")
+	if !strings.Contains(m.notice, "risk changed to unknown") || !strings.Contains(m.notice, "summary changed") {
+		t.Fatalf("refusal notice %q", m.notice)
+	}
 }
 
 // The reason is one row however long the text, and follows the window's width.

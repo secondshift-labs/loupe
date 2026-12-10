@@ -135,6 +135,32 @@ func TestCaptureCarryPutsChangedCodeBackInFrontOfTheHuman(t *testing.T) {
 	}
 }
 
+func TestCaptureCarryKeepsTheReviewerOfTheFindings(t *testing.T) {
+	f := newPRFixture(t)
+	if code, s := f.capture(t, nil, "--source", "gadfly@4.1.0", "--model", "anthropic/claude-opus-5-5", "--json"); code != 0 {
+		t.Fatalf("capture exit %d: %s", code, s.stdout.String())
+	}
+	rebase(t, f)
+	if code, s := f.capture(t, nil, "--carry", "--json"); code != 0 {
+		t.Fatalf("capture --carry exit %d: %s", code, s.stdout.String())
+	}
+	target, err := run.LoadTarget(run.RunDir(f.home, "o", "r", 7, 2))
+	if err != nil || target.Source != "gadfly@4.1.0" || target.Model != "anthropic/claude-opus-5-5" {
+		t.Fatalf("round 2 source %q, model %q, %v; want round 1's", target.Source, target.Model, err)
+	}
+}
+
+func TestCaptureCarryKeepsTheFlagInItsRetries(t *testing.T) {
+	f := newPRFixture(t)
+	f.gh.SetPR("o", "r", github.PullRequest{Number: 7, URL: "https://github.com/o/r/pull/7", State: "closed",
+		BaseSHA: f.repo.BaseSHA(), HeadSHA: f.repo.HeadSHA()})
+	code, s := f.capture(t, nil, "--carry", "--json")
+	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+	if want := "loupe capture https://github.com/o/r/pull/7 --carry --allow-closed"; code != 1 || errObj["fix"] != want {
+		t.Fatalf("exit %d error %v; want fix %q", code, errObj, want)
+	}
+}
+
 func TestCaptureCarryCopiesTheHandBack(t *testing.T) {
 	f := newPRFixture(t)
 	dir := decidedRound(t, f)
@@ -172,6 +198,16 @@ func TestCaptureCarryRefusals(t *testing.T) {
 			}
 			rebase(t, f)
 		}, refusal.Internal, "receipt.json"},
+		{"a source round another command holds", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			held, err := run.Lock(dir, "review", os.Getenv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = held.Unlock() })
+			rebase(t, f)
+			t.Setenv("LOUPE_LOCK_TIMEOUT_MS", "0")
+		}, refusal.Lock, ""},
 		{"an unknown attempt", func(t *testing.T, f *prFixture) {
 			dir := decidedRound(t, f)
 			if err := publish.SaveAttempt(dir, &publish.Attempt{State: publish.StateUnknown}); err != nil {

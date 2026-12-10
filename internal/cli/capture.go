@@ -186,6 +186,12 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		return err
 	}
 	canonical := fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repo, number)
+	carry, _ := cmd.Flags().GetBool("carry")
+	// again is what a fix tells the human to run again, so a retried carry does not start an empty round instead.
+	again := canonical
+	if carry {
+		again += " --carry"
+	}
 	source, _ := cmd.Flags().GetString("source")
 	if err := run.ValidateSource(source); err != nil {
 		return err
@@ -201,13 +207,13 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	ctx := cmd.Context()
 	pr, err := client.PullRequest(ctx, owner, repo, number)
 	if err != nil {
-		return githubReadRefusal(err, canonical)
+		return githubReadRefusal(err, again)
 	}
 	allowClosed, _ := cmd.Flags().GetBool("allow-closed")
 	if pr.State != "open" && (pr.State != "closed" || !allowClosed) {
 		fix := prURLFix
 		if pr.State == "closed" {
-			fix = "loupe capture " + canonical + " --allow-closed"
+			fix = "loupe capture " + again + " --allow-closed"
 		}
 		return refusal.New(refusal.PR, fmt.Sprintf("pull request %s/%s#%d is %s, not open", owner, repo, number, pr.State), fix)
 	}
@@ -216,7 +222,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	if client.TokenKind() != github.Installation {
 		viewer, err = client.Viewer(ctx)
 		if err != nil {
-			return githubReadRefusal(err, canonical)
+			return githubReadRefusal(err, again)
 		}
 	}
 
@@ -254,9 +260,22 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	}
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
 	var carryDir string
-	if carry, _ := cmd.Flags().GetBool("carry"); carry {
-		if carryDir, err = carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical); err != nil {
+	if carry {
+		var sourceHeld *run.Held
+		if carryDir, sourceHeld, err = carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv); err != nil {
 			return err
+		}
+		defer func() {
+			if unlockErr := sourceHeld.Unlock(); unlockErr != nil && err == nil {
+				err = unlockErr
+			}
+		}()
+		// The carried findings came from the source round's reviewer, so the footer keeps crediting it.
+		if source == "" {
+			source = newestTarget.Source
+		}
+		if model == "" {
+			model = newestTarget.Model
 		}
 	}
 
@@ -289,7 +308,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		if got != check.want {
 			return leftRefs(refusal.New(refusal.HeadMoved,
 				fmt.Sprintf("%s fetched as %s but GitHub reports %s; the pull request changed during capture", check.ref, got, check.want),
-				"rerun loupe capture "+canonical))
+				"rerun loupe capture "+again))
 		}
 	}
 	mergeBase, err := gitx.MergeBase(clone, baseRef, headRef)
@@ -377,7 +396,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		return leftRefs(fmt.Errorf("encode draft: %w", err))
 	}
 	dir := run.RunDir(root, owner, repo, number, ref.Round)
-	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, canonical); err != nil {
+	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again); err != nil {
 		return leftRefs(err)
 	}
 	unlockErr := held.Unlock()
@@ -420,43 +439,56 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	return printCapture(deps, ref, target, cleanup, next, previous, comments, carried)
 }
 
-// carrySource checks the round --carry reads before anything is fetched, and returns its directory. A published round
-// already reaches the next one through show --previous, and an unknown attempt or an open review could still change
-// what its draft holds (specs/065-carry-decisions).
-func carrySource(root string, pr run.Ref, newest int, prURL string) (string, error) {
+// carrySource checks the round --carry reads before anything is fetched, and returns its directory with its run lock
+// held, which every draft write and publication takes, so no decision or publication lands there between the check and
+// the new round. A published round already reaches the next one through show --previous, and an unknown attempt or an
+// open review could still change what its draft holds (specs/065-carry-decisions).
+func carrySource(root string, pr run.Ref, newest int, prURL string, getenv func(string) string) (dir string, held *run.Held, err error) {
 	if newest == 0 {
-		return "", refusal.New(refusal.NotFound, fmt.Sprintf("%s has no earlier round to carry decisions from", pr), "loupe capture "+prURL)
+		return "", nil, refusal.New(refusal.NotFound, fmt.Sprintf("%s has no earlier round to carry decisions from", pr), "loupe capture "+prURL)
 	}
 	ref := pr
 	ref.Round = newest
-	dir := run.RunDir(root, pr.Owner, pr.Repo, pr.Number, newest)
+	dir = run.RunDir(root, pr.Owner, pr.Repo, pr.Number, newest)
+	if held, err = run.Lock(dir, "capture", getenv); err != nil {
+		return "", nil, err
+	}
+	if err := carryable(dir, ref, prURL); err != nil {
+		return "", nil, errors.Join(err, held.Unlock())
+	}
+	return dir, held, nil
+}
+
+func carryable(dir string, ref run.Ref, prURL string) error {
 	published, err := run.HasReceipt(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if published {
-		return "", refusal.New(refusal.NotFound,
+		return refusal.New(refusal.NotFound,
 			fmt.Sprintf("%s was published, so its decisions are already on GitHub and loupe show --previous lists its findings; there is nothing to carry", ref),
 			"loupe capture "+prURL)
 	}
 	if _, found, err := publish.LoadAttempt(dir); err != nil || found {
 		if err != nil {
-			return "", err
+			return err
 		}
-		return "", refusal.New(refusal.Attempt, fmt.Sprintf("%s has a publication whose outcome is unknown, so its draft cannot be carried yet", ref),
-			"loupe publish "+ref.String()+" --retry-unknown")
+		// After a rewrite a retry refuses head-moved, so the attempt would never clear by publishing.
+		return refusal.New(refusal.Attempt, fmt.Sprintf("%s has a publication whose outcome is unknown, so its draft cannot be carried yet", ref),
+			fmt.Sprintf("run loupe publish %s, which looks for the review on GitHub; if it finds none, delete %s and run loupe capture %s --carry again",
+				ref, filepath.Join(dir, "attempt.json"), prURL))
 	}
 	open, err := run.SessionOpen(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if open {
 		r := refusal.New(refusal.ReviewOpen, fmt.Sprintf("loupe review is open for %s, so decisions made there could be left behind", ref),
 			"finish or quit loupe review of "+ref.String()+", then run loupe capture "+prURL+" --carry again")
 		r.Details = map[string]any{"run": ref.String()}
-		return "", r
+		return r
 	}
-	return dir, nil
+	return nil
 }
 
 // carryDraft re-anchors the draft in dir to the new diff, and adds the notes that round handed back to optional.

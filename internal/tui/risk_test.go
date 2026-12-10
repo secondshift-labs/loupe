@@ -350,7 +350,7 @@ func TestRiskEditorNamesTheAgentsOtherWritesOnASaveAndARefusal(t *testing.T) {
 		return nil
 	})
 	pressKeys(t, m, "enter")
-	if !strings.Contains(m.notice, "risk is now not-high; summary changed") {
+	if !strings.Contains(m.notice, "risk is now medium; summary changed") {
 		t.Fatalf("save notice %q", m.notice)
 	}
 	pressKeys(t, m, "r", "right")

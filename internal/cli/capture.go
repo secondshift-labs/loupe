@@ -436,6 +436,10 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		fmt.Sprintf("loupe summary --run %s --from <file> --expect-findings <n> --json", ref),
 		fmt.Sprintf("then the human runs: loupe review %s", ref),
 	}
+	if carried != nil {
+		// The findings and summary came with the draft; what is left is the human's.
+		next = []string{fmt.Sprintf("the human runs: loupe review %s, then loupe publish %s", ref, ref)}
+	}
 	if wantJSON(cmd) {
 		payload := map[string]any{
 			"target":   target,

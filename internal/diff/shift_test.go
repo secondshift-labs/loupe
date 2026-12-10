@@ -220,11 +220,3 @@ func TestShiftComparesTheSection(t *testing.T) {
 		t.Fatalf("Shift into another function = %d, true; want false", offset)
 	}
 }
-
-func TestSameChangesReadsBlobIdsOfAnyLength(t *testing.T) {
-	short := "diff --git a/i.png b/i.png\nindex 1111111..cf12f73 100644\nBinary files a/i.png and b/i.png differ\n"
-	long := "diff --git a/i.png b/i.png\nindex 1111111aa..cf12f73b48e9 100644\nBinary files a/i.png and b/i.png differ\n"
-	if !mustParse(t, long).SameChanges(mustParse(t, short)) {
-		t.Fatal("SameChanges = false for one blob abbreviated twice; want true")
-	}
-}

@@ -152,6 +152,8 @@ func TestSameChangesComparesFileMetadata(t *testing.T) {
 			"diff --git a/s.sh b/s.sh\nold mode 100644\nnew mode 100644\n"},
 		{"binary content", "diff --git a/i.png b/i.png\nindex 1111111..2222222 100644\nBinary files a/i.png and b/i.png differ\n",
 			"diff --git a/i.png b/i.png\nindex 1111111..3333333 100644\nBinary files a/i.png and b/i.png differ\n"},
+		{"blob ids on one side only", "diff --git a/s.sh b/s.sh\nold mode 100644\nnew mode 100755\n",
+			"diff --git a/s.sh b/s.sh\nold mode 100644\nnew mode 100755\nindex 1111111..3333333\nBinary files a/s.sh and b/s.sh differ\n"},
 		{"content beside a mode change", "diff --git a/s.sh b/s.sh\nold mode 100644\nnew mode 100755\nindex 1111111..2222222\nBinary files a/s.sh and b/s.sh differ\n",
 			"diff --git a/s.sh b/s.sh\nold mode 100644\nnew mode 100755\nindex 1111111..3333333\nBinary files a/s.sh and b/s.sh differ\n"},
 	}
@@ -216,5 +218,13 @@ func TestShiftComparesTheSection(t *testing.T) {
 	other := mustParse(t, head+"@@ -30,3 +30,3 @@ func uninstall() {\n \tif err != nil {\n-\t\treturn err\n+\t\treturn fail(err)\n \t}\n")
 	if offset, ok := other.Shift(old, "a.go", "RIGHT", 11); ok {
 		t.Fatalf("Shift into another function = %d, true; want false", offset)
+	}
+}
+
+func TestSameChangesReadsBlobIdsOfAnyLength(t *testing.T) {
+	short := "diff --git a/i.png b/i.png\nindex 1111111..cf12f73 100644\nBinary files a/i.png and b/i.png differ\n"
+	long := "diff --git a/i.png b/i.png\nindex 1111111aa..cf12f73b48e9 100644\nBinary files a/i.png and b/i.png differ\n"
+	if !mustParse(t, long).SameChanges(mustParse(t, short)) {
+		t.Fatal("SameChanges = false for one blob abbreviated twice; want true")
 	}
 }

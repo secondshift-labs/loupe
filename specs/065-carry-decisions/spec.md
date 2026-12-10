@@ -55,6 +55,7 @@ Each pick is the owner's to overturn. Known limit: a moved finding anchored to a
 | What happens to a changed finding's exclusion? | It stays | An exclusion posts nothing, so keeping it cannot put unread code under the human's name. |
 | What happens to a general finding? | It keeps its decision only when the whole diff is the same | A general finding is about the change as a whole, so any change to the diff may change it. |
 | Where does a gone finding go? | It becomes a general finding at a new rev, pending | Finding ids are append-only, so it cannot be dropped. `loupe review` cannot open a finding whose lines are not in the diff, and GitHub refuses the whole review for one. Withdrawing it would record loupe's act as the agent's. The agent can still move it back onto a line with `loupe edit`. |
+| Does an exact rename or a mode change prove the same change without blob ids? | Yes | Git omits the ids when the pull request changes no content there. Content the base changed is not the pull request's change, as for a hunk that only moved. A stricter rule would send every general finding back on any pull request with a pure rename. |
 | Which round is the source? | The newest, and it MUST be unpublished | A published round's findings already reach the next round through `show --previous`. |
 
 The same-code test, compared:

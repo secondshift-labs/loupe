@@ -1,6 +1,9 @@
 package diff
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Shift finds the hunk of old that holds line on side, then the one hunk of path in d with the same lines, and returns
 // how far that hunk moved on side. ok is false when old has no such hunk, when either file holds those lines in more
@@ -35,12 +38,20 @@ func (d *Diff) Shift(old *Diff, path, side string, line int) (offset int, ok boo
 // with no hunk, such as a binary file or a mode change, shows no content, so its blob ids must match instead.
 func (d *Diff) SameChanges(old *Diff) bool {
 	return slices.EqualFunc(d.Files, old.Files, func(a, b *File) bool {
-		if len(a.Hunks) == 0 && (a.OldOID != b.OldOID || a.NewOID != b.NewOID) {
+		if len(a.Hunks) == 0 && (!sameBlob(a.OldOID, b.OldOID) || !sameBlob(a.NewOID, b.NewOID)) {
 			return false
 		}
 		return a.IsBinary == b.IsBinary && a.OldName == b.OldName && a.NewName == b.NewName && a.IsNew == b.IsNew &&
 			a.IsDelete == b.IsDelete && a.OldMode == b.OldMode && a.NewMode == b.NewMode && slices.EqualFunc(a.Hunks, b.Hunks, sameLines)
 	})
+}
+
+// sameBlob compares abbreviated blob ids, which core.abbrev can make longer in one diff than in the other.
+func sameBlob(a, b string) bool {
+	if a == "" || b == "" {
+		return a == b
+	}
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
 func alike(f *File, h *Hunk) []*Hunk {

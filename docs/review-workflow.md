@@ -102,6 +102,8 @@ Publish refuses rather than send something wrong. Each refusal names the command
 
 A head that only gained commits since capture is not refused, for any action. The confirmation lists the new commits, how many files and lines they change, and the findings on files they changed. For an approval, a red line says that it covers the new commits unreviewed and that branch rules may not count it. A pull request that merged or closed after capture is named in the confirmation, and `y` still sends the review.
 
+A head the author rewrote, as a rebase and force-push does, is refused with `head-moved`, since the captured commit is no longer in the pull request. `loupe capture <url> --carry` starts a new round with your decisions. A finding keeps its decision where the diff hunk under it is the same code at the new head, and moves with that hunk. A finding on code that changed comes back pending, and capture names each one and why. Decide those in `loupe review`, then publish the new round.
+
 Once the review is posted, the run keeps a receipt. Running `loupe publish` again prints the review's URL without contacting GitHub.
 
 ## Later rounds

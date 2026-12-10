@@ -10,25 +10,26 @@
 
 ## At a glance
 
-- **Subject**: `risk.tier` accepts `low` and `medium` beside `high`, `not-high` and `unknown`. Each new tier has words, a terminal tone and a published gauge.
-- **Shape**: `low` draws like `not-high`, one green bar. `medium` draws two amber bars. `not-high` stays accepted and drawn indefinitely, but the risk editor no longer offers it as a new pick.
-- **Contracts**: `docs/comment-format.md`, `contracts/cli.md` and the `loupe summary --help` golden list the new tiers. No field, flag, refusal code or schema number changes.
-- **Size**: four SVGs, two words, one tone, a wider tier list and the editor's choices. No new dependency.
+- **Subject**: `risk.tier` is `high`, `medium`, `low` or `unknown`. `low` replaces `not-high`, which input now refuses. This is a breaking change.
+- **Shape**: `medium` draws two amber bars and `low` one green bar. A draft from before schema 12 reads a stored `not-high` as `low`. The `not-high` gauge files stay, because published reviews link to them.
+- **Contracts**: `loupe summary` refuses `not-high`, the draft schema goes from 11 to 12, and `docs/comment-format.md`, `contracts/cli.md` and `loupe summary --help` name the new tiers. No field, flag or refusal code changes.
+- **Size**: four SVGs, two words, one tone, a new tier list, one read migration. No new dependency.
 - **Open**: nothing blocks.
 
 ## Relationship to earlier specifications
 
-- It widens the tier set of `specs/060-review-metadata` FR-015, the colors of its FR-023 and the gauge of its clarification on how the tier reads.
-- It amends `specs/064-risk-editor` FR-002, the editor's tiers.
-- It adds four files under `assets/review/v1/` and changes none, as that directory requires.
+- It replaces the tier set of `specs/060-review-metadata` FR-015, the colors of its FR-023 and the gauge of its clarification on how the tier reads.
+- It amends `specs/064-risk-editor` FR-002: the editor offers `high`, `medium`, `low`, `unknown` and `none`.
+- It adds four files under `assets/review/v1/` and changes or removes none, as that directory requires.
+- It bumps the draft `schema` from 11 to 12 under `docs/versioning.md`, with the first read migration that redefines a value.
 - Constitution 6.0.0 is unchanged.
 
 ## Clarifications
 
-- Q: Does `low` replace `not-high`? → A: For new picks, yes. A reviewer SHOULD emit `low`, and the editor offers `low`. loupe MUST keep accepting and drawing `not-high`, because drafts and older reviewers still carry it, and a published gauge never changes. Rejected: mapping `not-high` to `low` on read, because it rewrites what the reviewer said and changes a published review's alt text on its next sticky round.
-- Q: What does the editor show when the stored tier is `not-high`? → A: It lists `not-high` after `low` and opens on it, so `enter` without a move changes nothing. It drops `not-high` from the list once the draft holds another tier. Rejected: opening on `low`, because a save with no move would change the tier.
-- Q: How does each tier look? → A: As the existing gauge, three bars at a code chip's height. `high` lights three red bars, `medium` two amber bars, `low` and `not-high` one green bar, and `unknown` shows a gray question mark. The amber is the `minor` pill's: `#9a6700` light and `#e3b341` dark. The words are `low risk` and `medium risk`, beside `high risk`, `risk not high` and `risk unknown`. In the terminal, `medium` takes the warning tone and `low` the good tone, as `not-high` does.
-- Q: Does the draft schema change? → A: No. The field and its meaning, the reviewer's tier, are unchanged, and only the accepted values grow. `docs/versioning.md` bumps a schema when a field is added, removed or redefined. An older loupe that meets a `medium` draft refuses at publish with `input`, as it refuses any tier it does not know, and nothing reads as damage. `loupe-meta`'s `risk=` key keeps its meaning, and nothing reads it.
+- Q: Does `low` replace `not-high`, or sit beside it? → A: It replaces it, as a breaking change (owner, 2026-12-10). Two tiers that mean "not high" would split one verdict across two words. Input refuses `not-high` and says that `low` replaces it. The release is a major version, so a reviewer pinned to an older loupe keeps working.
+- Q: What happens to a draft that already holds `not-high`? → A: A draft from before schema 12 reads it as `low`, and its next write stores `low` at schema 12. The tier means the same thing, so the reviewer's verdict survives. An older loupe refuses a schema 12 draft with `record` and the fix `upgrade loupe`, which it would not do if the schema stayed at 11 and the tier read `low`.
+- Q: What happens to the `not-high` gauge? → A: New reviews never draw it, but its files stay under `assets/review/v1/`, because every review published with it hotlinks them. Its words stay too, so an earlier sticky round that carries the gauge still reads as `[risk not high]` in the terminal.
+- Q: How do the new tiers look? → A: As the existing gauge, three bars at a code chip's height. `high` lights three red bars, `medium` two amber bars, `low` one green bar, and `unknown` shows a gray question mark. The amber is the `minor` pill's: `#9a6700` light and `#e3b341` dark. The words are `medium risk` and `low risk`. In the terminal, `medium` takes the warning tone and `low` the good tone.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -40,32 +41,36 @@ A reviewer agent rates a change `medium`, with two reasons, and calls `loupe sum
 
 1. **Given** a summary input with `"risk": {"tier": "medium"}`, **When** the agent calls `loupe summary`, **Then** the draft stores `medium`.
 2. **Given** a draft with tier `low` or `medium`, **When** the body is composed, **Then** the gauge names `risk-low` or `risk-medium`, and its alt text is `low risk` or `medium risk`.
-3. **Given** a tier outside the five, **When** the agent calls `loupe summary`, **Then** it refuses with `input` and the message `risk.tier "<value>" must be high, medium, low, not-high or unknown`.
 
-### User Story 2 - The human picks a new tier (Priority: P1)
+### User Story 2 - An older reviewer sends not-high (Priority: P1)
 
-The human presses `r` on the overview. The editor lists `high`, `medium`, `low`, `unknown` and `none`. They pick `medium` and save.
+A reviewer built for the two-tier loupe sends `not-high`. loupe refuses it and says what replaces it.
 
 **Acceptance Scenarios**:
 
-1. **Given** a draft with tier `high`, **When** the human opens the editor, **Then** it lists `high`, `medium`, `low`, `unknown` and `none`, and no `not-high`.
-2. **Given** a draft with tier `not-high`, **When** the human opens the editor and presses `enter`, **Then** nothing is written, and the list showed `not-high` after `low`.
+1. **Given** a summary input with `"risk": {"tier": "not-high"}`, by the agent or by `--by human`, **When** `loupe summary` runs, **Then** it refuses with `input`, the message `risk.tier "not-high" must be high, medium, low or unknown; low replaces not-high`, and the draft is unchanged.
+2. **Given** a schema 11 draft whose tier is `not-high`, **When** loupe loads it, **Then** the tier reads `low`, and the next write stores `low` at schema 12.
+
+### User Story 3 - The human picks a new tier (Priority: P1)
+
+The human presses `r` on the overview. The editor lists `high`, `medium`, `low`, `unknown` and `none`, in that order. They pick `medium` and save.
 
 ### Edge Cases
 
-- A draft written before this change with `not-high` publishes the same gauge it did.
+- A sticky review whose earlier round drew the `not-high` gauge keeps that round verbatim, and the gauge still loads.
 - `NO_COLOR` shows each tier as its word, and the picked tier in brackets, so no tier relies on color.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: `risk.tier` MUST accept `high`, `medium`, `low`, `not-high` and `unknown`, in `loupe summary` and in the recheck at publish. A refusal MUST name all five.
-- **FR-002**: The body MUST draw `low` and `medium` with gauges under `assets/review/v1/`, light and dark, in the style of the existing gauges, and with the words `low risk` and `medium risk`. The files MUST be pinned by hash beside the existing ones. Every accepted tier MUST have words and both gauge files.
-- **FR-003**: The terminal MUST draw `medium` in the warning tone and `low` in the good tone. `high`, `medium`, `low` and `unknown` MUST NOT share a tone.
-- **FR-004**: The risk editor MUST offer `high`, `medium`, `low`, `unknown` and `none`, in that order. It MUST add `not-high` after `low` only while the stored tier is `not-high`. This amends `specs/064-risk-editor` FR-002.
-- **FR-005**: `loupe summary --help`, `contracts/cli.md`, `docs/comment-format.md`, `docs/tui-design.md`, `docs/review-workflow.md` and the `human-review` skill MUST name the new tiers, and MUST say that `not-high` is still accepted.
-- **FR-006**: Tests MUST use local Git repositories, the fake GitHub and injected terminal input (Principle VII).
+- **FR-001**: `risk.tier` MUST be `high`, `medium`, `low` or `unknown`, in `loupe summary`, by agent and by human, in the risk editor and in the recheck at publish. A refusal MUST name the four. A refusal of `not-high` MUST also say that `low` replaces it.
+- **FR-002**: The draft `schema` MUST go from 11 to 12. A draft from before schema 12 MUST read a stored `not-high` as `low`.
+- **FR-003**: The body MUST draw `low` and `medium` with gauges under `assets/review/v1/`, light and dark, in the style of the existing gauges, with the words `low risk` and `medium risk`. The files MUST be pinned by hash beside the existing ones. Every tier MUST have words and both gauge files. The `not-high` files and words MUST stay.
+- **FR-004**: The terminal MUST draw `medium` in the warning tone and `low` in the good tone, and no two tiers MAY share a tone.
+- **FR-005**: The risk editor MUST offer `high`, `medium`, `low`, `unknown` and `none`, in that order.
+- **FR-006**: `loupe summary --help`, `contracts/cli.md`, `docs/comment-format.md`, `docs/versioning.md`, `docs/tui-design.md`, `docs/review-workflow.md` and the `human-review` skill MUST name the new tiers and say that `not-high` is refused.
+- **FR-007**: Tests MUST use local Git repositories, the fake GitHub and injected terminal input (Principle VII).
 
 ## Success Criteria *(mandatory)*
 
@@ -78,9 +83,9 @@ The human presses `r` on the overview. The editor lists `high`, `medium`, `low`,
 1. `assets/review/v1/`: `risk-low.svg`, `risk-low-dark.svg`, `risk-medium.svg` and `risk-medium-dark.svg`, in the existing gauge's geometry: a 21-pixel chip, bars at x 7, 13 and 19, and a text length of 7.15 pixels a character. The pins go in `internal/render/body_test.go`.
 2. `internal/render`: the words, and a test that every tier in `draft.RiskTiers` has words and both files.
 3. `internal/style`: `RiskTone` for `medium` and `low`.
-4. `internal/draft`: `RiskLow` and `RiskMedium` in `RiskTiers`, and the refusal's message.
-5. `internal/tui`: the editor's choices.
-6. `internal/cli/summary.go`, the golden, and the documents in FR-005.
+4. `internal/draft`: `RiskTiers` without `not-high`, the refusal's message, schema 12 and the read migration in `Load`, with the schema 12 field set in `internal/publish/schema_test.go`.
+5. `internal/tui`: the editor's choices follow `RiskTiers`.
+6. `internal/cli/summary.go`, `cmd/loupe-demo` and the documents in FR-006.
 
 Each step is test-first.
 
@@ -90,12 +95,12 @@ Each step is test-first.
 - II (nothing posts unread): the human still sees and MAY change the tier before it publishes. Pass.
 - III (local files): no new file kind, service or network call. Pass.
 - IV (never touch the checkout): no Git change. Pass.
-- V (machine contract first): the `summary` input accepts more values, and its help and refusal name them. No field or schema changes, as Clarifications explains. Pass.
-- VI (simplicity): two words, one tone and four static files. Pass.
+- V (machine contract first): the `summary` input refuses one value it accepted, and its help and refusal say what replaces it. The draft follows the versioning rule with a bump and a read migration. Pass.
+- VI (simplicity): two words, one tone, four static files and a three-line migration. Pass.
 - VII (verified means ran): tests use local repositories, the fake GitHub and injected keys. Pass.
 
 ### Complexity Tracking
 
 | Departure | Reason |
 | :--- | :--- |
-| None | |
+| `contracts/cli.md` refuses a value it accepted | The owner chose a breaking change over two tiers that both mean "not high". The release is a major version |

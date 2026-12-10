@@ -412,3 +412,16 @@ func TestRiskEditorUnchangedSaveClearsAStaleNotice(t *testing.T) {
 		t.Fatalf("editing %v notice %q", m.riskEditing, m.notice)
 	}
 }
+
+// A bad reason the agent left is not the human's to edit here, so the fix also names the command that replaces it.
+func TestRiskEditorPointsABadAgentReasonAtSummary(t *testing.T) {
+	dir := riskFixture(t)
+	d := loadDraft(t, dir)
+	d.Risk.Reasons = []string{"see f-001"}
+	writeDraftAsIs(t, dir, d)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r", "enter")
+	if !m.riskEditing || !strings.Contains(m.notice, "loupe summary --by human") {
+		t.Fatalf("editing %v notice %q", m.riskEditing, m.notice)
+	}
+}

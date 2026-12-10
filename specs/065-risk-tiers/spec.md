@@ -19,7 +19,7 @@
 ## Relationship to earlier specifications
 
 - It replaces the tier set of `specs/060-review-metadata` FR-015, the colors of its FR-023 and the gauge of its clarification on how the tier reads.
-- It amends `specs/064-risk-editor` FR-002: the editor offers `high`, `medium`, `low`, `unknown` and `none`.
+- It amends `specs/064-risk-editor` FR-002: the editor offers `high`, `medium`, `low`, `unknown` and `none`, each in its gauge's color, so `medium` is amber and `low` green. FR-005's rule that a changed tier needs the human's reason holds for the new tiers unchanged.
 - It adds four files under `assets/review/v1/` and changes or removes none, as that directory requires.
 - It bumps the draft `schema` from 11 to 12 under `docs/versioning.md`, with the first read migration that redefines a value.
 - Constitution 6.0.0 is unchanged.
@@ -53,7 +53,7 @@ A reviewer built for the two-tier loupe sends `not-high`. loupe refuses it and s
 
 ### User Story 3 - The human picks a new tier (Priority: P1)
 
-The human presses `r` on the overview. The editor lists `high`, `medium`, `low`, `unknown` and `none`, in that order. They pick `medium` and save.
+The human presses `r` on the overview. The editor lists `high`, `medium`, `low`, `unknown` and `none`, in that order, each in its gauge's color. They pick `medium`, write why, and save. A save of `medium` or `low` over the agent's `high` with no reason refuses, as any changed tier does (`specs/064-risk-editor` FR-005).
 
 ### Edge Cases
 
@@ -68,7 +68,7 @@ The human presses `r` on the overview. The editor lists `high`, `medium`, `low`,
 - **FR-002**: The draft `schema` MUST go from 11 to 12. A draft from before schema 12 MUST read a stored `not-high` as `low`, and then reads as schema 12, so `loupe show --json` never reports `low` beside schema 11.
 - **FR-003**: The body MUST draw `low` and `medium` with gauges under `assets/review/v1/`, light and dark, in the style of the existing gauges, with the words `low risk` and `medium risk`. The files MUST be pinned by hash beside the existing ones. Every tier MUST have words and both gauge files. The `not-high` files and words MUST stay.
 - **FR-004**: The terminal MUST draw `medium` in the warning tone and `low` in the good tone, and no two tiers MAY share a tone.
-- **FR-005**: The risk editor MUST offer `high`, `medium`, `low`, `unknown` and `none`, in that order.
+- **FR-005**: The risk editor MUST offer `high`, `medium`, `low`, `unknown` and `none`, in that order, each in its gauge's color: `medium` in the warning tone and `low` in the good tone. A changed tier MUST still need the human's reason (`specs/064-risk-editor` FR-005).
 - **FR-006**: `loupe summary --help`, `contracts/cli.md`, `docs/comment-format.md`, `docs/tui-design.md`, `docs/review-workflow.md` and the `human-review` skill MUST name the new tiers. The ones that describe input, `loupe summary --help`, `contracts/cli.md`, `docs/comment-format.md` and the skill, MUST say that `not-high` is refused. `docs/versioning.md` MUST record schema 12 and its migration.
 - **FR-007**: Tests MUST use local Git repositories, the fake GitHub and injected terminal input (Principle VII).
 

@@ -150,7 +150,7 @@ func TestDiffArgsAreUnchanged(t *testing.T) {
 	want := []string{
 		"-c", "diff.interHunkContext=0", "-c", "diff.indentHeuristic=true", "diff", "-U3",
 		"--diff-algorithm=myers", "--no-relative", "-O" + os.DevNull, "--no-ext-diff", "--no-color", "--no-textconv",
-		"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--find-renames", "base...head",
+		"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--ignore-submodules=none", "--full-index", "--find-renames", "base...head",
 	}
 	if got := diffArgs("base", "head"); !slices.Equal(got, want) {
 		t.Fatalf("diff argv\n got %q\nwant %q", got, want)

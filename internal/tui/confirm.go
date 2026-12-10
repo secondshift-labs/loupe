@@ -822,7 +822,7 @@ func (m *Model) publishFinished(done publishDone) tea.Cmd {
 		// The review it opened is posted, so the words have been spent; a later round starts empty.
 		m.message, m.notice = "", ""
 		m.view, m.published = viewPublished, done.receipt.ReviewURL
-		return nil
+		return m.startCountdown()
 	case errors.Is(done.err, publish.ErrDeclined):
 		m.say(style.Dim, strings.TrimSpace(m.glyphs.Canceled+" publish canceled; nothing was sent"))
 	case errors.As(done.err, &r):

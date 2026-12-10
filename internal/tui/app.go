@@ -58,6 +58,8 @@ type Config struct {
 	WatchPR bool
 	// OpenURL opens the published review in a browser; nil offers no o on the published screen.
 	OpenURL func(string) error
+	// CloseAfter quits the published screen when no key comes in that long; zero waits for a key.
+	CloseAfter time.Duration
 	// UpdateNotice, when set, shows when review opens.
 	UpdateNotice string
 	// Screen is set only by a test, to stand in for a terminal.
@@ -192,6 +194,8 @@ type Model struct {
 	browsing   bool
 	browseFrom view
 	openFailed bool
+	// closeLeft is the seconds the published screen has left before it quits; zero means it waits for a key.
+	closeLeft int
 	// browseID ties the opener's answer to the request that started it, so a late answer from list or detail cannot
 	// quit the program or reach a view the human has since left.
 	browseID int
@@ -322,6 +326,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.startPRCheck()
 	case prResultMsg:
 		cmd = m.applyPR(msg)
+	case closeTickMsg:
+		cmd = m.countDown()
 	default:
 		_, cmd = m.update(msg)
 	}

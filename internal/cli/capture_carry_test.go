@@ -321,7 +321,7 @@ func TestCaptureCarryRefusals(t *testing.T) {
 				t.Fatal(err)
 			}
 			rebase(t, f)
-		}, refusal.Internal, draft.HandBackFile},
+		}, refusal.Record, draft.HandBackFile},
 		{"a damaged hand-back", func(t *testing.T, f *prFixture) {
 			dir := decidedRound(t, f)
 			if err := os.WriteFile(filepath.Join(dir, draft.HandBackFile), []byte("{"), 0o644); err != nil {
@@ -339,7 +339,7 @@ func TestCaptureCarryRefusals(t *testing.T) {
 			if code != 1 || errObj["code"] != string(c.code) || !strings.Contains(fmt.Sprint(errObj["message"]), c.message) {
 				t.Fatalf("exit %d error %v; want %s containing %q", code, errObj, c.code, c.message)
 			}
-			if c.code == refusal.NotFound && strings.Contains(fmt.Sprint(errObj["fix"]), "--carry") {
+			if fix := fmt.Sprint(errObj["fix"]); strings.HasPrefix(fix, "loupe capture") && strings.Contains(fix, "--carry") && (c.code == refusal.NotFound || c.code == refusal.Viewer) {
 				t.Fatalf("fix %q repeats the refused --carry", errObj["fix"])
 			}
 		})

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -187,7 +188,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	if carry, _ := cmd.Flags().GetBool("carry"); carry {
 		// A capture without --carry after a failed carry starts an empty round, which then is the newest to carry from.
 		defer func() {
-			if r, ok := refusal.As(err); ok && r.Code != refusal.NotFound && r.Code != refusal.Token && strings.HasPrefix(r.Fix, "loupe capture ") && !strings.Contains(r.Fix, "--carry") {
+			if r, ok := refusal.As(err); ok && !slices.Contains([]refusal.Code{refusal.NotFound, refusal.Token, refusal.Viewer}, r.Code) && strings.HasPrefix(r.Fix, "loupe capture ") && !strings.Contains(r.Fix, "--carry") {
 				r.Fix += " --carry"
 			}
 		}()
@@ -535,12 +536,13 @@ func carryDraft(dir string, target run.Target, newDiff *diff.Diff, optional map[
 	if err != nil {
 		return nil, draft.Carried{}, err
 	}
-	handBack, err := os.ReadFile(filepath.Join(dir, draft.HandBackFile))
+	path := filepath.Join(dir, draft.HandBackFile)
+	handBack, err := os.ReadFile(path)
 	switch {
 	case err == nil:
 		optional[draft.HandBackFile] = handBack
 	case !errors.Is(err, fs.ErrNotExist):
-		return nil, draft.Carried{}, err
+		return nil, draft.Carried{}, run.RecordRefusal(path, err)
 	}
 	// Loading too refuses a damaged record here rather than in the new round's first wait or review.
 	if _, err := draft.LoadHandBack(dir); err != nil {

@@ -119,3 +119,23 @@ func TestCollapsedRoundKeepsItsContextBlock(t *testing.T) {
 		})
 	}
 }
+
+// A three-tier reviewer's low and medium draw their own gauges, which read as their words in the terminal.
+func TestLowAndMediumDrawTheirGauges(t *testing.T) {
+	for tier, word := range map[string]string{"low": "low risk", "medium": "medium risk"} {
+		in := exampleInput()
+		in.Risk = &Risk{Tier: tier}
+		first := strings.SplitN(Body(in), "\n", 2)[0]
+		if !strings.HasSuffix(first, " "+gaugeFor(tier, word)) {
+			t.Fatalf("%s: top line %q", tier, first)
+		}
+		if got := PillsAsWords(first); !strings.HasSuffix(got, " ["+word+"]") {
+			t.Fatalf("%s: terminal top line %q", tier, got)
+		}
+		for _, name := range []string{"risk-" + tier + ".svg", "risk-" + tier + "-dark.svg"} {
+			if _, ok := pinnedPills[name]; !ok {
+				t.Errorf("no pinned gauge %s", name)
+			}
+		}
+	}
+}

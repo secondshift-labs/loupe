@@ -79,7 +79,9 @@ func (m *Model) riskTyping() bool { return m.riskEditing && m.riskOnReason }
 func (m *Model) updateRisk(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
+		// A refusal's fix speaks of the editor, so it goes with it.
 		m.closeRisk()
+		m.notice = ""
 		return nil
 	case "enter":
 		return m.saveRisk()

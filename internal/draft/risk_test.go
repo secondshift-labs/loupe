@@ -291,3 +291,12 @@ func TestSetHumanRiskKeepingTheReasonKeepsTheAgentsCopy(t *testing.T) {
 		t.Fatalf("reasons %#v", d.Risk.Reasons)
 	}
 }
+
+// An agent's echo can put the human's reason after its own; saving the same tier and reason must not move it back.
+func TestSetHumanRiskUnchangedIsNoChangeWhateverTheOrder(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"agent", "mine"}}, "mine"
+	if err := SetHumanRisk(d, RiskHigh, "mine", "fix"); err != ErrNoChange {
+		t.Fatalf("err %v, reasons %#v", err, d.Risk.Reasons)
+	}
+}

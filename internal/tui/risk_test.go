@@ -369,3 +369,26 @@ func TestRiskReasonCtrlVDeletesNothing(t *testing.T) {
 		t.Fatalf("the reason is %q", got)
 	}
 }
+
+// A stored reason wider than the field shows the row its caret is on once the reason has the keys.
+func TestRiskReasonShowsItsCaretRow(t *testing.T) {
+	dir := riskFixture(t)
+	outside(t, dir, func(d *draft.Draft) error {
+		return draft.SetHumanRisk(d, draft.RiskHigh, strings.Repeat("word ", 20)+"tail", "fix")
+	})
+	m := modelOf(t, dir, utf8Env, 60, 30)
+	pressKeys(t, m, "r", "tab")
+	if view := m.View().Content; !strings.Contains(view, "tail") {
+		t.Fatalf("the caret's row is not shown:\n%s", view)
+	}
+}
+
+func TestRiskEditorEscClearsItsRefusal(t *testing.T) {
+	m := newModel(t, riskFixture(t))
+	pressKeys(t, m, "r", "tab")
+	typeText(m, "see f-001")
+	pressKeys(t, m, "enter", "esc")
+	if m.notice != "" {
+		t.Fatalf("notice %q", m.notice)
+	}
+}

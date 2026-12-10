@@ -2,7 +2,6 @@ package draft
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -122,6 +121,10 @@ func SetHumanRisk(d *Draft, tier, reason, fix string) error {
 		d.Risk, d.HumanRiskReason = nil, ""
 		return nil
 	}
+	// An agent's echo MAY have moved the human's reason down; saving it unchanged leaves the order as it is.
+	if d.Risk != nil && d.Risk.Tier == tier && reason == HumanReason(d) {
+		return ErrNoChange
+	}
 	var reasons []string
 	if reason != "" {
 		reasons = append(reasons, reason)
@@ -147,9 +150,6 @@ func SetHumanRisk(d *Draft, tier, reason, fix string) error {
 	risk, err := CheckRisk(&Risk{Tier: tier, Reasons: reasons}, fix)
 	if err != nil {
 		return err
-	}
-	if d.Risk != nil && reflect.DeepEqual(risk, d.Risk) && reason == HumanReason(d) {
-		return ErrNoChange
 	}
 	d.Risk, d.HumanRiskReason = risk, reason
 	return nil

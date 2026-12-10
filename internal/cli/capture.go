@@ -482,7 +482,7 @@ func carryable(dir string, ref run.Ref, prURL string) (*run.Session, error) {
 		// After a rewrite a retry refuses head-moved, so the attempt never clears by publishing. Only the human can tell
 		// that no review went out, since an edited marker also hides one from reconciliation.
 		return nil, refusal.New(refusal.Attempt, fmt.Sprintf("%s has a publication whose outcome is unknown, so its draft cannot be carried yet", ref),
-			fmt.Sprintf("run loupe publish %s, which looks for the review on GitHub; if it finds none, check %s yourself, and only when no review from this round is there, delete %s and run loupe capture %s --carry again",
+			fmt.Sprintf("run loupe publish %s --action comment, which looks for the review on GitHub; if it finds none, check %s yourself, and only when no review from this round is there, delete %s and run loupe capture %s --carry again",
 				ref, prURL, filepath.Join(dir, "attempt.json"), prURL))
 	}
 	session, ok, err := run.ClaimSession(dir)

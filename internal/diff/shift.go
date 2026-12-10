@@ -16,7 +16,8 @@ func (d *Diff) Shift(old *Diff, path, side string, line int) (offset int, ok boo
 		return 0, false
 	}
 	nf := d.fileOn(path, side)
-	if nf == nil || len(alike(of, oh)) != 1 {
+	// A rename from another file holds other code on its old side, whatever the hunk looks like.
+	if nf == nil || nf.OldName != of.OldName || nf.NewName != of.NewName || len(alike(of, oh)) != 1 {
 		return 0, false
 	}
 	matches := alike(nf, oh)

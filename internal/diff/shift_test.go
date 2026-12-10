@@ -191,3 +191,12 @@ func TestShiftSeesAnAddedFinalNewline(t *testing.T) {
 		t.Fatalf("Shift across an added final newline = %d, true; want false", offset)
 	}
 }
+
+func TestShiftRefusesAnotherRenameSource(t *testing.T) {
+	hunk := "@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n"
+	old := mustParse(t, "diff --git a/a.go b/out.go\nsimilarity index 90%\nrename from a.go\nrename to out.go\n--- a/a.go\n+++ b/out.go\n"+hunk)
+	other := mustParse(t, "diff --git a/b.go b/out.go\nsimilarity index 90%\nrename from b.go\nrename to out.go\n--- a/b.go\n+++ b/out.go\n"+hunk)
+	if offset, ok := other.Shift(old, "out.go", "LEFT", 2); ok {
+		t.Fatalf("Shift across another rename source = %d, true; want false", offset)
+	}
+}

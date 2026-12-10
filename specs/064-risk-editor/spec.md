@@ -77,7 +77,7 @@ The human sets the tier to `not-high` and types "Only the docs build changes" as
 
 1. **Given** a risk with agent reasons, **When** the human types a reason and saves, **Then** `risk.reasons` starts with it, the agent's reasons follow in their order, and `humanRiskReason` holds it.
 2. **Given** a human reason, **When** the human reopens the editor, **Then** the reason field holds it. **When** they change it and save, **Then** the new text replaces the old in first place. **When** they empty it and save, **Then** it leaves the reasons and the mark clears.
-3. **Given** a human reason, **When** the summary pane draws the context, **Then** that reason's bullet is marked `you`, as an author is in a note thread. **When** `loupe show` prints the context, **Then** that reason ends with `(human)`.
+3. **Given** a human reason, **When** the summary pane draws the context, **Then** `you` stands in that reason's label column, drawn as a note thread draws the human's author chip. **When** `loupe show` prints the context, **Then** that reason's line starts `human:` where every other reason starts `- `.
 4. **Given** a reason that holds a line break, passes 200 characters, fails the Markdown allowlist or names a finding id, **When** the human saves, **Then** nothing is written, the editor stays open with the text, and the notice gives the refusal.
 5. **Given** a risk with 10 reasons and no human reason, **When** the human saves a reason, **Then** nothing is written, and the notice says the risk holds the most reasons it can, with the fix to leave the reason empty or to drop one with `loupe summary --by human --from -`.
 6. **Given** `none` picked and a reason typed, **When** the human saves, **Then** nothing is written and the notice says a reason needs a tier.
@@ -123,7 +123,7 @@ After the human's edit, gadfly runs `loupe summary` again and sends back the ris
 - **FR-006**: The draft MUST gain an optional `humanRiskReason` string, and the draft `schema` MUST go from 10 to 11 under `docs/versioning.md`. A save MUST set it to the human's reason, or clear it when the reason is empty. No command MAY set it.
 - **FR-007**: Every `summary` call, by agent or by human, MUST keep `humanRiskReason` only when the risk it leaves holds that text among its reasons, and MUST clear it otherwise.
 - **FR-008**: A save MUST refuse, write nothing and say so, naming the stored tier, when the stored risk or mark differs from the one the editor opened on. A small window gives the notice the summary's rows, so the notice is where the human sees the new tier. A change elsewhere in the draft MUST NOT refuse it. On any refusal the editor MUST stay open with the human's pick and text, and the overview MUST show the draft as it now is.
-- **FR-009**: The summary pane MUST mark the human's reason with `you`, drawn as a note thread draws the human's author chip. `loupe show` without `--json` MUST end that reason's line with `(human)`. Neither the published review, `loupe show --json` nor the digest MAY carry the mark.
+- **FR-009**: The summary pane MUST mark the human's reason with `you` in the context's label column, drawn as a note thread draws the human's author chip. `loupe show` without `--json` MUST start that reason's line with `human:` in place of the `- ` bullet. Each mark MUST sit where no reason's text can reach, so an agent cannot write a reason that reads as the human's. Neither the published review, `loupe show --json` nor the digest MAY carry the mark.
 - **FR-010**: The overview's help MUST list `r` in both modes. The editor's footer MUST list its keys.
 - **FR-011**: The editor MUST meet the width tiers, `NO_COLOR` and monochrome rules of `docs/tui-design.md` and `specs/038-review-visual-design/contracts/layout.md`, and MUST work by keyboard alone.
 - **FR-012**: `docs/tui-design.md`, the summary pane of `specs/038-review-visual-design/contracts/layout.md` and the draft row of `docs/versioning.md` MUST describe the change.
@@ -144,7 +144,7 @@ After the human's edit, gadfly runs `loupe summary` again and sends back the ris
 
 1. `internal/draft`: `HumanRiskReason` on `Draft`, schema 11, and its field set in `internal/publish/schema_test.go`. `SetHumanRisk`, which builds and checks the risk from a tier and a reason. `SetContext` keeps or clears the mark (FR-007). `HumanReason` returns the mark when it is among the reasons.
 2. `internal/tui`: the editor's state on `Model`, `r` in `updateList`, `updateRisk`, `riskView` under the findings pane, the editor in `editorRows`, `pollHeld`, the paste route and the key fold, the help rows and the mark in `contextLines`.
-3. `internal/cli/show.go`: the `(human)` mark.
+3. `internal/cli/show.go`: the `human:` mark.
 4. `docs/tui-design.md`, `specs/038-review-visual-design/contracts/layout.md` and `docs/versioning.md`.
 
 Each step is test-first.

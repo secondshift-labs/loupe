@@ -111,3 +111,147 @@ func TestDigestCoversTheContext(t *testing.T) {
 		t.Fatal("the digest does not cover the context")
 	}
 }
+
+func TestSetHumanRiskPutsTheHumansReasonFirst(t *testing.T) {
+	d := NewEmpty()
+	d.Summary, d.Verdict, d.Lenses = "s", "approve", []string{"security"}
+	d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"Changes how code is deployed", "Touches the signing token"}}
+	if err := SetHumanRisk(d, RiskNotHigh, "Only the docs build changes", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	want := &Risk{Tier: RiskNotHigh, Reasons: []string{"Only the docs build changes", "Changes how code is deployed", "Touches the signing token"}}
+	if !reflect.DeepEqual(d.Risk, want) || d.HumanRiskReason != "Only the docs build changes" {
+		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+	if d.Summary != "s" || d.Verdict != "approve" || !reflect.DeepEqual(d.Lenses, []string{"security"}) {
+		t.Fatalf("the rest of the summary changed: %q %q %#v", d.Summary, d.Verdict, d.Lenses)
+	}
+	if HumanReason(d) != "Only the docs build changes" {
+		t.Fatalf("HumanReason = %q", HumanReason(d))
+	}
+}
+
+// The human's reason is theirs to replace or empty; the agent's reasons stay in their order either way.
+func TestSetHumanRiskReplacesOrDropsTheHumansOwnReason(t *testing.T) {
+	d := NewEmpty()
+	d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"mine", "agent one", "agent two"}}
+	d.HumanRiskReason = "mine"
+	if err := SetHumanRisk(d, RiskHigh, "mine, reworded", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Risk.Reasons, []string{"mine, reworded", "agent one", "agent two"}) || d.HumanRiskReason != "mine, reworded" {
+		t.Fatalf("replacing: reasons %#v mark %q", d.Risk.Reasons, d.HumanRiskReason)
+	}
+	if err := SetHumanRisk(d, RiskHigh, "  ", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Risk.Reasons, []string{"agent one", "agent two"}) || d.HumanRiskReason != "" {
+		t.Fatalf("emptying: reasons %#v mark %q", d.Risk.Reasons, d.HumanRiskReason)
+	}
+}
+
+func TestSetHumanRiskStoresAReasonTheAgentGaveOnce(t *testing.T) {
+	d := NewEmpty()
+	d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"agent one", "agent two"}}
+	if err := SetHumanRisk(d, RiskHigh, "agent two", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Risk.Reasons, []string{"agent two", "agent one"}) || d.HumanRiskReason != "agent two" {
+		t.Fatalf("reasons %#v mark %q", d.Risk.Reasons, d.HumanRiskReason)
+	}
+}
+
+func TestSetHumanRiskAddsAVerdictWhereThereWasNone(t *testing.T) {
+	d := NewEmpty()
+	if err := SetHumanRisk(d, RiskUnknown, "", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Risk, &Risk{Tier: RiskUnknown}) || d.HumanRiskReason != "" {
+		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+}
+
+func TestSetHumanRiskClearsTheRiskAndTheMark(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"mine"}}, "mine"
+	if err := SetHumanRisk(d, "", "", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if d.Risk != nil || d.HumanRiskReason != "" {
+		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+	if err := SetHumanRisk(d, "", "", "fix"); err != ErrNoChange {
+		t.Fatalf("clearing nothing: %v, want ErrNoChange", err)
+	}
+}
+
+func TestSetHumanRiskReportsNoChange(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"mine", "agent"}}, "mine"
+	if err := SetHumanRisk(d, RiskHigh, "mine", "fix"); err != ErrNoChange {
+		t.Fatalf("err %v, want ErrNoChange", err)
+	}
+}
+
+func TestSetHumanRiskRefuses(t *testing.T) {
+	ten := make([]string, 10)
+	for i := range ten {
+		ten[i] = "agent reason " + string(rune('a'+i))
+	}
+	for _, c := range []struct {
+		name, tier, reason, want string
+		code                     refusal.Code
+	}{
+		{"a reason with no tier", "", "mine", "needs a tier", refusal.Input},
+		{"an unknown tier", "medium", "", "risk.tier", refusal.Input},
+		{"an eleventh reason", RiskHigh, "mine", "10 reasons", refusal.Input},
+		{"a line break", RiskNotHigh, "one\ntwo", "line break", refusal.Input},
+		{"a finding id", RiskNotHigh, "see f-001", "f-001", refusal.Markdown},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := NewEmpty()
+			if c.name == "an eleventh reason" {
+				d.Risk = &Risk{Tier: RiskHigh, Reasons: append([]string(nil), ten...)}
+			}
+			before := d.Risk
+			r := refusaltest.Want(t, SetHumanRisk(d, c.tier, c.reason, "the fix"), c.code)
+			if !strings.Contains(r.Message, c.want) || d.Risk != before || d.HumanRiskReason != "" {
+				t.Fatalf("message %q risk %#v mark %q", r.Message, d.Risk, d.HumanRiskReason)
+			}
+		})
+	}
+}
+
+// gadfly sends back the risk from loupe show --json on every later summary, so the human's reason survives as long as
+// its text is still among the reasons, and the mark goes with it when it is not.
+func TestSetContextKeepsTheMarkOnlyWhileItsReasonStays(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskNotHigh, Reasons: []string{"mine", "agent"}}, "mine"
+	echo := &Risk{Tier: RiskNotHigh, Reasons: []string{"mine", "agent"}}
+	if err := SetContext(d, Context{Risk: echo}, ByAgent); err != nil || d.HumanRiskReason != "mine" {
+		t.Fatalf("an echo dropped the mark: err %v mark %q", err, d.HumanRiskReason)
+	}
+	if err := SetContext(d, Context{}, ByHuman); err != nil || d.HumanRiskReason != "mine" {
+		t.Fatalf("a human call naming no risk dropped the mark: err %v mark %q", err, d.HumanRiskReason)
+	}
+	if err := SetContext(d, Context{Risk: &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}}, ByAgent); err != nil || d.HumanRiskReason != "" {
+		t.Fatalf("a risk without the reason kept the mark: err %v mark %q", err, d.HumanRiskReason)
+	}
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskNotHigh, Reasons: []string{"mine"}}, "mine"
+	if err := SetContext(d, Context{}, ByAgent); err != nil || d.HumanRiskReason != "" {
+		t.Fatalf("clearing the risk kept the mark: err %v mark %q", err, d.HumanRiskReason)
+	}
+}
+
+// A mark edited in by hand that names no reason marks nothing.
+func TestHumanReasonIsEmptyWhenItsTextIsNotAmongTheReasons(t *testing.T) {
+	d := NewEmpty()
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}, "gone"
+	if got := HumanReason(d); got != "" {
+		t.Fatalf("HumanReason = %q", got)
+	}
+	d.Risk = nil
+	if got := HumanReason(d); got != "" {
+		t.Fatalf("HumanReason with no risk = %q", got)
+	}
+}

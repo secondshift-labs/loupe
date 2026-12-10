@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -113,5 +114,38 @@ func TestShowTextPrintsTheReviewsContext(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("show's summary section lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+// gadfly sends back the risk from show --json on every later summary, so a reason the human wrote in review survives
+// it, and show --json carries that reason as a plain one: summary would refuse anything else in the risk.
+func TestAgentEchoOfShowKeepsTheHumansRiskReason(t *testing.T) {
+	home, dir := sendBackRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+		return draft.SetHumanRisk(d, draft.RiskNotHigh, "Only the docs build changes", "fix")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, env, _ := execIn(t, home, "", "show")
+	if code != 0 {
+		t.Fatalf("show: exit %d", code)
+	}
+	risk := env["risk"]
+	if !reflect.DeepEqual(risk, map[string]any{"tier": "not-high", "reasons": []any{"Only the docs build changes"}}) {
+		t.Fatalf("show risk %#v", risk)
+	}
+	if _, ok := env["humanRiskReason"]; ok {
+		t.Fatalf("show --json carries the mark: %v", env)
+	}
+	echo, err := json.Marshal(map[string]any{"summary": "Again.", "risk": risk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, s := runWithStdin(t, home, string(echo), "summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"); code != 0 {
+		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
+	}
+	d, err := draft.Load(dir)
+	if err != nil || d.Risk.Tier != draft.RiskNotHigh || draft.HumanReason(d) != "Only the docs build changes" {
+		t.Fatalf("the echo lost the human's edit: risk %#v mark %q err %v", d.Risk, d.HumanRiskReason, err)
 	}
 }

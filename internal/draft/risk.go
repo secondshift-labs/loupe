@@ -2,6 +2,7 @@ package draft
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -93,5 +94,55 @@ func SetContext(d *Draft, c Context, by string) error {
 		}
 	}
 	d.Lenses, d.Risk = lenses, risk
+	d.HumanRiskReason = HumanReason(d)
+	return nil
+}
+
+// HumanReason is the reason the human wrote in review, or "" when the risk no longer holds it.
+func HumanReason(d *Draft) string {
+	if d.Risk == nil || d.HumanRiskReason == "" || !slices.Contains(d.Risk.Reasons, d.HumanRiskReason) {
+		return ""
+	}
+	return d.HumanRiskReason
+}
+
+// SetHumanRisk stores the tier the human picked in review, or clears the risk when tier is "", with the human's own
+// reason first and the agent's after it in their order. fix is the refusals' fix.
+func SetHumanRisk(d *Draft, tier, reason, fix string) error {
+	reason = strings.TrimSpace(reason)
+	if tier == "" {
+		if reason != "" {
+			return refusal.New(refusal.Input, "a reason needs a tier", "pick a tier, or empty your reason to clear the risk")
+		}
+		if d.Risk == nil {
+			return ErrNoChange
+		}
+		d.Risk, d.HumanRiskReason = nil, ""
+		return nil
+	}
+	var reasons []string
+	if reason != "" {
+		reasons = append(reasons, reason)
+	}
+	if d.Risk != nil {
+		mine := HumanReason(d)
+		for _, r := range d.Risk.Reasons {
+			if r != mine && r != reason {
+				reasons = append(reasons, r)
+			}
+		}
+	}
+	if len(reasons) > maxRiskReasons {
+		return refusal.New(refusal.Input, fmt.Sprintf("the risk already holds %d reasons, the most it can", maxRiskReasons),
+			"leave your reason empty, or drop one with loupe summary --by human")
+	}
+	risk, err := CheckRisk(&Risk{Tier: tier, Reasons: reasons}, fix)
+	if err != nil {
+		return err
+	}
+	if d.Risk != nil && reflect.DeepEqual(risk, d.Risk) && reason == HumanReason(d) {
+		return ErrNoChange
+	}
+	d.Risk, d.HumanRiskReason = risk, reason
 	return nil
 }

@@ -108,8 +108,10 @@ func HumanReason(d *Draft) string {
 }
 
 // SetHumanRisk stores the tier the human picked in review, or clears the risk when tier is "", with the human's own
-// reason first and the agent's after it in their order. fix is the refusals' fix.
-func SetHumanRisk(d *Draft, tier, reason, fix string) error {
+// reason first and the agent's after it in their order. replace is the command, with the run named, that replaces the
+// agent's reasons, which the refusals' fixes offer since the editor cannot change them.
+func SetHumanRisk(d *Draft, tier, reason, replace string) error {
+	fix := "edit your reason, or replace the agent's with " + replace
 	reason = strings.TrimSpace(reason)
 	if tier == "" {
 		if reason != "" {
@@ -147,10 +149,10 @@ func SetHumanRisk(d *Draft, tier, reason, fix string) error {
 		reasons = append(reasons, agent...)
 	}
 	if len(reasons) > maxRiskReasons {
-		fix := "leave your reason empty, or drop one with loupe summary --by human --from -"
+		fix := "leave your reason empty, or drop one with " + replace
 		if d.Risk == nil || d.Risk.Tier != tier {
 			// A new tier needs the human's reason, so emptying it is no way out.
-			fix = "drop one of the agent's reasons with loupe summary --by human --from -"
+			fix = "drop one of the agent's reasons with " + replace
 		}
 		return refusal.New(refusal.Input, fmt.Sprintf("the risk already holds %d reasons, the most it can", maxRiskReasons), fix)
 	}

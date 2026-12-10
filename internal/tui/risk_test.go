@@ -429,7 +429,7 @@ func TestRiskEditorPointsABadAgentReasonAtSummary(t *testing.T) {
 	writeDraftAsIs(t, dir, d)
 	m := newModel(t, dir)
 	pressKeys(t, m, "r", "enter")
-	if !m.riskEditing || !strings.Contains(m.notice, "loupe summary --by human --from -") {
+	if !m.riskEditing || !strings.Contains(m.notice, "loupe summary --run "+m.runRef()+" --by human --from -") {
 		t.Fatalf("editing %v notice %q", m.riskEditing, m.notice)
 	}
 }

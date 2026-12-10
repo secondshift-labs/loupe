@@ -343,8 +343,8 @@ func TestSetHumanRiskAtTheLimitPointsAtDroppingAReason(t *testing.T) {
 	}
 	d := NewEmpty()
 	d.Risk = &Risk{Tier: RiskHigh, Reasons: ten}
-	r := refusaltest.Want(t, SetHumanRisk(d, RiskNotHigh, "mine", "fix"), refusal.Input)
-	if strings.Contains(r.Fix, "empty") || !strings.Contains(r.Fix, "loupe summary --by human --from -") {
+	r := refusaltest.Want(t, SetHumanRisk(d, RiskNotHigh, "mine", "loupe summary --run o/r#1 --by human --from -"), refusal.Input)
+	if strings.Contains(r.Fix, "empty") || !strings.Contains(r.Fix, "loupe summary --run o/r#1 --by human --from -") {
 		t.Fatalf("fix %q", r.Fix)
 	}
 }

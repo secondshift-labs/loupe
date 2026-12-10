@@ -378,6 +378,10 @@ func TestLoadReadsAnOlderNotHighAsLow(t *testing.T) {
 	if want := (&Risk{Tier: RiskLow, Reasons: []string{"Only docs"}}); !reflect.DeepEqual(d.Risk, want) || HumanReason(d) != "Only docs" {
 		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
+	// loupe show --json reports the schema beside the tier, and low is a schema 12 tier.
+	if d.Schema != SchemaVersion {
+		t.Fatalf("schema %d after reading not-high as low, want %d", d.Schema, SchemaVersion)
+	}
 	if _, err := Mutate(dir, "summary", nil, noEnv, func(d *Draft) error { d.Summary = "s"; return nil }); err != nil {
 		t.Fatal(err)
 	}

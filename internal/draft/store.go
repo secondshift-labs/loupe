@@ -48,8 +48,9 @@ func Load(dir string) (*Draft, error) {
 			d.ChangedIn[f.ID] = d.Version
 		}
 	}
+	// low is a schema 12 tier, so the draft reads as 12, which loupe show --json reports beside it.
 	if d.Schema < 12 && d.Risk != nil && d.Risk.Tier == riskNotHigh {
-		d.Risk.Tier = RiskLow
+		d.Risk.Tier, d.Schema = RiskLow, schemaVersion
 	}
 	return &d, nil
 }

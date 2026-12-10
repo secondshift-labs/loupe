@@ -123,6 +123,9 @@ func SetHumanRisk(d *Draft, tier, reason, fix string) error {
 	}
 	// An agent's echo MAY have moved the human's reason down; saving it unchanged leaves the order as it is.
 	if d.Risk != nil && d.Risk.Tier == tier && reason == HumanReason(d) {
+		if _, err := CheckRisk(d.Risk, fix); err != nil {
+			return err
+		}
 		return ErrNoChange
 	}
 	var reasons []string

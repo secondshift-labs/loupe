@@ -300,3 +300,12 @@ func TestSetHumanRiskUnchangedIsNoChangeWhateverTheOrder(t *testing.T) {
 		t.Fatalf("err %v, reasons %#v", err, d.Risk.Reasons)
 	}
 }
+
+// A draft edited by hand can hold a reason the checks refuse; an unchanged save still says so rather than closing.
+func TestSetHumanRiskUnchangedStillChecksTheStoredRisk(t *testing.T) {
+	d := NewEmpty()
+	d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"see f-001"}}
+	if r := refusaltest.Want(t, SetHumanRisk(d, RiskHigh, "", "fix"), refusal.Markdown); !strings.Contains(r.Message, "f-001") {
+		t.Fatalf("message %q", r.Message)
+	}
+}

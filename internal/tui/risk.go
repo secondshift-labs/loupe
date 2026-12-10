@@ -61,14 +61,17 @@ func (m *Model) openRisk() tea.Cmd {
 func (m *Model) focusRisk(reason bool) tea.Cmd {
 	m.riskOnReason = reason
 	if reason {
-		return m.riskReason.Focus()
+		cmd := m.riskReason.Focus()
+		m.sizeRisk()
+		return cmd
 	}
 	m.riskReason.Blur()
 	return nil
 }
 
+// closeRisk closes the editor and its notice: a refusal's fix speaks of the editor.
 func (m *Model) closeRisk() {
-	m.riskEditing = false
+	m.riskEditing, m.notice = false, ""
 	m.riskReason.Blur()
 }
 
@@ -79,9 +82,7 @@ func (m *Model) riskTyping() bool { return m.riskEditing && m.riskOnReason }
 func (m *Model) updateRisk(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
-		// A refusal's fix speaks of the editor, so it goes with it.
 		m.closeRisk()
-		m.notice = ""
 		return nil
 	case "enter":
 		return m.saveRisk()
@@ -172,6 +173,11 @@ func (m *Model) sizeRisk() {
 	width, _ := style.PaneInner(m.width, 0)
 	m.riskReason.SetWidth(max(1, width))
 	m.riskReason.MaxHeight = 1
+	m.riskReason.SetHeight(1)
+	// The input fills its viewport only in Update, and scrolls to the caret's row against that content.
+	if m.riskReason.Focused() {
+		m.riskReason, _ = m.riskReason.Update(nil)
+	}
 }
 
 // riskView is the editor's pane under the findings. The picked tier is bracketed as well as colored, and the top

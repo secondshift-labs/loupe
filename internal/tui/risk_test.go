@@ -378,7 +378,8 @@ func TestRiskReasonShowsItsCaretRow(t *testing.T) {
 	})
 	m := modelOf(t, dir, utf8Env, 60, 30)
 	pressKeys(t, m, "r", "tab")
-	if view := m.View().Content; !strings.Contains(view, "tail") {
+	view := m.View().Content
+	if editor := view[strings.Index(view, "─ Risk "):]; !strings.Contains(editor, "tail") {
 		t.Fatalf("the caret's row is not shown:\n%s", view)
 	}
 }
@@ -390,5 +391,24 @@ func TestRiskEditorEscClearsItsRefusal(t *testing.T) {
 	pressKeys(t, m, "enter", "esc")
 	if m.notice != "" {
 		t.Fatalf("notice %q", m.notice)
+	}
+}
+
+// An unchanged save after a stale one closes the editor, and the stale notice, whose fix speaks of it, goes with it.
+func TestRiskEditorUnchangedSaveClearsAStaleNotice(t *testing.T) {
+	dir := riskFixture(t)
+	m := newModel(t, dir)
+	pressKeys(t, m, "r")
+	outside(t, dir, func(d *draft.Draft) error {
+		d.Risk.Reasons = []string{"Touches the signing token", "Changes how code is deployed"}
+		return nil
+	})
+	pressKeys(t, m, "enter")
+	if !strings.Contains(m.notice, "changed") {
+		t.Fatalf("notice %q", m.notice)
+	}
+	pressKeys(t, m, "enter")
+	if m.riskEditing || m.notice != "" {
+		t.Fatalf("editing %v notice %q", m.riskEditing, m.notice)
 	}
 }

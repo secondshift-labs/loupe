@@ -220,3 +220,12 @@ func TestShiftComparesTheSection(t *testing.T) {
 		t.Fatalf("Shift into another function = %d, true; want false", offset)
 	}
 }
+
+func TestShiftRefusesAChangedMode(t *testing.T) {
+	const hunk = "--- a/s.sh\n+++ b/s.sh\n@@ -1,2 +1,2 @@\n #!/bin/sh\n-old\n+new\n"
+	old := mustParse(t, "diff --git a/s.sh b/s.sh\n"+hunk)
+	executable := mustParse(t, "diff --git a/s.sh b/s.sh\nold mode 100644\nnew mode 100755\n"+hunk)
+	if offset, ok := executable.Shift(old, "s.sh", "RIGHT", 2); ok {
+		t.Fatalf("Shift across a mode change = %d, true; want false", offset)
+	}
+}

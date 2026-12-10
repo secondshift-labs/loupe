@@ -278,7 +278,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		if newest > 0 && newestTarget.Viewer != viewer {
 			return refusal.New(refusal.Viewer,
 				fmt.Sprintf("round %d was decided as %q, not %q, so its decisions cannot be carried", newest, newestTarget.Viewer, viewer),
-				"capture with the account that decided the round, or loupe capture "+canonical+" to review afresh")
+				"sign in as "+newestTarget.Viewer+" and run loupe capture "+canonical+" --carry again, or loupe capture "+canonical+" to review afresh")
 		}
 		var release func() error
 		if carryDir, release, err = carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv); err != nil {

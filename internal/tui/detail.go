@@ -1029,6 +1029,8 @@ func (m *Model) editorRows() int {
 		return len(m.editView())
 	case m.rewriting:
 		return len(m.rewriteView())
+	case m.riskEditing:
+		return len(m.riskView())
 	}
 	return 0
 }

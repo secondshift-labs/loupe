@@ -70,6 +70,7 @@ func (publishUI) helpSections(g GlyphSet) map[view]helpSection {
 			{upDown, "move", "k/j"},
 			{"enter", "open the finding", ""},
 			{"tab", "expand or collapse the summary", ""},
+			{"r", "edit the risk verdict; enter saves, esc cancels", ""},
 			{"o", "open the pull request in the browser", ""},
 			{"p", "publish once the review is ready", ""},
 			{"ctrl+r", "reload the draft from disk", ""},
@@ -110,15 +111,12 @@ func fileDiffHelp(g GlyphSet) helpSection {
 }
 
 func (publishUI) listHints(m *Model) []style.Hint {
-	return []style.Hint{
-		{Key: m.arrows(m.glyphs.Up, m.glyphs.Down), Verb: "move", Role: style.RoleNav},
-		{Key: "enter", Verb: "open", Role: style.RoleNav},
-		{Key: "tab", Verb: "summary", Role: style.RoleNav},
+	return append(m.overviewNav(), []style.Hint{
 		m.openHint(),
 		m.endHint("publish"),
 		{Key: "?", Verb: "help", Role: style.RoleHelp},
 		{Key: "q", Verb: "quit", Role: style.RoleHelp},
-	}
+	}...)
 }
 
 func (publishUI) detailHints(m *Model, f draft.Finding) []style.Hint {
@@ -241,6 +239,7 @@ func (applyUI) helpSections(g GlyphSet) map[view]helpSection {
 			{upDown, "move", "k/j"},
 			{"enter", "open the finding", ""},
 			{"tab", "expand or collapse the summary", ""},
+			{"r", "edit the risk verdict; enter saves, esc cancels", ""},
 			{"p", "return the decisions to the agent, with a closing note if you like", ""},
 			{"ctrl+r", "reload the draft from disk", ""},
 		}},
@@ -265,14 +264,11 @@ func (applyUI) helpSections(g GlyphSet) map[view]helpSection {
 }
 
 func (applyUI) listHints(m *Model) []style.Hint {
-	return []style.Hint{
-		{Key: m.arrows(m.glyphs.Up, m.glyphs.Down), Verb: "move", Role: style.RoleNav},
-		{Key: "enter", Verb: "open", Role: style.RoleNav},
-		{Key: "tab", Verb: "summary", Role: style.RoleNav},
+	return append(m.overviewNav(), []style.Hint{
 		m.endHint("return to " + m.applier()),
 		{Key: "?", Verb: "help", Role: style.RoleHelp},
 		{Key: "q", Verb: "quit", Role: style.RoleHelp},
-	}
+	}...)
 }
 
 func (applyUI) detailHints(m *Model, f draft.Finding) []style.Hint {

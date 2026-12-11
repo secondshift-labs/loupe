@@ -146,6 +146,13 @@ type Model struct {
 	rewriteFocus  rewriteField
 	rewriteRev    int
 	rewriteOpened []openedText
+	// riskEditing is true while the risk editor is open on the overview. riskPick indexes riskChoices, riskOnReason
+	// says the reason has the keys, and riskOpened is what the editor stands on.
+	riskEditing  bool
+	riskPick     int
+	riskOnReason bool
+	riskReason   textarea.Model
+	riskOpened   riskShown
 	// keptRewrites holds, per finding, text the human left in the editor with esc. It lives only as long as the program.
 	keptRewrites map[string]keptRewrite
 	glamour      *glamour.TermRenderer
@@ -356,7 +363,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // pollHeld is true while redrawing would move something the human is writing or confirming.
 func (m *Model) pollHeld() bool {
-	return m.noting || m.picking || m.editing || m.rewriting || m.sending || (m.view != viewList && m.view != viewDetail && m.view != viewStart)
+	return m.noting || m.picking || m.editing || m.rewriting || m.riskEditing || m.sending || (m.view != viewList && m.view != viewDetail && m.view != viewStart)
 }
 
 func (m *Model) schedulePoll() tea.Cmd {
@@ -399,15 +406,8 @@ func (m *Model) reload() (string, error) {
 		return "", nil
 	}
 	changed := changeNotice(m.draft, d, "")
-	id, offset := "", m.body.YOffset()
-	if len(m.order) > 0 {
-		id = m.order[m.cursor].ID
-	}
-	m.setDraft(d)
-	if j := orderedIndex(m.order, id); j >= 0 {
-		m.cursor = j
-	}
-	m.cursor = max(min(m.cursor, len(m.order)-1), 0)
+	offset := m.body.YOffset()
+	m.setDraftKeepingCursor(d)
 	if m.view == viewDetail {
 		if err := m.refreshDetail(); err != nil {
 			return "", err
@@ -503,6 +503,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.rewriting {
 			return m, m.typeRewrite(msg)
 		}
+		if m.riskTyping() {
+			return m, m.typeRisk(msg)
+		}
 		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -541,7 +544,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		// The label picker behind e takes no text, so it folds like any other screen.
-		if !m.noting && !m.rewriting && !m.confirmTyping() {
+		if !m.noting && !m.rewriting && !m.riskTyping() && !m.confirmTyping() {
 			msg = foldLetter(msg)
 		}
 		if tooSmall(m.width, m.height) {
@@ -577,6 +580,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.rewriting {
 			return m, m.updateRewrite(msg)
+		}
+		if m.riskEditing {
+			return m, m.updateRisk(msg)
 		}
 		if m.help {
 			m.updateHelp(msg)
@@ -665,6 +671,9 @@ func (m *Model) layout() error {
 	if m.rewriting {
 		m.sizeRewrite()
 	}
+	if m.riskEditing {
+		m.sizeRisk()
+	}
 	switch m.view {
 	case viewDetail:
 		return m.refreshDetail()
@@ -677,6 +686,20 @@ func (m *Model) layout() error {
 // setDraft takes a freshly loaded draft and rebuilds the order every surface reads, so the two can never disagree.
 func (m *Model) setDraft(d *draft.Draft) {
 	m.draft, m.version, m.order = d, d.Version, draft.Ordered(d)
+}
+
+// setDraftKeepingCursor is setDraft with the list's selection kept on the finding it was on, since another process
+// can add a finding that sorts ahead of it.
+func (m *Model) setDraftKeepingCursor(d *draft.Draft) {
+	id := ""
+	if len(m.order) > 0 {
+		id = m.order[m.cursor].ID
+	}
+	m.setDraft(d)
+	if j := orderedIndex(m.order, id); j >= 0 {
+		m.cursor = j
+	}
+	m.cursor = max(min(m.cursor, len(m.order)-1), 0)
 }
 
 // Decide applies fn to the finding as displayed and reports whether it was recorded. A refusal reloads the draft and

@@ -33,6 +33,8 @@ func (m *Model) updateList(msg tea.KeyPressMsg) tea.Cmd {
 		return m.fail(m.openFinding(m.order[m.cursor].ID))
 	case "ctrl+r":
 		return m.checkDraft(true)
+	case "r":
+		return m.openRisk()
 	default:
 		cmd, _ := m.ui.listKey(m, msg.String())
 		return cmd
@@ -527,11 +529,20 @@ func (m *Model) contextLines(width int) []string {
 	out := []string{""}
 	if r := d.Risk; r != nil {
 		out = append(out, head("risk")+s.RiskTone(r.Tier).Render(render.ForDisplay(render.OneLine(r.Tier))))
+		mine := draft.HumanReason(d)
 		for _, reason := range r.Reasons {
+			// The human's mark sits in the label column, which no reason's text reaches, so an agent cannot write it.
+			lead := pad
+			if mine != "" && reason == mine {
+				lead, mine = m.youLabel(label), ""
+			}
 			wrapped := strings.Split(s.Wrap(render.ForDisplay(s.Bullet()+" "+render.OneLine(reason)), room, "  "), "\n")
 			wrapped[0] = strings.TrimPrefix(wrapped[0], "  ")
-			for _, w := range wrapped {
-				out = append(out, pad+s.Text().Render(w))
+			for n, w := range wrapped {
+				if n > 0 {
+					lead = pad
+				}
+				out = append(out, lead+s.Text().Render(w))
 			}
 		}
 	}
@@ -549,6 +560,12 @@ func (m *Model) contextLines(width int) []string {
 		}
 	}
 	return out
+}
+
+// youLabel is the human's author chip, as a note thread draws it, padded to the context's label column.
+func (m *Model) youLabel(width int) string {
+	chip := m.styles.Speaker("you", true)
+	return chip + strings.Repeat(" ", max(0, width-style.Width(chip)))
 }
 
 // collapsedSummary is the summary's first line, marked when more follows. A run with a risk leads with its tier, the
@@ -569,6 +586,9 @@ func (m *Model) collapsedSummary(full []string, width int) []string {
 func (m *Model) listFooter() []string {
 	if m.noting {
 		return m.detailFooter()
+	}
+	if m.riskEditing {
+		return m.riskFooter()
 	}
 	return m.keys(groupHints(m.listHints())...)
 }
@@ -636,6 +656,9 @@ func (m *Model) listView() string {
 	body = append(body, m.styles.Pane(findings)...)
 	if m.noting {
 		body = append(body, m.noteView()...)
+	}
+	if m.riskEditing {
+		body = append(body, m.riskView()...)
 	}
 	return m.shell(body, footer)
 }

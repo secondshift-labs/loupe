@@ -678,8 +678,16 @@ func printShow(deps Deps, ref run.Ref, target run.Target, d *draft.Draft, dispos
 	// The review window sends a human here when its summary pane clips, so the context the pane holds is printed too.
 	if r := d.Risk; r != nil {
 		fmt.Fprintf(&b, "%s\n", s.Wrap("risk "+oneLine(r.Tier), width, "  "))
+		mine := draft.HumanReason(d)
 		for _, reason := range r.Reasons {
-			fmt.Fprintf(&b, "%s\n", s.Wrap("- "+oneLine(reason), width, "    "))
+			// The human's line takes the bullet's place, which every other reason starts with, so no reason's text can
+			// pass for it.
+			line := "- " + oneLine(reason)
+			if mine != "" && reason == mine {
+				line, mine = "human: "+oneLine(reason), ""
+			}
+			// Later lines start past the bullet's column too, so a wrap cannot put an agent's "human:" where the mark sits.
+			fmt.Fprintf(&b, "    %s\n", strings.TrimPrefix(s.Wrap(line, width, "      "), "      "))
 		}
 	}
 	if len(d.Lenses) > 0 {

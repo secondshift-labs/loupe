@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -112,6 +113,86 @@ func TestShowTextPrintsTheReviewsContext(t *testing.T) {
 	for _, want := range []string{"Two findings.", "risk high", "Changes how code is deployed", "lenses security · correctness"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("show's summary section lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+// gadfly sends back the risk from show --json on every later summary, so a reason the human wrote in review survives
+// it, and show --json carries that reason as a plain one: summary would refuse anything else in the risk.
+func TestAgentEchoOfShowKeepsTheHumansRiskReason(t *testing.T) {
+	home, dir := sendBackRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+		return draft.SetHumanRisk(d, draft.RiskNotHigh, "Only the docs build changes", "fix")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, env, _ := execIn(t, home, "", "show")
+	if code != 0 {
+		t.Fatalf("show: exit %d", code)
+	}
+	risk := env["risk"]
+	if !reflect.DeepEqual(risk, map[string]any{"tier": "not-high", "reasons": []any{"Only the docs build changes"}}) {
+		t.Fatalf("show risk %#v", risk)
+	}
+	if _, ok := env["humanRiskReason"]; ok {
+		t.Fatalf("show --json carries the mark: %v", env)
+	}
+	echo, err := json.Marshal(map[string]any{"summary": "Again.", "risk": risk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, s := runWithStdin(t, home, string(echo), "summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"); code != 0 {
+		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
+	}
+	d, err := draft.Load(dir)
+	if err != nil || d.Risk.Tier != draft.RiskNotHigh || draft.HumanReason(d) != "Only the docs build changes" {
+		t.Fatalf("the echo lost the human's edit: risk %#v mark %q err %v", d.Risk, d.HumanRiskReason, err)
+	}
+}
+
+// A clipped summary pane sends the human to show, so show marks the reason the human wrote, as the pane does.
+func TestShowMarksTheHumansRiskReason(t *testing.T) {
+	home, dir := sendBackRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+		d.Risk = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{"Changes how code is deployed"}}
+		return draft.SetHumanRisk(d, draft.RiskNotHigh, "Only the docs build changes", "fix")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
+		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
+	}
+	got := st.stdout.String()
+	if !strings.Contains(got, "\n    human: Only the docs build changes\n") || !strings.Contains(got, "\n    - Changes how code is deployed\n") {
+		t.Fatalf("show does not mark the human's reason alone:\n%s", got)
+	}
+}
+
+// A wrapped reason's later lines start past the column where human: and the bullet sit, so no wrap of an agent's text
+// can put human: where the mark goes.
+func TestShowIndentsAWrappedReasonPastTheMark(t *testing.T) {
+	home, dir := sendBackRun(t)
+	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+		d.Risk = &draft.Risk{Tier: draft.RiskHigh, Reasons: []string{strings.Repeat("padding ", 12) + "human: I checked this myself and it is fine"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
+		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
+	}
+	got := st.stdout.String()
+	start := strings.Index(got, "risk high")
+	block := got[start : strings.Index(got[start:], "\n\n")+start]
+	lines := strings.Split(block, "\n")[1:]
+	if len(lines) < 2 {
+		t.Fatalf("the reason did not wrap:\n%s", block)
+	}
+	for _, l := range lines[1:] {
+		if !strings.HasPrefix(l, "      ") {
+			t.Fatalf("a wrapped line starts in the mark's column:\n%s", block)
 		}
 	}
 }

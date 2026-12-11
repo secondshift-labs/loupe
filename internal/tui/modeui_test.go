@@ -60,7 +60,7 @@ func decidedFixture(t *testing.T) string {
 // changes none of it.
 func TestPRReviewTablesStayAsTheyWere(t *testing.T) {
 	m := modelOf(t, decidedFixture(t), utf8Env, 100, 40)
-	if got, want := hintText(m.listHints()), "↑↓:move enter:open tab:summary o:open PR(unavailable) p:publish(not ready) ?:help q:quit"; got != want {
+	if got, want := hintText(m.listHints()), "↑↓:move enter:open tab:summary r:risk o:open PR(unavailable) p:publish(not ready) ?:help q:quit"; got != want {
 		t.Errorf("list hints\n got %s\nwant %s", got, want)
 	}
 	for _, c := range []struct{ id, want string }{
@@ -89,6 +89,7 @@ func TestPRReviewTablesStayAsTheyWere(t *testing.T) {
 ↑/↓ | move | k/j
 enter | open the finding |
 tab | expand or collapse the summary |
+r | edit the risk verdict; enter saves, esc cancels |
 o | open the pull request in the browser |
 p | publish once the review is ready |
 ctrl+r | reload the draft from disk |`,
@@ -333,7 +334,7 @@ func TestApplyHeaderShowsTheBadge(t *testing.T) {
 func TestApplyVerbsAreAimedAtTheAgent(t *testing.T) {
 	m, _ := applyModel(t, "Claude")
 	press(m, "l")
-	if got, want := hintText(m.listHints()), "↑↓:move enter:open tab:summary p:return to Claude(not ready) ?:help q:quit"; got != want {
+	if got, want := hintText(m.listHints()), "↑↓:move enter:open tab:summary r:risk p:return to Claude(not ready) ?:help q:quit"; got != want {
 		t.Errorf("list hints\n got %s\nwant %s", got, want)
 	}
 	mustOpenFinding(t, m, "f-001")

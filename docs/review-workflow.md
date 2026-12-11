@@ -43,6 +43,8 @@ The agent then sets a summary with `loupe summary`. The summary is for you. It s
 
 `←` and `→` open the previous and next finding, as do `[` and `]`, and `n` opens the next. A letter works in either case outside a text input, so caps lock changes nothing.
 
+The summary shows the agent's risk verdict, when it gave one: a tier and its reasons. The published review shows the tier as a gauge under your name, so you can change it. In the list, `r` opens the risk editor. Pick `high`, `not-high`, `unknown` or `none`, which clears the risk, and, after `tab`, write one reason of your own. A new tier needs your reason, since the agent's reasons explain its own tier. `enter` saves, and your reason goes first, marked `you`. The agent's reasons stay, and an agent that sends the risk back on a later `loupe summary` keeps your edit. This works on a local run too.
+
 On a local run, which the agent captured with `loupe capture --changed`, `--files` or `--no-files`, a finding can carry a proposal: the change the agent makes if you accept it. A finding can instead carry two or three options, each with its own proposal and one marked recommended. A finding with neither is a question. The header carries a `local · returns to <applier>` badge, so the run never reads as a pull request review. Review opens on a start screen with the summary and the number of findings to decide, `enter` starts at the first pending one, and each decision opens the next pending one. The keys there are these:
 
 | Key | What it does |

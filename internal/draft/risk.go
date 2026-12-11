@@ -80,7 +80,7 @@ type Context struct {
 func SetContext(d *Draft, c Context, by string) error {
 	const fix = "see loupe summary --help for the input shape"
 	setLenses, setRisk := c.SetLenses || by != ByHuman, c.SetRisk || by != ByHuman
-	lenses, risk := d.Lenses, d.Risk
+	lenses, risk, mine := d.Lenses, d.Risk, HumanReason(d)
 	var err error
 	if setLenses {
 		if lenses, err = NormalizeLenses(c.Lenses, "lenses", fix); err != nil {
@@ -92,6 +92,79 @@ func SetContext(d *Draft, c Context, by string) error {
 			return err
 		}
 	}
-	d.Lenses, d.Risk = lenses, risk
+	// The mark is read against the risk before the call too, so a summary that brings back its text cannot revive a
+	// stale one.
+	d.Lenses, d.Risk, d.HumanRiskReason = lenses, risk, mine
+	d.HumanRiskReason = HumanReason(d)
+	return nil
+}
+
+// HumanReason is the reason the human wrote in review, or "" when the risk no longer holds it.
+func HumanReason(d *Draft) string {
+	if d.Risk == nil || d.HumanRiskReason == "" || !slices.Contains(d.Risk.Reasons, d.HumanRiskReason) {
+		return ""
+	}
+	return d.HumanRiskReason
+}
+
+// SetHumanRisk stores the tier the human picked in review, or clears the risk when tier is "", with the human's own
+// reason first and the agent's after it in their order. replace is the command, with the run named, that replaces the
+// agent's reasons, which the refusals' fixes offer since the editor cannot change them.
+func SetHumanRisk(d *Draft, tier, reason, replace string) error {
+	fix := "edit your reason, or replace the agent's with " + replace
+	reason = strings.TrimSpace(reason)
+	if tier == "" {
+		if reason != "" {
+			return refusal.New(refusal.Input, "a reason needs a tier", "pick a tier, or empty your reason to clear the risk")
+		}
+		if d.Risk == nil {
+			return ErrNoChange
+		}
+		d.Risk, d.HumanRiskReason = nil, ""
+		return nil
+	}
+	// An agent's echo MAY have moved the human's reason down; saving it unchanged leaves the order as it is.
+	if d.Risk != nil && d.Risk.Tier == tier && reason == HumanReason(d) {
+		if _, err := CheckRisk(d.Risk, fix); err != nil {
+			return err
+		}
+		return ErrNoChange
+	}
+	var reasons []string
+	if reason != "" {
+		reasons = append(reasons, reason)
+	}
+	if d.Risk != nil {
+		// Only the first copy of each is dropped: an agent MAY give the same text twice, and only one copy is the human's.
+		agent := slices.Clone(d.Risk.Reasons)
+		drops := []string{HumanReason(d)}
+		if reason != drops[0] {
+			drops = append(drops, reason)
+		}
+		for _, drop := range drops {
+			if i := slices.Index(agent, drop); drop != "" && i >= 0 {
+				agent = slices.Delete(agent, i, i+1)
+			}
+		}
+		reasons = append(reasons, agent...)
+	}
+	if len(reasons) > maxRiskReasons {
+		fix := "leave your reason empty, or drop one with " + replace
+		if d.Risk == nil || d.Risk.Tier != tier {
+			// A new tier needs the human's reason, so emptying it is no way out.
+			fix = "drop one of the agent's reasons with " + replace
+		}
+		return refusal.New(refusal.Input, fmt.Sprintf("the risk already holds %d reasons, the most it can", maxRiskReasons), fix)
+	}
+	risk, err := CheckRisk(&Risk{Tier: tier, Reasons: reasons}, fix)
+	if err != nil {
+		return err
+	}
+	// The agent's reasons explain the agent's tier, so a new tier needs the human's own reason ahead of them.
+	if reason == "" && (d.Risk == nil || d.Risk.Tier != tier) {
+		return refusal.New(refusal.Input, "a new tier needs your reason: the agent's reasons explain its own tier",
+			"write why in your reason, keep the tier, or pick none to clear the risk")
+	}
+	d.Risk, d.HumanRiskReason = risk, reason
 	return nil
 }

@@ -453,7 +453,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		fmt.Sprintf("loupe summary --run %s --from <file> --expect-findings <n> --json", ref),
 		fmt.Sprintf("then the human runs: loupe review %s", ref),
 	}
-	if carried != nil {
+	if carried != nil && (len(empty.Findings) > 0 || empty.Summary != "") {
 		// The findings and summary came with the draft; what is left is the human's.
 		next = []string{fmt.Sprintf("the human runs: loupe review %s, decides what came back, and publishes with p", ref)}
 	}

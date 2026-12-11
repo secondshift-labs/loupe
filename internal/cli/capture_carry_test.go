@@ -146,8 +146,13 @@ func TestCaptureCarryKeepsTheReviewerOfTheFindings(t *testing.T) {
 		t.Fatalf("capture exit %d: %s", code, s.stdout.String())
 	}
 	rebase(t, f)
-	if code, s := f.capture(t, nil, "--carry", "--json"); code != 0 {
+	code, s := f.capture(t, nil, "--carry", "--json")
+	if code != 0 {
 		t.Fatalf("capture --carry exit %d: %s", code, s.stdout.String())
+	}
+	// Round 1 has no findings, so the agent still has the review to file.
+	if next := fmt.Sprint(decodeOne(t, s.stdout.Bytes())["next"]); !strings.Contains(next, "loupe add") {
+		t.Errorf("next %s after carrying an empty round; want the agent's steps", next)
 	}
 	target, err := run.LoadTarget(run.RunDir(f.home, "o", "r", 7, 2))
 	if err != nil || target.Source != "gadfly@4.1.0" || target.Model != "anthropic/claude-opus-5-5" {

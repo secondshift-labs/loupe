@@ -15,10 +15,10 @@ import (
 const (
 	// NoAutoEnv, when set, keeps the lookup and the warnings and installs nothing in the background.
 	NoAutoEnv = "LOUPE_NO_AUTO_UPDATE"
-	// inFlight is how long a background update may still be at work. Within it no command starts a second one, and
+	// InFlight is how long a background update may still be at work. Within it no command starts a second one, and
 	// none says that the first did not end. An update waits a minute at most for the install lock, downloads one
 	// archive and sets up the plugins, so it ends well inside this.
-	inFlight = 30 * time.Minute
+	InFlight = 30 * time.Minute
 	// logLimit is the size past which update.log is cut to nothing before a background update starts.
 	logLimit = 1 << 20
 )
@@ -140,7 +140,7 @@ func (e Env) start(ctx context.Context, version string, startFn func(string, []s
 	}
 	defer release()
 	st := readState(e.Root)
-	if b := st.Background; st.skips(version) || b != nil && b.Outcome == "" && e.now().Sub(b.StartedAt) < inFlight {
+	if b := st.Background; st.skips(version) || b != nil && b.Outcome == "" && e.now().Sub(b.StartedAt) < InFlight {
 		return false
 	}
 	log := LogPath(e.Root)
@@ -186,7 +186,7 @@ func (e Env) ended(b Background) (line string, over bool) {
 	case b.Outcome != "":
 		// The old binary, in a command that ran through the swap. The record waits for the new binary, which says it.
 		return "", false
-	case e.now().Sub(b.StartedAt) < inFlight:
+	case e.now().Sub(b.StartedAt) < InFlight:
 		return "", false
 	case e.Version == b.To:
 		return fmt.Sprintf("loupe updated itself from %s to %s, but did not say how its plugin step ended; run loupe update, which sets up the plugins again, or read %s", b.From, b.To, log), true

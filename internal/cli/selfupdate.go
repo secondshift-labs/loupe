@@ -97,6 +97,12 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 		return err
 	}
 	background, _ := cmd.Flags().GetBool("background")
+	if background {
+		// No person waits on the background update to stop a program that hangs, and it holds the install lock.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, selfupdate.InFlight)
+		defer cancel()
+	}
 	done, err := install(ctx, deps, deps.updateEnv(root), dir, background)
 	if err != nil {
 		return err
@@ -146,7 +152,12 @@ func install(ctx context.Context, deps Deps, env selfupdate.Env, dir string, bac
 
 // installSteps returns, with an error, the outcome the background update records for it.
 func installSteps(ctx context.Context, deps Deps, env selfupdate.Env, dir string, background bool) (selfupdate.Done, string, error) {
-	release, err := selfupdate.LockInstall(env.Root, selfupdate.InstallWait)
+	// The state that says how an update ended lives in the data root, so an update that could not write it does not
+	// start.
+	if err := os.MkdirAll(env.Root, 0o755); err != nil {
+		return selfupdate.Done{}, selfupdate.Failed, err
+	}
+	release, err := selfupdate.LockInstall(dir, selfupdate.InstallWait)
 	if err != nil {
 		return selfupdate.Done{}, selfupdate.Failed, err
 	}

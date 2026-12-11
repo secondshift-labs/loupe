@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/selfupdate"
@@ -795,6 +796,48 @@ func TestBackgroundUpdateRecordsHowItEnded(t *testing.T) {
 				t.Errorf("error = %q, want it to hold %q", msg, c.error)
 			}
 		})
+	}
+}
+
+// A background update has no person to stop it, so each program it runs is under the bound that InFlight states, and
+// a hung one cannot hold the install lock for good.
+func TestBackgroundUpdateRunsUnderADeadline(t *testing.T) {
+	f := newSelfUpdateFixture(t, "0.21.0")
+	f.releases.publish("0.22.0", stubScript(f.ran, 0))
+	f.startedBackground(t, "0.21.0", nil)
+	run := f.deps.UpdateRun
+	var calls, unbounded []string
+	f.deps.UpdateRun = func(ctx context.Context, name string, args ...string) selfupdate.Ran {
+		calls = append(calls, name)
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > selfupdate.InFlight {
+			unbounded = append(unbounded, name+" "+strings.Join(args, " "))
+		}
+		return run(ctx, name, args...)
+	}
+	if code := Execute(f.deps, []string{"update", "--background", "--json"}); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+	}
+	if len(calls) == 0 {
+		t.Fatal("the update ran nothing")
+	}
+	if len(unbounded) > 0 {
+		t.Errorf("ran with no deadline within %s: %q", selfupdate.InFlight, unbounded)
+	}
+}
+
+// One binary can serve several data roots, so the lock that keeps two installs apart sits beside the binary they
+// swap, not in either root.
+func TestUpdateLocksBesideTheBinary(t *testing.T) {
+	f := newSelfUpdateFixture(t, "0.21.0")
+	f.releases.publish("0.22.0", stubScript(f.ran, 0))
+	if code := Execute(f.deps, []string{"update", "--json"}); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "loupe.lock")); err != nil {
+		t.Errorf("no install lock beside the binary: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.deps.Getenv("LOUPE_HOME"), "update-install.lock")); err == nil {
+		t.Error("the install lock is in the data root")
 	}
 }
 

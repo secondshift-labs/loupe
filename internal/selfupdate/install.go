@@ -64,11 +64,16 @@ type Ran struct {
 	Err            error
 }
 
+// waitDelay is how long a run waits, once its context has ended and the program is killed, for children the program
+// left behind to close its output. Without it, a child that hangs holds the run, and the install lock, past any deadline.
+const waitDelay = 2 * time.Second
+
 // Exec runs a command in this process's environment.
 func Exec(ctx context.Context, name string, args ...string) Ran {
 	var stdout, stderr bytes.Buffer
 	c := exec.CommandContext(ctx, name, args...)
 	c.Stdout, c.Stderr = &stdout, &stderr
+	c.WaitDelay = waitDelay
 	err := c.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.Exited() {

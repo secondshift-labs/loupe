@@ -972,7 +972,7 @@ func TestInstallSaysWhenTheArchiveCannotBeWritten(t *testing.T) {
 }
 
 func TestLockInstall(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "root")
+	root := t.TempDir()
 	release, err := LockInstall(root, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -1013,6 +1013,30 @@ func TestExec(t *testing.T) {
 	cancel()
 	if ran := Exec(ctx, "sh", "-c", "sleep 5"); ran.Err == nil {
 		t.Errorf("ran = %+v, want an error for a command that was stopped", ran)
+	}
+}
+
+// A child that a killed program left behind can hold its output open, and a run waits for that output, so a deadline
+// ends a hung update only when the run stops waiting soon after the kill.
+func TestARunEndsSoonAfterItsDeadline(t *testing.T) {
+	for name, run := range map[string]func(ctx context.Context) error{
+		"Exec": func(ctx context.Context) error { return Exec(ctx, "sh", "-c", "sleep 15 & wait").Err },
+		"RunScript": func(ctx context.Context) error {
+			return RunScript(ctx, []byte("sleep 15 &\nwait\n"), "0.22.0", "loupe update", io.Discard)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			started := time.Now()
+			if err := run(ctx); err == nil {
+				t.Error("a run that its deadline stopped reported no error")
+			}
+			if took := time.Since(started); took > 10*time.Second {
+				t.Errorf("the run returned %s after its deadline", took)
+			}
+		})
 	}
 }
 

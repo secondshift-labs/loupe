@@ -15,11 +15,14 @@ import (
 
 // The update's files at the data root, beside update-check.json.
 const (
-	stateFile   = "update.json"
-	stateLock   = "update.lock"
-	installLock = "update-install.lock"
-	logFile     = "update.log"
+	stateFile = "update.json"
+	stateLock = "update.lock"
+	logFile   = "update.log"
 )
+
+// installLock sits beside the binary, as attestedFile does: one binary can serve several data roots, and two updates
+// that swap it MUST NOT run at once whatever root each resolves.
+const installLock = "loupe.lock"
 
 // stateWait is how long an update waits for the state lock, which a command holds for one read and one write. A
 // variable, so that a test can lower it.
@@ -86,13 +89,10 @@ func lock(path string, wait time.Duration) (func(), error) {
 // InstallWait is how long an update waits for another to end.
 const InstallWait = time.Minute
 
-// LockInstall takes the lock that keeps two installs apart, waiting up to wait for another to end. It refuses lock
-// when the other one is still at work.
-func LockInstall(root string, wait time.Duration) (func(), error) {
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return nil, err
-	}
-	release, err := lock(filepath.Join(root, installLock), wait)
+// LockInstall takes the lock that keeps two installs into dir apart, waiting up to wait for another to end. It refuses
+// lock when the other one is still at work.
+func LockInstall(dir string, wait time.Duration) (func(), error) {
+	release, err := lock(filepath.Join(dir, installLock), wait)
 	if errors.Is(err, run.ErrHeld) {
 		return nil, refusal.New(refusal.Lock, fmt.Sprintf("another loupe update is running, and this one waited %s for it", wait), "run loupe update again once it has ended")
 	}

@@ -400,8 +400,9 @@ func TestBuildRecheckSendsTheHumansRiskToAHumanCall(t *testing.T) {
 	d := readyDraft()
 	d.Risk, d.HumanRiskReason = &draft.Risk{Tier: "<b>", Reasons: []string{"mine"}}, "mine"
 	_, err := Build(buildInput(fixtureTarget(), d, "comment", "none", false))
-	if r, ok := refusal.As(err); !ok || r.Fix != "loupe summary --by human --from -" {
-		t.Fatalf("got %v, want a refusal whose fix is loupe summary --by human --from -", err)
+	want := "loupe summary --run acme/widgets#42@1 --by human --from -"
+	if r, ok := refusal.As(err); !ok || r.Fix != want {
+		t.Fatalf("got %v, want a refusal whose fix is %s", err, want)
 	}
 }
 

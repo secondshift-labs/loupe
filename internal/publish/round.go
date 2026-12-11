@@ -50,7 +50,7 @@ func publishedRound(root string, target run.Target) (int, error) {
 func unattendedRound(reviews []github.Review) int {
 	count := 1
 	for _, r := range reviews {
-		if r.State != "PENDING" && strings.HasSuffix(r.User, "[bot]") && strings.Contains(r.Body, render.MetaPrefix) {
+		if r.State != "PENDING" && strings.HasSuffix(r.User, "[bot]") && render.IsLoupe(r.Body) {
 			rounds, _ := render.StickyRounds(r.Body)
 			count += max(rounds, 1)
 		}

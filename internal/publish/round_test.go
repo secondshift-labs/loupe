@@ -76,6 +76,19 @@ func TestUnattendedRoundCountsBotLoupeReviews(t *testing.T) {
 	}
 }
 
+// A bot review that only quotes loupe's marker, in a fence or in a code span, is not a loupe review, so it raises no
+// round, as render.IsLoupe reads it.
+func TestUnattendedRoundSkipsAQuotedMarker(t *testing.T) {
+	gh, client := newFake(t)
+	gh.AddReview("acme", "widgets", 42, github.Review{User: "other-bot[bot]", CommitID: headSHA, State: "COMMENTED",
+		Body: "loupe writes this line:\n\n```\n" + metaMarker(1) + "\n```\n"})
+	gh.AddReview("acme", "widgets", 42, github.Review{User: "other-bot[bot]", CommitID: headSHA, State: "COMMENTED",
+		Body: "see `" + metaMarker(1) + "` at the end"})
+	if got := listedRound(t, client); got != 1 {
+		t.Fatalf("unattendedRound = %d, want 1", got)
+	}
+}
+
 func TestUnattendedRoundOfNoBotReviewsIsOne(t *testing.T) {
 	gh, client := newFake(t)
 	gh.AddReview("acme", "widgets", 42, github.Review{User: "reviewer", CommitID: headSHA, State: "COMMENTED", Body: metaMarker(1)})

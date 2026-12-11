@@ -525,12 +525,52 @@ func TestHeldRoundProbeSeesOnlyOtherReviews(t *testing.T) {
 // A fix that runs capture again works from the shell only once review is closed, and names the clone.
 func TestWindowFixQuitsReviewFirst(t *testing.T) {
 	r := refusal.New(refusal.PR, "pull request o/r#7 is closed, not open", "loupe capture https://github.com/o/r/pull/7 --allow-closed --carry")
-	got, _ := refusal.As(windowFix(r, "/src/my repo"))
-	if want := "quit loupe review, then run loupe capture https://github.com/o/r/pull/7 --allow-closed --carry --repo '/src/my repo'"; got.Fix != want {
+	got, _ := refusal.As(windowFix(&cleanupError{err: r, cleanup: []string{"git -C /src update-ref -d refs/loupe/o/r/7/2/base"}}, "/src/my repo"))
+	if want := "quit loupe review, then loupe capture https://github.com/o/r/pull/7 --allow-closed --carry, in the clone at '/src/my repo'"; got.Fix != want {
 		t.Errorf("fix %q; want %q", got.Fix, want)
+	}
+	var ce *cleanupError
+	if errors.As(windowFix(&cleanupError{err: r, cleanup: []string{"x"}}, "/src"), &ce) {
+		t.Error("the window kept the cleanup, which would delete a retried round's refs")
+	}
+	retry := refusal.New(refusal.GitHub, "connection reset", "retry loupe capture https://github.com/o/r/pull/7 --carry; check network access to api.github.com")
+	if got, _ := refusal.As(windowFix(retry, "/src")); !strings.HasPrefix(got.Fix, "quit loupe review, then retry loupe capture") {
+		t.Errorf("fix %q; want the retry after quitting review", got.Fix)
+	}
+	origin := refusal.New(refusal.Origin, "origin is not o/r", "loupe capture <url> --repo <path>")
+	if got, _ := refusal.As(windowFix(origin, "/src")); got.Fix != "quit loupe review, then loupe capture <url> --repo <path>" {
+		t.Errorf("fix %q; want its own --repo kept and no second clone", got.Fix)
 	}
 	other := refusal.New(refusal.HeadMoved, "moved again", publishAgainFix)
 	if got, _ := refusal.As(windowFix(other, "/src")); got.Fix != publishAgainFix {
 		t.Errorf("fix %q; want a fix that is not a capture kept", got.Fix)
+	}
+}
+
+// Handoff probes the rounds one after another, so the round review left stays held until review ends.
+func TestHeldRoundKeepsTheRoundItLeft(t *testing.T) {
+	_, first := pendingRun(t)
+	second := t.TempDir()
+	one, err := run.HoldSession(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := run.HoldSession(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &heldRound{dir: second, session: two, left: []*run.Session{one}}
+	for _, dir := range []string{first, second} {
+		if open, err := run.SessionOpen(dir); err != nil || !open {
+			t.Errorf("session on %s: %v, %v; want held while review runs", dir, open, err)
+		}
+	}
+	if err := h.release(); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{first, second} {
+		if open, err := run.SessionOpen(dir); err != nil || open {
+			t.Errorf("session on %s after release: %v, %v; want released", dir, open, err)
+		}
 	}
 }

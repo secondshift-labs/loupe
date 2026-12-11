@@ -459,9 +459,10 @@ func TestReviewCarriesARewrittenHeadFromThePublishRefusal(t *testing.T) {
 	sc.WaitFor("Head moved", "y carry")
 	sc.Press("y")
 	sc.WaitFor("carried to round 2", "1 moved", "3/3 decided")
-	for dir, want := range map[string]bool{first: false, second: true} {
-		if open, err := run.SessionOpen(dir); err != nil || open != want {
-			t.Errorf("session open on %s: %v, %v; want %v", dir, open, err, want)
+	// Both rounds stay held while review runs, since handoff probes them one after another.
+	for _, dir := range []string{first, second} {
+		if open, err := run.SessionOpen(dir); err != nil || !open {
+			t.Errorf("session open on %s: %v, %v; want held", dir, open, err)
 		}
 	}
 	if n := f.gh.CreateCount(); n != 0 {

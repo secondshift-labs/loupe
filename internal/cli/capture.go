@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -188,8 +189,82 @@ func parsePRURL(s string) (owner, repo string, number int, err error) {
 	return m[1], m[2], number, nil
 }
 
-func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
-	if carry, _ := cmd.Flags().GetBool("carry"); carry {
+func runCapture(cmd *cobra.Command, deps Deps, rawURL string) error {
+	req := captureRequest{url: rawURL, sourceSet: cmd.Flags().Changed("source"), modelSet: cmd.Flags().Changed("model"), lockBusy: deps.LockBusy}
+	req.carry, _ = cmd.Flags().GetBool("carry")
+	req.allowClosed, _ = cmd.Flags().GetBool("allow-closed")
+	req.source, _ = cmd.Flags().GetString("source")
+	req.model, _ = cmd.Flags().GetString("model")
+	req.repo, _ = cmd.Flags().GetString("repo")
+	c, err := capturePR(cmd.Context(), deps, req)
+	if err != nil {
+		return err
+	}
+	if err := recordRun(cmd, c.ref, c.dir); err != nil {
+		return err
+	}
+	root, err := run.DataRoot(deps.Getenv)
+	if err != nil {
+		return err
+	}
+	var warnings []string
+	if available := cachedUpdate(deps, root); available != "" {
+		warnings = append(warnings, WarnUpdateAvailable)
+		es := deps.errStyle()
+		_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
+	}
+
+	next := filingSteps(c.ref)
+	if c.carried != nil {
+		next = carryNext(c.ref, c.draft)
+	}
+	if wantJSON(cmd) {
+		payload := map[string]any{
+			"target":   c.target,
+			"refs":     map[string]string{"base": c.target.BaseRef, "head": c.target.HeadRef},
+			"cleanup":  c.cleanup,
+			"next":     next,
+			"previous": c.previous,
+			"comments": c.comments,
+		}
+		if c.carried != nil {
+			payload["carried"] = c.carried
+		}
+		if len(warnings) > 0 {
+			payload["warnings"] = warnings
+		}
+		return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), &c.draft.Version, payload)
+	}
+	return printCapture(deps, c.ref, c.target, c.cleanup, next, c.previous, c.comments, c.carried)
+}
+
+// captureRequest is what a pull request capture takes from its flags, or from the review window's carry.
+type captureRequest struct {
+	url                string
+	carry, allowClosed bool
+	source, model      string
+	// sourceSet and modelSet say the flags were given, so a carry keeps them rather than the source round's.
+	sourceSet, modelSet bool
+	// repo is the clone, absolute or relative to the working directory, which an empty one names.
+	repo     string
+	lockBusy func()
+}
+
+// captured is the round a capture created and what its result reports.
+type captured struct {
+	ref                         run.Ref
+	dir                         string
+	target                      run.Target
+	cleanup                     []string
+	previous, comments, carried map[string]any
+	draft                       *draft.Draft
+	carry                       draft.Carried
+}
+
+// capturePR creates the pull request's next round. loupe capture and the review window's carry both run it, so a
+// carry has one implementation (specs/067-review-carry-prompt).
+func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, err error) {
+	if req.carry {
 		// A capture without --carry after a failed carry starts an empty round, which then is the newest to carry from.
 		defer func() {
 			if r, ok := refusal.As(err); ok && !slices.Contains([]refusal.Code{refusal.NotFound, refusal.Token, refusal.Viewer}, r.Code) && strings.HasPrefix(r.Fix, "loupe capture ") && !strings.Contains(r.Fix, "--carry") {
@@ -197,67 +272,63 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 			}
 		}()
 	}
-	owner, repo, number, err := parsePRURL(rawURL)
+	owner, repo, number, err := parsePRURL(req.url)
 	if err != nil {
-		return err
+		return captured{}, err
 	}
 	canonical := fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repo, number)
-	carry, _ := cmd.Flags().GetBool("carry")
+	carry, source, model := req.carry, req.source, req.model
 	// again is what a fix tells the human to run again, so a retried carry does not start an empty round instead.
 	again := canonical
 	if carry {
 		again += " --carry"
 	}
-	source, _ := cmd.Flags().GetString("source")
 	if err := run.ValidateSource(source); err != nil {
-		return err
+		return captured{}, err
 	}
-	model, _ := cmd.Flags().GetString("model")
 	if err := run.ValidateModel(model); err != nil {
-		return err
+		return captured{}, err
 	}
 	client, err := deps.GitHub()
 	if err != nil {
-		return err
+		return captured{}, err
 	}
-	ctx := cmd.Context()
 	pr, err := client.PullRequest(ctx, owner, repo, number)
 	if err != nil {
-		return githubReadRefusal(err, again)
+		return captured{}, githubReadRefusal(err, again)
 	}
-	allowClosed, _ := cmd.Flags().GetBool("allow-closed")
-	if pr.State != "open" && (pr.State != "closed" || !allowClosed) {
+	if pr.State != "open" && (pr.State != "closed" || !req.allowClosed) {
 		fix := prURLFix
 		if pr.State == "closed" {
 			fix = "loupe capture " + again + " --allow-closed"
 		}
-		return refusal.New(refusal.PR, fmt.Sprintf("pull request %s/%s#%d is %s, not open", owner, repo, number, pr.State), fix)
+		return captured{}, refusal.New(refusal.PR, fmt.Sprintf("pull request %s/%s#%d is %s, not open", owner, repo, number, pr.State), fix)
 	}
 	// An installation token gets 403 on GET /user, so an empty viewer is what marks the run as pipeline-captured.
 	var viewer string
 	if client.TokenKind() != github.Installation {
 		viewer, err = client.Viewer(ctx)
 		if err != nil {
-			return githubReadRefusal(err, again)
+			return captured{}, githubReadRefusal(err, again)
 		}
 	} else if carry {
-		return refusal.New(refusal.Token, "--carry carries a human's decisions, and an installation token publishes with none",
+		return captured{}, refusal.New(refusal.Token, "--carry carries a human's decisions, and an installation token publishes with none",
 			"loupe capture "+canonical)
 	}
 
 	root, err := run.DataRoot(deps.Getenv)
 	if err != nil {
-		return err
+		return captured{}, err
 	}
 	// Two captures choosing the same round would force-fetch into the same refs before either creates the run, so the
 	// winner's head ref could end up at the loser's sha.
 	prDir := filepath.Dir(run.RunDir(root, owner, repo, number, 1))
 	if err := os.MkdirAll(prDir, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", prDir, err)
+		return captured{}, fmt.Errorf("create %s: %w", prDir, err)
 	}
-	held, err := run.LockNotifying(prDir, "capture", deps.Getenv, deps.LockBusy)
+	held, err := run.LockNotifying(prDir, "capture", deps.Getenv, req.lockBusy)
 	if err != nil {
-		return err
+		return captured{}, err
 	}
 	defer func() {
 		if held == nil {
@@ -269,12 +340,12 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	}()
 	newest, err := run.Newest(root, owner, repo, number)
 	if err != nil {
-		return err
+		return captured{}, err
 	}
 	var newestTarget run.Target
 	if newest > 0 {
 		if newestTarget, err = refuseSameHead(root, run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest}, pr.HeadSHA); err != nil {
-			return err
+			return captured{}, err
 		}
 	}
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
@@ -286,30 +357,30 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	if carry {
 		// Each acceptance is the viewer's own, so it cannot pass to another account.
 		if newest > 0 && newestTarget.Viewer == "" {
-			return refusal.New(refusal.Viewer,
+			return captured{}, refusal.New(refusal.Viewer,
 				fmt.Sprintf("round %d was captured by a pipeline, which records no human decisions to carry", newest),
 				"loupe capture "+canonical)
 		}
 		if newest > 0 && newestTarget.Viewer != viewer {
-			return refusal.New(refusal.Viewer,
+			return captured{}, refusal.New(refusal.Viewer,
 				fmt.Sprintf("round %d was decided as %q, not %q, so its decisions cannot be carried", newest, newestTarget.Viewer, viewer),
 				"sign in as "+newestTarget.Viewer+" and run loupe capture "+canonical+" --carry again, or loupe capture "+canonical+" to review afresh")
 		}
 		dir, sourceRelease, err := carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv)
 		if err != nil {
-			return err
+			return captured{}, err
 		}
 		carryDir, release = dir, sourceRelease
 		// The carried findings came from the source round's reviewer, so the footer keeps crediting it.
-		if !cmd.Flags().Changed("source") {
+		if !req.sourceSet {
 			source = newestTarget.Source
 		}
-		if !cmd.Flags().Changed("model") {
+		if !req.modelSet {
 			model = newestTarget.Model
 		}
 	}
 
-	clone, _ := cmd.Flags().GetString("repo")
+	clone := req.repo
 	if clone == "" {
 		clone = deps.WorkDir
 	} else if !filepath.IsAbs(clone) {
@@ -317,7 +388,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	}
 	clone = filepath.Clean(clone)
 	if err := gitx.OriginMatches(clone, owner, repo); err != nil {
-		return err
+		return captured{}, err
 	}
 
 	refBase := fmt.Sprintf("refs/loupe/%s/%s/%d/%d/", owner, repo, number, ref.Round)
@@ -327,51 +398,51 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		fmt.Sprintf("git -C %s update-ref -d %s", shellQuote(clone), headRef),
 	}
 	if err := gitx.FetchPR(clone, number, pr.BaseSHA, baseRef, headRef); err != nil {
-		return err
+		return captured{}, err
 	}
 	leftRefs := func(err error) error { return &cleanupError{err: err, cleanup: cleanup} }
 	for _, check := range []struct{ ref, want string }{{baseRef, pr.BaseSHA}, {headRef, pr.HeadSHA}} {
 		got, err := gitx.RevParse(clone, check.ref)
 		if err != nil {
-			return leftRefs(err)
+			return captured{}, leftRefs(err)
 		}
 		if got != check.want {
-			return leftRefs(refusal.New(refusal.HeadMoved,
+			return captured{}, leftRefs(refusal.New(refusal.HeadMoved,
 				fmt.Sprintf("%s fetched as %s but GitHub reports %s; the pull request changed during capture", check.ref, got, check.want),
 				"rerun loupe capture "+again))
 		}
 	}
 	mergeBase, err := gitx.MergeBase(clone, baseRef, headRef)
 	if err != nil {
-		return leftRefs(err)
+		return captured{}, leftRefs(err)
 	}
 	diffBytes, err := gitx.Diff(clone, baseRef, headRef)
 	if err != nil {
-		return leftRefs(err)
+		return captured{}, leftRefs(err)
 	}
 	parsed, err := diff.Parse(diffBytes)
 	if err != nil {
-		return leftRefs(fmt.Errorf("git diff of %s...%s does not parse: %w", baseRef, headRef, err))
+		return captured{}, leftRefs(fmt.Errorf("git diff of %s...%s does not parse: %w", baseRef, headRef, err))
 	}
 	outline, err := local.Outline(parsed, func(path string) ([]byte, error) { return gitx.Blob(clone, headRef, path) })
 	if err != nil {
-		return leftRefs(err)
+		return captured{}, leftRefs(err)
 	}
 	outlineJSON, err := run.EncodeOutline(outline)
 	if err != nil {
-		return leftRefs(err)
+		return captured{}, leftRefs(err)
 	}
 
 	// One listing of the reviews serves both reads, so a round adds a single review request to GitHub.
 	reviews, reviewsErr := client.ListReviews(ctx, owner, repo, number)
 	previous, previousJSON, err := capturePrevious(root, ref, reviews, reviewsErr, viewer, source)
 	if err != nil {
-		return leftRefs(err)
+		return captured{}, leftRefs(err)
 	}
 	feedback := publish.ReadComments(ctx, client, reviews, reviewsErr, owner, repo, number, viewer, source)
 	commentsJSON, err := publish.EncodeComments(feedback)
 	if err != nil {
-		return leftRefs(err)
+		return captured{}, leftRefs(err)
 	}
 	optional := map[string][]byte{run.CommentsFile: commentsJSON, run.OutlineFile: outlineJSON}
 	if previousJSON != nil {
@@ -414,64 +485,34 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	}
 	empty := draft.NewEmpty()
 	var carried map[string]any
+	var c draft.Carried
 	if carryDir != "" {
-		var c draft.Carried
 		if empty, c, err = carryDraft(carryDir, newestTarget, parsed, optional); err != nil {
-			return leftRefs(err)
+			return captured{}, leftRefs(err)
 		}
 		carried = map[string]any{"from": newest, "same": c.Same, "recheck": c.Recheck, "moved": c.Moved, "redecide": c.Redecide}
 		// Kept assessments name the previous round's findings, which publish and assess read from this capture's copy.
 		if len(empty.Assessments) > 0 && previous["from"] == "none" {
-			return leftRefs(refusal.New(refusal.PreviousUnreadable,
+			return captured{}, leftRefs(refusal.New(refusal.PreviousUnreadable,
 				fmt.Sprintf("round %d assessed the previous round's findings, but capture could not read that round back: %v", newest, previous["reason"]),
 				"rerun this loupe capture --carry command, with the same flags, once GitHub answers"))
 		}
 	}
 	draftJSON, err := json.MarshalIndent(empty, "", "  ")
 	if err != nil {
-		return leftRefs(fmt.Errorf("encode draft: %w", err))
+		return captured{}, leftRefs(fmt.Errorf("encode draft: %w", err))
 	}
 	dir := run.RunDir(root, owner, repo, number, ref.Round)
 	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again); err != nil {
-		return leftRefs(err)
+		return captured{}, leftRefs(err)
 	}
 	unlockErr := errors.Join(release(), held.Unlock())
 	release, held = func() error { return nil }, nil
 	if unlockErr != nil {
-		return unlockErr
+		return captured{}, unlockErr
 	}
-	if err := recordRun(cmd, ref, dir); err != nil {
-		return err
-	}
-	var warnings []string
-	if available := cachedUpdate(deps, root); available != "" {
-		warnings = append(warnings, WarnUpdateAvailable)
-		es := deps.errStyle()
-		_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
-	}
-
-	next := filingSteps(ref)
-	if carried != nil {
-		next = carryNext(ref, empty)
-	}
-	if wantJSON(cmd) {
-		payload := map[string]any{
-			"target":   target,
-			"refs":     map[string]string{"base": baseRef, "head": headRef},
-			"cleanup":  cleanup,
-			"next":     next,
-			"previous": previous,
-			"comments": comments,
-		}
-		if carried != nil {
-			payload["carried"] = carried
-		}
-		if len(warnings) > 0 {
-			payload["warnings"] = warnings
-		}
-		return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), &empty.Version, payload)
-	}
-	return printCapture(deps, ref, target, cleanup, next, previous, comments, carried)
+	return captured{ref: ref, dir: dir, target: target, cleanup: cleanup, previous: previous, comments: comments,
+		carried: carried, draft: empty, carry: c}, nil
 }
 
 func filingSteps(ref run.Ref) []string {

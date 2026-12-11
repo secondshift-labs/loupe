@@ -7,7 +7,7 @@ import (
 )
 
 // Bump on any field change, so an older loupe refuses the file instead of dropping fields (docs/versioning.md).
-const SchemaVersion = 11
+const SchemaVersion = 12
 
 // Rules configures which fields and input forms a mutator accepts. The zero value is today's PR behavior.
 type Rules struct {

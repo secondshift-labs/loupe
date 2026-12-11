@@ -3,6 +3,8 @@ package render
 import (
 	"strings"
 	"testing"
+
+	"github.com/secondshift-labs/loupe/internal/draft"
 )
 
 func gaugeFor(tier, word string) string {
@@ -13,14 +15,14 @@ func gaugeFor(tier, word string) string {
 
 func TestTheTopLineEndsWithTheGauge(t *testing.T) {
 	in := exampleInput()
-	in.Risk = &Risk{Tier: "not-high"}
+	in.Risk = &Risk{Tier: "low"}
 	body := Body(in)
 	first := strings.SplitN(body, "\n", 2)[0]
-	if !strings.HasSuffix(first, "` "+gaugeFor("not-high", "risk not high")) {
+	if !strings.HasSuffix(first, "` "+gaugeFor("low", "low risk")) {
 		t.Fatalf("top line %q", first)
 	}
 	in.Findings = nil
-	if first := strings.SplitN(Body(in), "\n", 2)[0]; !strings.HasSuffix(first, " "+gaugeFor("not-high", "risk not high")) {
+	if first := strings.SplitN(Body(in), "\n", 2)[0]; !strings.HasSuffix(first, " "+gaugeFor("low", "low risk")) {
 		t.Fatalf("a review with no findings: top line %q", first)
 	}
 }
@@ -117,5 +119,47 @@ func TestCollapsedRoundKeepsItsContextBlock(t *testing.T) {
 				t.Fatalf("the series no longer reads back: %v", err)
 			}
 		})
+	}
+}
+
+// A three-tier reviewer's low and medium draw their own gauges, which read as their words in the terminal.
+func TestLowAndMediumDrawTheirGauges(t *testing.T) {
+	for tier, word := range map[string]string{"low": "low risk", "medium": "medium risk"} {
+		in := exampleInput()
+		in.Risk = &Risk{Tier: tier}
+		first := strings.SplitN(Body(in), "\n", 2)[0]
+		if !strings.HasSuffix(first, " "+gaugeFor(tier, word)) {
+			t.Fatalf("%s: top line %q", tier, first)
+		}
+		if got := PillsAsWords(first); !strings.HasSuffix(got, " ["+word+"]") {
+			t.Fatalf("%s: terminal top line %q", tier, got)
+		}
+		for _, name := range []string{"risk-" + tier + ".svg", "risk-" + tier + "-dark.svg"} {
+			if _, ok := pinnedPills[name]; !ok {
+				t.Errorf("no pinned gauge %s", name)
+			}
+		}
+	}
+}
+
+// Publish accepts every tier the draft does, so each one has words and a gauge that exists on main.
+func TestEveryTierHasWordsAndAGauge(t *testing.T) {
+	for _, tier := range draft.RiskTiers {
+		if riskWords[tier] == "" {
+			t.Errorf("no words for %s", tier)
+		}
+		for _, name := range []string{"risk-" + tier + ".svg", "risk-" + tier + "-dark.svg"} {
+			if _, ok := pinnedPills[name]; !ok {
+				t.Errorf("no pinned gauge %s", name)
+			}
+		}
+	}
+}
+
+// A sticky round published before low replaced not-high carries the not-high gauge, which the terminal still reads.
+func TestAnEarlierNotHighGaugeReadsAsWords(t *testing.T) {
+	g := gaugeFor("not-high", "risk not high")
+	if got := PillsAsWords("> <summary>" + g + " · 1 reason</summary>"); got != "> <summary>[risk not high] · 1 reason</summary>" {
+		t.Fatalf("got %q", got)
 	}
 }

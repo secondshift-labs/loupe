@@ -742,8 +742,11 @@ func lensChips(lenses []string) string {
 	return strings.Join(chips, " ")
 }
 
-// riskWords are each tier's words: the gauge's alt text and what a terminal shows in its place.
-var riskWords = map[string]string{"high": "high risk", "not-high": "risk not high", "unknown": "risk unknown"}
+// riskWords are each tier's words: the gauge's alt text and what a terminal shows in its place. not-high is no longer
+// drawn, but an earlier sticky round still carries its gauge, which the terminal reads as words.
+var riskWords = map[string]string{
+	"high": "high risk", "medium": "medium risk", "low": "low risk", "not-high": "risk not high", "unknown": "risk unknown",
+}
 
 // riskGauge is the tier's gauge, hotlinked beside the severity pills. It is drawn at a code chip's height on a chip's
 // ground, so it lines up with the count chips in the top line. Publish checks the tier, so it names a file that exists.

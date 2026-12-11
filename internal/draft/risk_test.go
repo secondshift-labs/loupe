@@ -1,6 +1,8 @@
 package draft
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -35,19 +37,28 @@ func TestSetContextChangesOnlyWhatTheHumanNames(t *testing.T) {
 	if err := SetContext(d, Context{SetRisk: true}, ByHuman); err != nil || d.Risk != nil || !reflect.DeepEqual(d.Lenses, []string{"a"}) {
 		t.Fatalf("clearing the risk: err %v lenses %#v risk %#v", err, d.Lenses, d.Risk)
 	}
-	if err := SetContext(d, Context{SetLenses: true, Lenses: []string{"b"}, SetRisk: true, Risk: &Risk{Tier: RiskNotHigh}}, ByHuman); err != nil ||
-		!reflect.DeepEqual(d.Lenses, []string{"b"}) || d.Risk.Tier != RiskNotHigh {
+	if err := SetContext(d, Context{SetLenses: true, Lenses: []string{"b"}, SetRisk: true, Risk: &Risk{Tier: RiskLow}}, ByHuman); err != nil ||
+		!reflect.DeepEqual(d.Lenses, []string{"b"}) || d.Risk.Tier != RiskLow {
 		t.Fatalf("replacing both: err %v lenses %#v risk %#v", err, d.Lenses, d.Risk)
 	}
-	r := refusaltest.Want(t, SetContext(d, Context{SetRisk: true, Risk: &Risk{Tier: "medium"}}, ByHuman), refusal.Input)
-	if d.Risk.Tier != RiskNotHigh || !strings.Contains(r.Message, "risk.tier") {
+	r := refusaltest.Want(t, SetContext(d, Context{SetRisk: true, Risk: &Risk{Tier: "severe"}}, ByHuman), refusal.Input)
+	if d.Risk.Tier != RiskLow || !strings.Contains(r.Message, "risk.tier") {
 		t.Fatalf("a bad human risk: message %q risk %#v", r.Message, d.Risk)
+	}
+}
+
+func TestSetContextAcceptsEveryTier(t *testing.T) {
+	for _, tier := range []string{RiskHigh, RiskMedium, RiskLow, RiskUnknown} {
+		d := NewEmpty()
+		if err := SetContext(d, Context{Risk: &Risk{Tier: tier}}, ByAgent); err != nil || d.Risk == nil || d.Risk.Tier != tier {
+			t.Fatalf("%s: err %v risk %#v", tier, err, d.Risk)
+		}
 	}
 }
 
 func TestSetContextStoresEmptyReasonsAsAbsent(t *testing.T) {
 	d := NewEmpty()
-	if err := SetContext(d, Context{Risk: &Risk{Tier: RiskNotHigh, Reasons: []string{}}}, ByAgent); err != nil {
+	if err := SetContext(d, Context{Risk: &Risk{Tier: RiskLow, Reasons: []string{}}}, ByAgent); err != nil {
 		t.Fatal(err)
 	}
 	if d.Risk.Reasons != nil {
@@ -66,7 +77,8 @@ func TestSetContextRefusesABadRisk(t *testing.T) {
 		code refusal.Code
 		want string
 	}{
-		{"tier", Risk{Tier: "medium"}, refusal.Input, `risk.tier "medium"`},
+		{"tier", Risk{Tier: "severe"}, refusal.Input, `risk.tier "severe" must be high, medium, low or unknown`},
+		{"not-high", Risk{Tier: "not-high"}, refusal.Input, `risk.tier "not-high" must be high, medium, low or unknown; low replaces not-high`},
 		{"no tier", Risk{}, refusal.Input, `risk.tier ""`},
 		{"too many", Risk{Tier: RiskHigh, Reasons: eleven}, refusal.Input, "11 entries"},
 		{"empty", Risk{Tier: RiskHigh, Reasons: []string{"ok", " "}}, refusal.Input, "risk.reasons[1]"},
@@ -116,10 +128,10 @@ func TestSetHumanRiskPutsTheHumansReasonFirst(t *testing.T) {
 	d := NewEmpty()
 	d.Summary, d.Verdict, d.Lenses = "s", "approve", []string{"security"}
 	d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"Changes how code is deployed", "Touches the signing token"}}
-	if err := SetHumanRisk(d, RiskNotHigh, "Only the docs build changes", "fix"); err != nil {
+	if err := SetHumanRisk(d, RiskLow, "Only the docs build changes", "fix"); err != nil {
 		t.Fatal(err)
 	}
-	want := &Risk{Tier: RiskNotHigh, Reasons: []string{"Only the docs build changes", "Changes how code is deployed", "Touches the signing token"}}
+	want := &Risk{Tier: RiskLow, Reasons: []string{"Only the docs build changes", "Changes how code is deployed", "Touches the signing token"}}
 	if !reflect.DeepEqual(d.Risk, want) || d.HumanRiskReason != "Only the docs build changes" {
 		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
@@ -203,10 +215,10 @@ func TestSetHumanRiskRefuses(t *testing.T) {
 		code                     refusal.Code
 	}{
 		{"a reason with no tier", "", "mine", "needs a tier", refusal.Input},
-		{"an unknown tier", "medium", "", "risk.tier", refusal.Input},
+		{"an unknown tier", "severe", "", "risk.tier", refusal.Input},
 		{"an eleventh reason", RiskHigh, "mine", "10 reasons", refusal.Input},
-		{"a line break", RiskNotHigh, "one\ntwo", "line break", refusal.Input},
-		{"a finding id", RiskNotHigh, "see f-001", "f-001", refusal.Markdown},
+		{"a line break", RiskLow, "one\ntwo", "line break", refusal.Input},
+		{"a finding id", RiskLow, "see f-001", "f-001", refusal.Markdown},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := NewEmpty()
@@ -226,8 +238,8 @@ func TestSetHumanRiskRefuses(t *testing.T) {
 // its text is still among the reasons, and the mark goes with it when it is not.
 func TestSetContextKeepsTheMarkOnlyWhileItsReasonStays(t *testing.T) {
 	d := NewEmpty()
-	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskNotHigh, Reasons: []string{"mine", "agent"}}, "mine"
-	echo := &Risk{Tier: RiskNotHigh, Reasons: []string{"mine", "agent"}}
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskLow, Reasons: []string{"mine", "agent"}}, "mine"
+	echo := &Risk{Tier: RiskLow, Reasons: []string{"mine", "agent"}}
 	if err := SetContext(d, Context{Risk: echo}, ByAgent); err != nil || d.HumanRiskReason != "mine" {
 		t.Fatalf("an echo dropped the mark: err %v mark %q", err, d.HumanRiskReason)
 	}
@@ -237,7 +249,7 @@ func TestSetContextKeepsTheMarkOnlyWhileItsReasonStays(t *testing.T) {
 	if err := SetContext(d, Context{Risk: &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}}, ByAgent); err != nil || d.HumanRiskReason != "" {
 		t.Fatalf("a risk without the reason kept the mark: err %v mark %q", err, d.HumanRiskReason)
 	}
-	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskNotHigh, Reasons: []string{"mine"}}, "mine"
+	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskLow, Reasons: []string{"mine"}}, "mine"
 	if err := SetContext(d, Context{}, ByAgent); err != nil || d.HumanRiskReason != "" {
 		t.Fatalf("clearing the risk kept the mark: err %v mark %q", err, d.HumanRiskReason)
 	}
@@ -284,7 +296,7 @@ func TestSetContextDoesNotReviveAStaleMark(t *testing.T) {
 func TestSetHumanRiskKeepingTheReasonKeepsTheAgentsCopy(t *testing.T) {
 	d := NewEmpty()
 	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskHigh, Reasons: []string{"mine", "agent", "mine"}}, "mine"
-	if err := SetHumanRisk(d, RiskNotHigh, "mine", "fix"); err != nil {
+	if err := SetHumanRisk(d, RiskLow, "mine", "fix"); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(d.Risk.Reasons, []string{"mine", "agent", "mine"}) {
@@ -312,15 +324,17 @@ func TestSetHumanRiskUnchangedStillChecksTheStoredRisk(t *testing.T) {
 
 // The agent's reasons explain the agent's tier, so a human who changes the tier MUST say why; their reason goes first.
 func TestSetHumanRiskRequiresAReasonForANewTier(t *testing.T) {
-	for name, risk := range map[string]*Risk{"changed": {Tier: RiskHigh, Reasons: []string{"agent"}}, "added": nil} {
-		t.Run(name, func(t *testing.T) {
-			d := NewEmpty()
-			d.Risk = risk
-			r := refusaltest.Want(t, SetHumanRisk(d, RiskNotHigh, "  ", "fix"), refusal.Input)
-			if !strings.Contains(r.Message, "reason") || d.Risk != risk {
-				t.Fatalf("message %q risk %#v", r.Message, d.Risk)
-			}
-		})
+	for _, tier := range []string{RiskMedium, RiskLow} {
+		for name, risk := range map[string]*Risk{"changed": {Tier: RiskHigh, Reasons: []string{"agent"}}, "added": nil} {
+			t.Run(tier+" "+name, func(t *testing.T) {
+				d := NewEmpty()
+				d.Risk = risk
+				r := refusaltest.Want(t, SetHumanRisk(d, tier, "  ", "fix"), refusal.Input)
+				if !strings.Contains(r.Message, "reason") || d.Risk != risk {
+					t.Fatalf("message %q risk %#v", r.Message, d.Risk)
+				}
+			})
+		}
 	}
 }
 
@@ -343,8 +357,39 @@ func TestSetHumanRiskAtTheLimitPointsAtDroppingAReason(t *testing.T) {
 	}
 	d := NewEmpty()
 	d.Risk = &Risk{Tier: RiskHigh, Reasons: ten}
-	r := refusaltest.Want(t, SetHumanRisk(d, RiskNotHigh, "mine", "loupe summary --run o/r#1 --by human --from -"), refusal.Input)
+	r := refusaltest.Want(t, SetHumanRisk(d, RiskMedium, "mine", "loupe summary --run o/r#1 --by human --from -"), refusal.Input)
 	if strings.Contains(r.Fix, "empty") || !strings.Contains(r.Fix, "loupe summary --run o/r#1 --by human --from -") {
 		t.Fatalf("fix %q", r.Fix)
+	}
+}
+
+// low replaced not-high, so a draft from before schema 12 reads a stored not-high as low, and its next write keeps low.
+func TestLoadReadsAnOlderNotHighAsLow(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"schema":11,"version":3,"summary":"","findings":[],"decisions":{},"notes":[],"replies":[],` +
+		`"risk":{"tier":"not-high","reasons":["Only docs"]},"humanRiskReason":"Only docs"}`
+	if err := os.WriteFile(filepath.Join(dir, "draft.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (&Risk{Tier: RiskLow, Reasons: []string{"Only docs"}}); !reflect.DeepEqual(d.Risk, want) || HumanReason(d) != "Only docs" {
+		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+	// loupe show --json reports the schema beside the tier, and low is a schema 12 tier.
+	if d.Schema != SchemaVersion {
+		t.Fatalf("schema %d after reading not-high as low, want %d", d.Schema, SchemaVersion)
+	}
+	if _, err := Mutate(dir, "summary", nil, noEnv, func(d *Draft) error { d.Summary = "s"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "draft.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"tier": "low"`) || !strings.Contains(string(data), `"schema": 12`) {
+		t.Fatalf("the next write did not keep low at schema 12: %s", data)
 	}
 }

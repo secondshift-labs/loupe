@@ -38,17 +38,17 @@ func TestRiskEditorChangesTheTier(t *testing.T) {
 		t.Fatalf("the editor stayed open after a save: %q", m.notice)
 	}
 	d := loadDraft(t, dir)
-	want := &draft.Risk{Tier: draft.RiskNotHigh, Reasons: []string{"Docs only", "Changes how code is deployed", "Touches the signing token"}}
+	want := &draft.Risk{Tier: draft.RiskMedium, Reasons: []string{"Docs only", "Changes how code is deployed", "Touches the signing token"}}
 	if !reflect.DeepEqual(d.Risk, want) || d.HumanRiskReason != "Docs only" {
 		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
 	if d.Summary != "Two issues to look at." || d.Verdict != "request-changes" || !reflect.DeepEqual(d.Lenses, []string{"security"}) {
 		t.Fatalf("the rest of the summary changed: %q %q %#v", d.Summary, d.Verdict, d.Lenses)
 	}
-	if !strings.Contains(m.notice, "risk is now not-high") {
+	if !strings.Contains(m.notice, "risk is now medium") {
 		t.Fatalf("notice %q", m.notice)
 	}
-	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "risk    not-high") {
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "risk    medium") {
 		t.Fatalf("the summary pane does not show the new tier:\n%s", view)
 	}
 }
@@ -105,7 +105,7 @@ func TestRiskEditorSavesTheHumansReasonFirstAndMarksIt(t *testing.T) {
 	typeText(m, "Only docs? q")
 	pressKeys(t, m, "enter")
 	d := loadDraft(t, dir)
-	if d.Risk.Tier != draft.RiskNotHigh || !reflect.DeepEqual(d.Risk.Reasons, []string{"Only docs? q", "Changes how code is deployed", "Touches the signing token"}) ||
+	if d.Risk.Tier != draft.RiskMedium || !reflect.DeepEqual(d.Risk.Reasons, []string{"Only docs? q", "Changes how code is deployed", "Touches the signing token"}) ||
 		d.HumanRiskReason != "Only docs? q" {
 		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
@@ -183,7 +183,7 @@ func TestRiskEditorRefusesWhenTheRiskChangedSinceItOpened(t *testing.T) {
 	}
 	// The second save stands on the risk now shown.
 	pressKeys(t, m, "enter")
-	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskNotHigh || d.HumanRiskReason != "mine" {
+	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskMedium || d.HumanRiskReason != "mine" {
 		t.Fatalf("the second save: %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
 }
@@ -198,7 +198,7 @@ func TestRiskEditorIgnoresAChangeElsewhere(t *testing.T) {
 		return nil
 	})
 	pressKeys(t, m, "enter")
-	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskNotHigh || d.Summary != "Reworded by the agent." {
+	if d := loadDraft(t, dir); d.Risk.Tier != draft.RiskMedium || d.Summary != "Reworded by the agent." {
 		t.Fatalf("risk %#v summary %q", d.Risk, d.Summary)
 	}
 }
@@ -211,7 +211,7 @@ func TestRiskEditorReadsWithoutColor(t *testing.T) {
 	if view != ansi.Strip(view) {
 		t.Fatal("NO_COLOR output carries escape sequences")
 	}
-	for _, want := range []string{"Risk", "[high]", " not-high ", " unknown ", " none ", "tier", "enter save", "esc cancel"} {
+	for _, want := range []string{"Risk", "[high]", " medium ", " low ", " unknown ", " none ", "tier", "enter save", "esc cancel"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("%q missing:\n%s", want, view)
 		}
@@ -262,7 +262,7 @@ func TestRiskEditorWorksOnALocalRun(t *testing.T) {
 	pressKeys(t, m, "r", "right", "right", "tab")
 	typeText(m, "why")
 	pressKeys(t, m, "enter")
-	if d := loadDraft(t, dir); d.Risk == nil || d.Risk.Tier != draft.RiskNotHigh {
+	if d := loadDraft(t, dir); d.Risk == nil || d.Risk.Tier != draft.RiskMedium {
 		t.Fatalf("risk %#v", d.Risk)
 	}
 }
@@ -280,7 +280,7 @@ func TestRiskKeyDoesNotOpenTheEditorInTheDetail(t *testing.T) {
 // In color the human's reason leads with the author chip a note thread gives them, not the bare word.
 func TestRiskReasonCarriesTheYouChipInColor(t *testing.T) {
 	dir := riskFixture(t)
-	outside(t, dir, func(d *draft.Draft) error { return draft.SetHumanRisk(d, draft.RiskNotHigh, "Only docs", "fix") })
+	outside(t, dir, func(d *draft.Draft) error { return draft.SetHumanRisk(d, draft.RiskLow, "Only docs", "fix") })
 	m := modelOf(t, dir, utf8Env, 100, 40)
 	m.styles.Color = true
 	view := m.View().Content
@@ -350,7 +350,7 @@ func TestRiskEditorNamesTheAgentsOtherWritesOnASaveAndARefusal(t *testing.T) {
 		return nil
 	})
 	pressKeys(t, m, "enter")
-	if !strings.Contains(m.notice, "risk is now not-high; summary changed") {
+	if !strings.Contains(m.notice, "risk is now medium; summary changed") {
 		t.Fatalf("save notice %q", m.notice)
 	}
 	pressKeys(t, m, "r", "right")
@@ -509,7 +509,8 @@ func TestRiskEditorDrawsEachTierInItsGaugeColor(t *testing.T) {
 	}
 	for _, want := range []string{
 		m.styles.Emphasis(m.styles.Bad).Render("[high]"),
-		m.styles.Good.Render(" not-high "),
+		m.styles.Warn.Render(" medium "),
+		m.styles.Good.Render(" low "),
 		m.styles.Overlay().Render(" unknown "),
 		m.styles.Overlay().Render(" none "),
 	} {
@@ -518,18 +519,27 @@ func TestRiskEditorDrawsEachTierInItsGaugeColor(t *testing.T) {
 		}
 	}
 	pressKeys(t, m, "right")
-	if view := m.View().Content; !strings.Contains(view, m.styles.Emphasis(m.styles.Good).Render("[not-high]")) || !strings.Contains(view, m.styles.Bad.Render(" high ")) {
+	if view := m.View().Content; !strings.Contains(view, m.styles.Emphasis(m.styles.Warn).Render("[medium]")) || !strings.Contains(view, m.styles.Bad.Render(" high ")) {
 		t.Fatalf("the pick did not move its color:\n%q", view)
 	}
 }
 
 func TestRiskEditorRefusesANewTierWithoutAReason(t *testing.T) {
-	dir := riskFixture(t)
-	m := newModel(t, dir)
-	before := loadDraft(t, dir).Version
-	pressKeys(t, m, "r", "right", "enter")
-	if !m.riskEditing || loadDraft(t, dir).Version != before || !strings.Contains(m.notice, "reason") {
-		t.Fatalf("editing %v version %d notice %q", m.riskEditing, loadDraft(t, dir).Version, m.notice)
+	for tier, moves := range map[string][]string{"medium": {"right"}, "low": {"right", "right"}} {
+		t.Run(tier, func(t *testing.T) {
+			dir := riskFixture(t)
+			m := newModel(t, dir)
+			before := loadDraft(t, dir).Version
+			pressKeys(t, m, "r")
+			pressKeys(t, m, moves...)
+			pressKeys(t, m, "enter")
+			if !m.riskEditing || loadDraft(t, dir).Version != before || !strings.Contains(m.notice, "reason") {
+				t.Fatalf("editing %v version %d notice %q", m.riskEditing, loadDraft(t, dir).Version, m.notice)
+			}
+			if view := ansi.Strip(m.View().Content); !strings.Contains(view, "["+tier+"]") {
+				t.Fatalf("the refusal moved the pick off %s:\n%s", tier, view)
+			}
+		})
 	}
 }
 
@@ -543,5 +553,15 @@ func TestRiskReasonPlaceholderSaysWhenItIsRequired(t *testing.T) {
 	pressKeys(t, m, "right")
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "your reason, required for a new tier") {
 		t.Fatalf("a new tier does not ask for a reason:\n%s", view)
+	}
+}
+
+// low replaces not-high, so the editor offers the three tiers in order and no not-high.
+func TestRiskEditorOffersThreeTiers(t *testing.T) {
+	m := modelOf(t, riskFixture(t), utf8Env, 100, 40)
+	pressKeys(t, m, "r")
+	view := m.View().Content
+	if !strings.Contains(view, "[high]  medium   low   unknown   none") || strings.Contains(view, "not-high") {
+		t.Fatalf("the tiers are not high, medium, low, unknown and none:\n%s", view)
 	}
 }

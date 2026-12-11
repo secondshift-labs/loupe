@@ -12,12 +12,16 @@ import (
 
 const (
 	RiskHigh    = "high"
-	RiskNotHigh = "not-high"
+	RiskMedium  = "medium"
+	RiskLow     = "low"
 	RiskUnknown = "unknown"
+	// riskNotHigh is the two-tier reviewer's tier that low replaced. Input refuses it, and a draft from before schema
+	// 12 reads it as low.
+	riskNotHigh = "not-high"
 )
 
 // RiskTiers are the tiers a reviewer reports. loupe gives them no meaning beyond the color each is drawn in.
-var RiskTiers = []string{RiskHigh, RiskNotHigh, RiskUnknown}
+var RiskTiers = []string{RiskHigh, RiskMedium, RiskLow, RiskUnknown}
 
 const (
 	maxRiskReasons     = 10
@@ -37,7 +41,11 @@ func CheckRisk(r *Risk, fix string) (*Risk, error) {
 		return nil, nil
 	}
 	if !slices.Contains(RiskTiers, r.Tier) {
-		return nil, refusal.New(refusal.Input, fmt.Sprintf("risk.tier %q must be high, not-high or unknown", r.Tier), fix)
+		message := fmt.Sprintf("risk.tier %q must be high, medium, low or unknown", r.Tier)
+		if r.Tier == riskNotHigh {
+			message += "; low replaces not-high"
+		}
+		return nil, refusal.New(refusal.Input, message, fix)
 	}
 	if len(r.Reasons) > maxRiskReasons {
 		return nil, refusal.New(refusal.Input, fmt.Sprintf("risk.reasons has %d entries; at most %d are allowed", len(r.Reasons), maxRiskReasons), fix)

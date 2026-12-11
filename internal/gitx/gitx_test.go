@@ -148,7 +148,7 @@ func TestFetchArgsCarryEveryGuard(t *testing.T) {
 
 func TestDiffArgsAreUnchanged(t *testing.T) {
 	want := []string{
-		"-c", "diff.interHunkContext=0", "-c", "diff.indentHeuristic=true", "diff", "-U3",
+		"-c", "diff.interHunkContext=0", "-c", "diff.indentHeuristic=true", "-c", "diff.suppressBlankEmpty=false", "diff", "-U3",
 		"--diff-algorithm=myers", "--no-relative", "-O" + os.DevNull, "--no-ext-diff", "--no-color", "--no-textconv",
 		"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--ignore-submodules=none", "--full-index", "--find-renames", "base...head",
 	}
@@ -190,7 +190,7 @@ func TestFetchPRIgnoresHooksTagsAndPruneConfig(t *testing.T) {
 }
 
 func TestDiffIgnoresUserDiffConfigAndEnvironment(t *testing.T) {
-	repo := gitrepo.New(t, "o", "r", 7)
+	repo := gitrepo.NewWithBase(t, "o", "r", 7, map[string]string{"notes.txt": "one\ntwo\n\nthree\nfour\n"})
 	// A block inserted after a line it repeats is a slider whose hunk position diff.indentHeuristic decides.
 	app := make([]string, 0, 43)
 	for i := 1; i <= 40; i++ {
@@ -200,7 +200,8 @@ func TestDiffIgnoresUserDiffConfigAndEnvironment(t *testing.T) {
 		}
 	}
 	app[2], app[37] = "app line 3 changed", "app line 35 changed"
-	repo.PushHead(map[string]string{"src/app.go": strings.Join(app, "\n") + "\n"})
+	// The blank line in notes.txt is context, which diff.suppressBlankEmpty would write without its leading space.
+	repo.PushHead(map[string]string{"src/app.go": strings.Join(app, "\n") + "\n", "notes.txt": "one\ntwo\n\nthree\nfour, changed\n"})
 	baseRef, headRef := "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"
 	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
 		t.Fatal(err)
@@ -233,6 +234,49 @@ func TestDiffIgnoresUserDiffConfigAndEnvironment(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("user config changed the diff:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A user's submodule config changes how git shows a gitlink, or drops it from the diff.
+func TestDiffIgnoresUserSubmoduleConfig(t *testing.T) {
+	repo := gitrepo.New(t, "o", "r", 7)
+	baseRef, headRef := "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"
+	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
+		t.Fatal(err)
+	}
+	env := append(cleanEnv(), "GIT_INDEX_FILE="+filepath.Join(t.TempDir(), "index"))
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := run(repo.Dir, env, nil, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("read-tree", headRef)
+	git("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("ab", 20)+",vendor/lib")
+	withGitlink := "refs/loupe/o/r/7/1/gitlink"
+	git("update-ref", withGitlink, git("commit-tree", git("write-tree"), "-p", headRef, "-m", "add a submodule"))
+	want, err := Diff(repo.Dir, baseRef, withGitlink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(want, []byte("+Subproject commit "+strings.Repeat("ab", 20))) {
+		t.Fatalf("default diff lacks the gitlink:\n%s", want)
+	}
+	for _, config := range []string{"[diff]\n\tsubmodule = log\n", "[diff]\n\tignoreSubmodules = all\n"} {
+		global := filepath.Join(t.TempDir(), "gitconfig")
+		if err := os.WriteFile(global, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("GIT_CONFIG_GLOBAL", global)
+		got, err := Diff(repo.Dir, baseRef, withGitlink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%q changed the diff:\n%s\nwant:\n%s", config, got, want)
+		}
 	}
 }
 

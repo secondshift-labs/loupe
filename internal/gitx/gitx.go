@@ -242,11 +242,11 @@ func diffArgs(baseRef, headRef string) []string {
 }
 
 // diffFlags keep the user's diff config (context, hunk merging, algorithm, indent heuristic, file order, drivers,
-// textconv, color, prefixes, submodules, blob id length) from changing the stored bytes. diff.submodule=log or
-// diff.ignoreSubmodules would hide a gitlink change, and core.abbrev would print one blob at two lengths, so a carry
-// could not tell a changed entry from an unchanged one. Each caller adds its own rename flag.
+// textconv, color, prefixes, blank context lines, submodules, blob id length) from changing the stored bytes.
+// diff.submodule=log or diff.ignoreSubmodules would hide a gitlink change, and core.abbrev would print one blob at
+// two lengths, so a carry could not tell a changed entry from an unchanged one. Each caller adds its own rename flag.
 var diffFlags = []string{
-	"-c", "diff.interHunkContext=0", "-c", "diff.indentHeuristic=true", "diff", "-U3",
+	"-c", "diff.interHunkContext=0", "-c", "diff.indentHeuristic=true", "-c", "diff.suppressBlankEmpty=false", "diff", "-U3",
 	"--diff-algorithm=myers", "--no-relative", "-O" + os.DevNull, "--no-ext-diff", "--no-color", "--no-textconv",
 	"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--ignore-submodules=none", "--full-index",
 }

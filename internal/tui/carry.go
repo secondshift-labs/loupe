@@ -44,14 +44,14 @@ func (m *Model) offerCarry(err error) bool {
 func (m *Model) updateCarry(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "y":
-		done := make(chan struct{})
-		m.carrying, m.carryEnded, m.view = true, done, viewPublishing
+		done, result := make(chan struct{}), &carryDone{}
+		m.carrying, m.carryEnded, m.carryResult, m.view = true, done, result, viewPublishing
 		m.say(style.Dim, "carrying the draft to "+render.ShortSHA(m.carryHead)+"...")
-		carry := m.cfg.Carry
+		carry, head := m.cfg.Carry, m.carryHead
 		return func() tea.Msg {
-			defer close(done)
-			c, err := carry(context.Background())
-			return carryDone{c, err}
+			result.carried, result.err = carry(context.Background(), head)
+			close(done)
+			return *result
 		}
 	case "n", "esc":
 		m.view = viewList
@@ -63,6 +63,11 @@ func (m *Model) updateCarry(msg tea.KeyPressMsg) tea.Cmd {
 // carryFinished shows the carried round, or the refusal over the round review was on.
 func (m *Model) carryFinished(msg carryDone) tea.Cmd {
 	m.carrying, m.view = false, viewList
+	// The head moved again while the offer was open, so the human is asked again about the new one.
+	if m.offerCarry(msg.err) {
+		m.notice = ""
+		return nil
+	}
 	if msg.err != nil {
 		var r *refusal.Error
 		if !errors.As(msg.err, &r) {
@@ -94,7 +99,9 @@ func (m *Model) enterRound(dir string) error {
 	m.setDraft(d)
 	m.cursor = initialCursor(d, m.order)
 	m.openID, m.tokensKey, m.tokens, m.fileLines = "", "", nil, nil
-	// The new round starts at the live head, so a later move is news again.
+	// The last check read the old round's pull request state, so the next one decides the tag, and a later move is
+	// news again.
+	m.live, m.prPending = liveState{}, ""
 	delete(m.prNoticed, "head moved")
 	return m.layout()
 }
@@ -138,23 +145,47 @@ func (m *Model) carryView() string {
 	footer := m.carryKeys()
 	height := m.bodyRows(len(footer))
 	inner, rows := style.PaneInner(m.width, height)
-	from, to := render.ShortSHA(m.target.HeadSHA), render.ShortSHA(m.carryHead)
-	var lines []string
-	add := func(st func(...string) string, text string) {
-		for _, l := range strings.Split(m.styles.Wrap(render.ForDisplay(text), inner, ""), "\n") {
-			lines = append(lines, st(l))
-		}
+	from, to, round := render.ShortSHA(m.target.HeadSHA), render.ShortSHA(m.carryHead), m.target.Round
+	full := []carryPara{
+		{m.styles.Warn.Render, fmt.Sprintf("The pull request's head moved from %s to %s, and %s is no longer in its history, so round %d cannot be published.", from, to, from, round)},
+		{m.styles.Text().Render, fmt.Sprintf("y carries this draft to %s as the next round. A decision stays where the code under it is the same, and moves with it. A finding whose code changed or left the diff comes back to decide again. Nothing is sent until you publish again.", to)},
+		{m.styles.Secondary().Render, fmt.Sprintf("n keeps round %d as it is.", round)},
 	}
-	add(m.styles.Warn.Render, fmt.Sprintf("The pull request's head moved from %s to %s, and %s is no longer in its history, so round %d cannot be published.",
-		from, to, from, m.target.Round))
-	lines = append(lines, "")
-	add(m.styles.Text().Render, fmt.Sprintf("y carries this draft to %s as the next round. A decision stays where the code under it is the same, and moves with it. A finding whose code changed or left the diff comes back to decide again. Nothing is sent until you publish again.", to))
-	lines = append(lines, "")
-	add(m.styles.Secondary().Render, fmt.Sprintf("n keeps round %d as it is.", m.target.Round))
+	// A short window keeps what y does and drops the n line, which the footer also names.
+	short := []carryPara{
+		{m.styles.Warn.Render, fmt.Sprintf("Head moved from %s to %s, out of the history, so round %d cannot be published.", from, to, round)},
+		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s as a new round and sends nothing. Changed findings come back to decide.", to)},
+	}
+	lines := m.carryLines(full, inner, true)
+	if len(lines) > rows {
+		lines = m.carryLines(full, inner, false)
+	}
+	if len(lines) > rows {
+		lines = m.carryLines(short, inner, false)
+	}
 	if len(lines) > rows {
 		lines = lines[:rows]
 	}
 	body := m.styles.Pane(style.Pane{Width: m.width, Height: min(height, len(lines)+style.PaneRows), Lines: lines,
 		Titles: style.PaneTitles{TopLeft: "Head moved"}, Focus: true})
 	return m.shell(body, footer)
+}
+
+type carryPara struct {
+	render func(...string) string
+	text   string
+}
+
+// carryLines wraps the offer's paragraphs to width, with a blank row between them when spaced.
+func (m *Model) carryLines(paras []carryPara, width int, spaced bool) []string {
+	var lines []string
+	for i, p := range paras {
+		if spaced && i > 0 {
+			lines = append(lines, "")
+		}
+		for _, l := range strings.Split(m.styles.Wrap(render.ForDisplay(p.text), width, ""), "\n") {
+			lines = append(lines, p.render(l))
+		}
+	}
+	return lines
 }

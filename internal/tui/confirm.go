@@ -829,9 +829,13 @@ func (m *Model) updateConfirm(msg tea.KeyPressMsg) tea.Cmd {
 // WaitForSend blocks until a review the human confirmed has its outcome recorded, for when the program ended before
 // that, as on a signal.
 func (m *Model) WaitForSend() {
-	// A carry moves the session the command releases, so the command waits for it as for a send.
+	// A carry moves the session the command releases, so the command waits for it as for a send, and a failed one
+	// ends the command as a failed send does.
 	if m.carrying && m.carryEnded != nil {
 		<-m.carryEnded
+		if m.err == nil {
+			m.err = m.carryResult.err
+		}
 	}
 	if m.sending && m.session != nil {
 		<-m.session.finished

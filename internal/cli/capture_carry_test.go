@@ -16,6 +16,7 @@ import (
 	"github.com/secondshift-labs/loupe/internal/publish"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
+	"github.com/secondshift-labs/loupe/internal/testutil/refusaltest"
 	"github.com/secondshift-labs/loupe/internal/testutil/screen"
 	"github.com/secondshift-labs/loupe/internal/tui"
 )
@@ -478,5 +479,39 @@ func TestReviewCarriesARewrittenHeadFromThePublishRefusal(t *testing.T) {
 	}
 	if line := d.Findings[0].Location.Line; line != 37 {
 		t.Errorf("f-001 at line %d; want 37, two lines down with the base", line)
+	}
+}
+
+// The window's carry names the round and the head the human was shown, and refuses when either is no longer what a
+// carry would use (specs/067-review-carry-prompt).
+func TestCaptureCarryFromTheWindowKeepsToWhatItOffered(t *testing.T) {
+	f := newPRFixture(t)
+	decidedRound(t, f)
+	rebase(t, f)
+	deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+	client := f.gh.Client(t)
+	deps.GitHub = func() (github.Client, error) { return client, nil }
+	req := captureRequest{url: "https://github.com/o/r/pull/7", carry: true, repo: f.repo.Dir, from: 1, head: "8888888888888888888888888888888888888888"}
+
+	_, err := capturePR(t.Context(), deps, req)
+	r := refusaltest.Want(t, err, refusal.HeadMoved)
+	if r.Details["head"] != f.repo.HeadSHA() {
+		t.Errorf("details %v; want head %s, so the window can offer the new head", r.Details, f.repo.HeadSHA())
+	}
+
+	req.head = f.repo.HeadSHA()
+	if _, err := capturePR(t.Context(), deps, req); err != nil {
+		t.Fatalf("carry to the offered head: %v", err)
+	}
+	// Round 2 now exists, so a window still on round 1 would carry round 2's draft, not the one on screen.
+	f.repo.RebaseHead()
+	f.setHead()
+	req.head = f.repo.HeadSHA()
+	_, err = capturePR(t.Context(), deps, req)
+	if r := refusaltest.Want(t, err, refusal.Changed); !strings.Contains(r.Fix, "loupe review o/r#7@2") {
+		t.Errorf("fix %q; want the review of round 2", r.Fix)
+	}
+	if _, statErr := os.Stat(run.RunDir(f.home, "o", "r", 7, 3)); !os.IsNotExist(statErr) {
+		t.Errorf("round 3 exists: %v", statErr)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,15 +54,32 @@ func NextLocal(root, cmd string, getenv func(string) string, target Target, diff
 	return dir, Ref{Local: n, Prefix: prefix}, nil
 }
 
-// counterBehind names the number after the last run in its fix, since a lost counter leaves no file to inspect.
+// counterBehind names the number after the last run in its fix, since a lost counter leaves no file to inspect. Runs it
+// cannot list could hide the last one, so then it names no number.
 func counterBehind(root string, n int) error {
 	next := filepath.Join(LocalRoot(root), "next")
+	runs, err := WalkLocal(root)
+	if err != nil {
+		return refusal.New(refusal.Record,
+			fmt.Sprintf("cannot read %s: it names local run %d, which already exists, and the runs cannot be listed: %v", next, n, err),
+			"make "+shellQuote(LocalRoot(root))+" readable, then run the command again")
+	}
 	free := n + 1
-	if runs, err := WalkLocal(root); err == nil && len(runs) > 0 {
+	if len(runs) > 0 {
 		free = max(free, runs[len(runs)-1].N+1)
 	}
 	return refusal.New(refusal.Record, fmt.Sprintf("cannot read %s: it names local run %d, which already exists", next, n),
-		fmt.Sprintf("set the counter past the last run with: echo %d > %s", free, next))
+		fmt.Sprintf("set the counter past the last run with: echo %d > %s", free, shellQuote(next)))
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
+
+// shellQuote keeps a printed fix pasteable when the data root has spaces or shell metacharacters.
+func shellQuote(s string) string {
+	if shellSafe.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func readLocalNext(localRoot string) (int, error) {

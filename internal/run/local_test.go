@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -114,9 +115,10 @@ func TestNextLocalRefusesUnparsableNext(t *testing.T) {
 }
 
 // A counter lost while local runs remain names a run that exists. Each call refuses it the same way.
-// The fix names the number after the last run, since a lost counter leaves no file to inspect.
+// The fix names the number after the last run, since a lost counter leaves no file to inspect. The data root has a
+// space, which the printed command MUST quote.
 func TestNextLocalRefusesACounterBehindTheRuns(t *testing.T) {
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "Review Data")
 	for range 2 {
 		if _, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil {
 			t.Fatal(err)
@@ -132,15 +134,41 @@ func TestNextLocalRefusesACounterBehindTheRuns(t *testing.T) {
 		if !ok || r.Code != refusal.Record || !strings.Contains(r.Message, next) {
 			t.Fatalf("got %v, want a record refusal naming %s", err, next)
 		}
-		if want := "echo 3 > " + next; !strings.HasSuffix(r.Fix, want) {
+		if want := "echo 3 > '" + next + "'"; !strings.HasSuffix(r.Fix, want) {
 			t.Fatalf("fix %q, want it to end %q", r.Fix, want)
 		}
 	}
-	if err := os.WriteFile(next, []byte("3\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if out, err := exec.Command("sh", "-c", "echo 3 > '"+next+"'").CombinedOutput(); err != nil {
+		t.Fatalf("the printed fix failed: %v\n%s", err, out)
 	}
 	if _, ref, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil || ref.Local != 3 {
 		t.Fatalf("after the fix got run %d, %v; want run 3", ref.Local, err)
+	}
+}
+
+// A directory that can be searched but not listed hides the last run, so no number is safe to name.
+func TestNextLocalRefusesACounterBehindRunsItCannotList(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	root := t.TempDir()
+	for range 2 {
+		if _, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	localRoot := LocalRoot(root)
+	if err := os.Remove(filepath.Join(localRoot, "next")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(localRoot, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(localRoot, 0o755) })
+	_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
+	r := refusaltest.Want(t, err, refusal.Record)
+	if strings.Contains(r.Fix, "echo") || !strings.Contains(r.Message, "cannot be listed") {
+		t.Fatalf("refusal %q fix %q, want the listing failure and no number", r.Message, r.Fix)
 	}
 }
 

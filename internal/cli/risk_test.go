@@ -171,9 +171,12 @@ func TestAgentSummaryKeepsTheRiskTheHumanSet(t *testing.T) {
 		t.Fatalf("exit %d riskKept %v stderr %q", code, env["riskKept"], s.stderr.String())
 	}
 	d, err := draft.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := &draft.Risk{Tier: draft.RiskLow, Reasons: []string{"Only the docs build changes"}}
-	if err != nil || !reflect.DeepEqual(d.Risk, want) || draft.HumanReason(d) != "Only the docs build changes" {
-		t.Fatalf("the agent replaced the human's risk: risk %#v mark %q err %v", d.Risk, d.HumanRiskReason, err)
+	if !reflect.DeepEqual(d.Risk, want) || draft.HumanReason(d) != "Only the docs build changes" {
+		t.Fatalf("the agent replaced the human's risk: risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
 	if d.Summary != "Two findings." || !reflect.DeepEqual(d.Lenses, []string{"security", "correctness"}) {
 		t.Fatalf("the rest of the call did not land: summary %q lenses %#v", d.Summary, d.Lenses)
@@ -197,8 +200,11 @@ func TestAgentSummarySetsTheRiskTheHumanHandedBack(t *testing.T) {
 		t.Fatalf("exit %d riskKept %v stderr %q", code, env["riskKept"], s.stderr.String())
 	}
 	d, err := draft.Load(dir)
-	if err != nil || d.Risk == nil || d.Risk.Tier != draft.RiskHigh || d.HumanRiskReason != "" {
-		t.Fatalf("risk %#v mark %q err %v", d.Risk, d.HumanRiskReason, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Risk == nil || d.Risk.Tier != draft.RiskHigh || d.HumanRiskReason != "" {
+		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
 	}
 }
 

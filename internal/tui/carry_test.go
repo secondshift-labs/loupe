@@ -16,6 +16,7 @@ import (
 
 	"github.com/secondshift-labs/loupe/internal/diff"
 	"github.com/secondshift-labs/loupe/internal/draft"
+	"github.com/secondshift-labs/loupe/internal/github"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
 )
@@ -226,26 +227,35 @@ func TestCarryOfferFitsTheSmallestWindow(t *testing.T) {
 	}
 }
 
-// A head that moved again while the offer was open is offered afresh, since the human agreed to the one on screen.
-func TestCarryOffersAgainWhenTheHeadMovedAgain(t *testing.T) {
-	const newer = "8888888888888888888888888888888888888888"
+// A head that moved again while the offer was open may hold the captured commit again, so the carry's refusal is a
+// notice and publish decides afresh, rather than a second offer.
+func TestCarryRefusedForAHeadThatMovedAgainOffersNothing(t *testing.T) {
 	dir := readyFixture(t, "reviewer", "author")
 	gh := newPublishFake(t)
 	gh.SetHead("acme", "widgets", 42, rewrittenHead)
 	var heads []string
 	moved := func(_ context.Context, head string) (Carried, error) {
 		heads = append(heads, head)
-		r := refusal.New(refusal.HeadMoved, "the pull request head moved again", "carry again to the new head")
-		r.Details = map[string]any{"captured": "1111111111111111111111111111111111111111", "head": newer}
-		return Carried{}, r
+		return Carried{}, refusal.New(refusal.HeadMoved, "the pull request head moved again, to 8888888888888888888888888888888888888888",
+			"publish again, which checks the new head")
 	}
 	tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = moved })
 	reachOffer(t, tm)
 	tm.Type("y")
-	waitFor(t, tm, "Head moved", "8888888")
+	waitFor(t, tm, "head moved again", "publish again")
 	m := finalModel(t, tm)
-	if m.view != viewCarry || m.carryHead != newer || len(heads) != 1 || heads[0] != rewrittenHead {
-		t.Errorf("view %v offering %s after carries to %v; want the offer of %s after one carry to %s", m.view, m.carryHead, heads, newer, rewrittenHead)
+	if m.view != viewList || m.cfg.Dir != dir || len(heads) != 1 || heads[0] != rewrittenHead {
+		t.Errorf("view %v on %s after carries to %v; want round 1's list after one carry to %s", m.view, m.cfg.Dir, heads, rewrittenHead)
+	}
+}
+
+// A check that started before a carry answers for the old round's pull request state, which would tag the new round.
+func TestPRCheckFromThePreviousRoundIsDropped(t *testing.T) {
+	m := newModel(t, newFixture(t))
+	m.target.Round, m.target.HeadSHA = 2, rewrittenHead
+	m.applyPR(prResultMsg{pr: github.PullRequest{HeadSHA: "1111111111111111111111111111111111111111", State: "open"}, round: 1})
+	if m.live.checked || m.prTag() != "" {
+		t.Errorf("live %+v tag %q; want the old round's answer dropped", m.live, m.prTag())
 	}
 }
 

@@ -116,17 +116,18 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	// The check reads the round review is on when it publishes, which a carry moves.
 	check := func(d *draft.Draft) error { return publishCheck(root, held.ref)(d) }
 	published, replayed, returned, err := reviewSession(deps, dir, check, jsonMode, closeIn, held.carry(deps))
+	// Every result, an error included, names the round review ended on.
+	if held.dir != dir {
+		if recordErr := recordRun(cmd, held.ref, held.dir); recordErr != nil {
+			return errors.Join(err, recordErr, held.release())
+		}
+	}
 	if err != nil {
 		_ = held.release()
 		return err
 	}
 	if err := held.release(); err != nil {
 		return err
-	}
-	if held.dir != dir {
-		if err := recordRun(cmd, held.ref, held.dir); err != nil {
-			return err
-		}
 	}
 	return reviewDone(cmd, deps, held.dir, jsonMode, interactiveOutput(deps, jsonMode), published, replayed, returned)
 }
@@ -170,7 +171,11 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 		}
 		session, err := run.HoldSession(on)
 		if err != nil {
-			return tui.Carried{}, errors.Join(carryErr, err)
+			// Not a refusal, so review ends rather than going on without a session that handoff and capture see.
+			if carryErr != nil {
+				return tui.Carried{}, fmt.Errorf("hold the review session on %s again after the carry failed (%v): %w", on, carryErr, err)
+			}
+			return tui.Carried{}, fmt.Errorf("hold the review session on %s after the carry: %w", on, err)
 		}
 		h.session = session
 		if carryErr != nil {
@@ -241,7 +246,8 @@ func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMo
 	// A signal ends the program even while a confirmed review is being sent; the send still finishes and is recorded.
 	m.WaitForSend()
 	if err != nil {
-		return "", false, nil, fmt.Errorf("review interface: %w", err)
+		// A signal during a send or a carry ends the program first, and the refusal it left names the way on.
+		return "", false, nil, errors.Join(fmt.Errorf("review interface: %w", err), m.Err())
 	}
 	finalModel, ok := final.(*tui.Model)
 	if !ok {

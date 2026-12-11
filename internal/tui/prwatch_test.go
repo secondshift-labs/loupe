@@ -33,10 +33,10 @@ func result(m *Model, state string, merged bool, head string) prResultMsg {
 	if head == "" {
 		head = m.target.HeadSHA
 	}
-	return prResultMsg{pr: github.PullRequest{State: state, Merged: merged, HeadSHA: head}}
+	return prResultMsg{pr: github.PullRequest{State: state, Merged: merged, HeadSHA: head}, round: 1}
 }
 
-var failed = prResultMsg{err: errors.New("network is unreachable")}
+var failed = prResultMsg{err: errors.New("network is unreachable"), round: 1}
 
 func header(m *Model) string { return strings.Split(m.View().Content, "\n")[0] }
 

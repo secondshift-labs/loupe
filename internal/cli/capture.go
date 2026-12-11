@@ -358,11 +358,11 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		}
 	}
 	if req.head != "" && pr.HeadSHA != req.head {
-		r := refusal.New(refusal.HeadMoved,
+		// The new head may hold the captured commit again, so publish decides afresh rather than this refusal offering a
+		// carry.
+		return captured{}, refusal.New(refusal.HeadMoved,
 			fmt.Sprintf("the pull request head moved again, to %s, after the carry to %s was offered; nothing was carried", pr.HeadSHA, req.head),
-			"carry again to the new head")
-		r.Details = map[string]any{"captured": newestTarget.HeadSHA, "head": pr.HeadSHA}
-		return captured{}, r
+			"publish again, which checks the new head")
 	}
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
 	var carryDir string

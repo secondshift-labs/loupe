@@ -63,11 +63,6 @@ func (m *Model) updateCarry(msg tea.KeyPressMsg) tea.Cmd {
 // carryFinished shows the carried round, or the refusal over the round review was on.
 func (m *Model) carryFinished(msg carryDone) tea.Cmd {
 	m.carrying, m.view = false, viewList
-	// The head moved again while the offer was open, so the human is asked again about the new one.
-	if m.offerCarry(msg.err) {
-		m.notice = ""
-		return nil
-	}
 	if msg.err != nil {
 		var r *refusal.Error
 		if !errors.As(msg.err, &r) {

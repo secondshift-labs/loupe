@@ -1,6 +1,6 @@
 # Releasing loupe
 
-release-please and goreleaser cut every release from `main`, in `.github/workflows/release.yml`. A pre-release of a branch goes through `.github/workflows/prerelease.yml` instead, which the owner dispatches. Nothing is tagged, released or written into the release manifest by hand.
+release-please and goreleaser cut every release from `main`, in `.github/workflows/release.yml`. A pre-release of a branch goes through `.github/workflows/prerelease.yml` instead, which an admin of the repository dispatches. Nothing is tagged, released or written into the release manifest by hand.
 
 ## The flow
 

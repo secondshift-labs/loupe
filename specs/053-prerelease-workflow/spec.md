@@ -105,7 +105,7 @@ A colleague installs the candidate binary and the plugin from the same tag, and 
 
 ### Functional Requirements
 
-- **FR-001**: `.github/workflows/prerelease.yml` MUST run only on `workflow_dispatch` by the repository's owner from the default branch, with required inputs `ref` (a branch) and `version` (`X.Y.Z-rc.N`).
+- **FR-001**: `.github/workflows/prerelease.yml` MUST run only on `workflow_dispatch` by the repository's owner from the default branch, with required inputs `ref` (a branch) and `version` (`X.Y.Z-rc.N`). Amended on 2026-12-11: an organization owns the repository, and no user's login matches it, so the workflow accepts an actor whose role on the repository is `admin`.
 - **FR-002**: The workflow MUST refuse, before it writes anything to GitHub, a version that is not `X.Y.Z-rc.N` with numeric parts and no leading zeros, a base not greater than `.release-please-manifest.json` on the default branch, an existing tag `v<version>`, and a `ref` that is not a branch.
 - **FR-003**: The workflow MUST resolve `ref` to one commit at the start, and every later job MUST use that commit.
 - **FR-004**: The workflow MUST run `mise run check` on that commit, and build the archives and `checksums.txt` from it with the default branch's `.goreleaser.yaml`, in jobs without write permission and without the mise cache.

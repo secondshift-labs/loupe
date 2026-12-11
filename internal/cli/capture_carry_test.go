@@ -494,9 +494,9 @@ func TestCaptureCarryFromTheWindowKeepsToWhatItOffered(t *testing.T) {
 	req := captureRequest{url: "https://github.com/o/r/pull/7", carry: true, repo: f.repo.Dir, from: 1, head: "8888888888888888888888888888888888888888"}
 
 	_, err := capturePR(t.Context(), deps, req)
-	r := refusaltest.Want(t, err, refusal.HeadMoved)
-	if r.Details["head"] != f.repo.HeadSHA() {
-		t.Errorf("details %v; want head %s, so the window can offer the new head", r.Details, f.repo.HeadSHA())
+	// The new head may hold the captured commit again, so the refusal sends the human to publish, which decides.
+	if r := refusaltest.Want(t, err, refusal.HeadMoved); r.Details != nil || !strings.Contains(r.Fix, "publish again") {
+		t.Errorf("details %v fix %q; want no carry details and a fix that publishes again", r.Details, r.Fix)
 	}
 
 	req.head = f.repo.HeadSHA()

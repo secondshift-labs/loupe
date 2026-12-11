@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -79,6 +80,26 @@ func TestEveryCommandHelpWorksWithoutState(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// gadfly greps these from --help to learn what this loupe takes before it sends it (gadfly's
+// skills/gadfly-review-pr/references/summary.md and finding-fields.md). A miss reads as an old loupe, and gadfly drops
+// the field without an error, so a rewording here MUST land in gadfly first.
+func TestHelpKeepsWordsGadflyGreps(t *testing.T) {
+	for _, c := range []struct{ cmd, pattern string }{
+		{"summary", `\bmedium\b`},
+		{"summary", `"lenses"`},
+		{"summary", `"risk"`},
+		{"add", `"lenses"`},
+	} {
+		deps, s := testDeps(t, nil)
+		if code := Execute(deps, []string{c.cmd, "--help"}); code != 0 {
+			t.Fatalf("%s --help: exit %d, stderr %q", c.cmd, code, s.stderr.String())
+		}
+		if help := s.stdout.String(); !regexp.MustCompile(c.pattern).MatchString(help) {
+			t.Errorf("%s --help no longer matches %s, which gadfly greps:\n%s", c.cmd, c.pattern, help)
+		}
 	}
 }
 

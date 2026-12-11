@@ -9,7 +9,7 @@ shellcheck = "0.11.0"
 # Exact, because the release job signs with it. Every goreleaser step in .github/workflows asks for this version, and
 # a test holds them to it.
 goreleaser = "2.19.0"
-go = "1.27.4"
+go = "1.27.5"
 lefthook = "2"
 # Exact, and NOT 0.12.0: on darwin/arm64 that release writes neither its gif nor its screenshots and still
 # exits 0. Verify a bump by hand, on a Mac, before taking it.

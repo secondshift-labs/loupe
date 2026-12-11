@@ -458,7 +458,7 @@ func TestReviewCarriesARewrittenHeadFromThePublishRefusal(t *testing.T) {
 	sc.Press("enter")
 	sc.WaitFor("Head moved", "y carry")
 	sc.Press("y")
-	sc.WaitFor("carried to round 2", "1 moved", "3/3 decided")
+	sc.WaitFor("carried to o/r#7@2", "1 moved", "3/3 decided")
 	// A handoff of round 1 then finds the human on round 2, not on a round that is never published.
 	for dir, want := range map[string]bool{first: false, second: true} {
 		if open, err := run.SessionOpen(dir); err != nil || open != want {

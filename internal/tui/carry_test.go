@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -142,7 +143,7 @@ func TestCarryMovesTheDecisionsAndReturnsToTheDraft(t *testing.T) {
 	tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = carryTo(t, dir, shiftedDiff(t), &calls) })
 	reachOffer(t, tm)
 	tm.Type("y")
-	waitFor(t, tm, "carried to round 2 at 9999999", "2 moved", "3/3 decided")
+	waitFor(t, tm, "carried to acme/widgets#42@2 at 9999999", "2 moved", "3/3 decided")
 	m := finalModel(t, tm)
 	if calls.Load() != 1 {
 		t.Errorf("carry ran %d times; want once", calls.Load())
@@ -167,7 +168,7 @@ func TestCarryBringsADroppedFindingBackToDecide(t *testing.T) {
 	reachOffer(t, tm)
 	tm.Type("y")
 	// The general f-003 loses its acceptance too, since the pull request's changes are no longer the ones reviewed.
-	waitFor(t, tm, "carried to round 2 at 9999999", "2 to decide again", "verdict and risk cleared", "1/3 decided")
+	waitFor(t, tm, "carried to acme/widgets#42@2 at 9999999", "2 to decide again", "verdict and risk cleared", "1/3 decided")
 	// The finding the carry could not place is pending, so publish refuses before anything is composed.
 	tm.Type("p")
 	waitFor(t, tm, "the draft is not ready: pending findings f-002, f-003")
@@ -220,7 +221,7 @@ func TestCarryOfferFitsTheSmallestWindow(t *testing.T) {
 	m := modelOf(t, readyFixture(t, "reviewer", "author"), testEnv, 60, 12)
 	m.carryHead, m.view = rewrittenHead, viewCarry
 	view := ansi.Strip(m.View().Content)
-	for _, want := range []string{"Head moved", "1111111", "9999999", "y carries", "nothing", "whose lines left", "y carry"} {
+	for _, want := range []string{"Head moved", "1111111", "9999999", "y carries", "nothing", "unchanged", "whose lines left", "y carry"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("60x12 offer lacks %q:\n%s", want, view)
 		}
@@ -263,9 +264,21 @@ func TestPRCheckFromThePreviousRoundIsDropped(t *testing.T) {
 func TestWaitForSendReportsACarryThatFailed(t *testing.T) {
 	m := newModel(t, newFixture(t))
 	done := make(chan struct{})
-	m.carrying, m.carryEnded, m.carryResult = true, done, &carryDone{err: errors.New("git fetch failed")}
+	result := &carryDone{}
+	m.carrying, m.carryEnded, m.carryResult = true, done, result
+	waited := make(chan struct{})
+	go func() {
+		m.WaitForSend()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+		t.Fatal("WaitForSend returned while the carry ran")
+	case <-time.After(50 * time.Millisecond):
+	}
+	result.err = errors.New("git fetch failed")
 	close(done)
-	m.WaitForSend()
+	<-waited
 	if m.Err() == nil || m.Err().Error() != "git fetch failed" {
 		t.Errorf("Err() = %v; want the carry's error", m.Err())
 	}

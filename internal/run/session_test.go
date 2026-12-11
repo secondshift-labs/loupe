@@ -221,3 +221,25 @@ func TestSessionAloneSeesOnlyOtherReviewsAndKeepsItsLock(t *testing.T) {
 		t.Errorf("SessionOpen after a failed upgrade: %v, %v; want the session held again", open, err)
 	}
 }
+
+// A session taken on a run's files before they appear is held at the run from its first moment, so no probe of the
+// run ever finds it closed (specs/067-review-carry-prompt).
+func TestSessionStagedIsHeldWhenTheRunAppears(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "o", "r", "7", "2")
+	var held *Session
+	err := CreateRunStaged(dir, Target{Owner: "o", Repo: "r", Number: 7, Round: 2}, nil, []byte("{}\n"), nil, func(tmp string) error {
+		if _, statErr := os.Lstat(dir); !errors.Is(statErr, os.ErrNotExist) {
+			t.Errorf("run exists before its session is held: %v", statErr)
+		}
+		var err error
+		held, err = HoldSession(tmp)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Release() }()
+	if open, err := SessionOpen(dir); err != nil || !open {
+		t.Errorf("SessionOpen on the new run: %v, %v; want held", open, err)
+	}
+}

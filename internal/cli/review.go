@@ -137,22 +137,26 @@ type heldRound struct {
 	dir     string
 	ref     run.Ref
 	session *run.Session
+	// left are the sessions on rounds a carry moved review away from. They are held until review ends, since handoff
+	// probes one round after another and could otherwise find each closed as the session moved between them.
+	left []*run.Session
 }
 
 func (h *heldRound) release() error {
-	if h.session == nil {
-		return nil
+	var errs []error
+	for _, s := range append(h.left, h.session) {
+		if s != nil {
+			errs = append(errs, s.Release())
+		}
 	}
-	err := h.session.Release()
-	h.session = nil
-	return err
+	h.session, h.left = nil, nil
+	return errors.Join(errs...)
 }
 
 // carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). It first records the hand-back, as
 // quitting review does. The carry refuses review-open while any session is open on the round, so its probe asks
-// whether a review other than this one holds it, and the review keeps its session on the old round until it holds one
-// on the new, so handoff sees the human in review throughout. A failed fetch leaves private refs that the next capture
-// of that round updates in place, so the window names no cleanup for them.
+// whether a review other than this one holds it, and the review keeps its session on the old round as well as the new
+// one, so handoff sees the human in review throughout.
 func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried, error) {
 	return func(ctx context.Context, head string) (tui.Carried, error) {
 		target, err := run.LoadTarget(h.dir)
@@ -172,11 +176,7 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 		if err != nil {
 			return tui.Carried{}, fmt.Errorf("hold the review session on %s after the carry: %w", c.dir, err)
 		}
-		if err := h.release(); err != nil {
-			_ = session.Release()
-			return tui.Carried{}, err
-		}
-		h.dir, h.ref, h.session = c.dir, c.ref, session
+		h.dir, h.ref, h.session, h.left = c.dir, c.ref, session, append(h.left, h.session)
 		return tui.Carried{Dir: c.dir, Carried: c.carry}, nil
 	}
 }
@@ -190,15 +190,24 @@ func (h *heldRound) probe(dir string) (bool, error) {
 	return !alone, err
 }
 
-// windowFix makes a capture fix runnable from the shell while review stays open: the human quits first, since a carry
-// refuses review-open, and the clone is named, since the shell may be elsewhere.
+// windowFix makes a fix that runs capture work from the shell: the human quits review first, since a carry refuses
+// review-open, and runs it in the clone, since the shell may be elsewhere. A fix that names its own --repo keeps it.
+// The refs a failed fetch left are not named for cleanup: a retry updates them in place, and a removal after that
+// retry would delete the new round's refs.
 func windowFix(err error, clone string) error {
+	var ce *cleanupError
+	if errors.As(err, &ce) {
+		err = ce.err
+	}
 	r, ok := refusal.As(err)
-	if !ok || !strings.HasPrefix(r.Fix, "loupe capture ") {
+	if !ok || !strings.Contains(r.Fix, "loupe capture") || strings.Contains(r.Fix, "quit loupe review") {
 		return err
 	}
 	out := *r
-	out.Fix = "quit loupe review, then run " + r.Fix + " --repo " + shellQuote(clone)
+	out.Fix = "quit loupe review, then " + r.Fix
+	if !strings.Contains(r.Fix, "--repo") {
+		out.Fix += ", in the clone at " + shellQuote(clone)
+	}
 	return &out
 }
 

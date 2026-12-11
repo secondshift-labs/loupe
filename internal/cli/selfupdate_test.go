@@ -188,6 +188,29 @@ func TestUpdateRunsTheScriptInsideTheArchive(t *testing.T) {
 	}
 }
 
+// A current loupe in a directory the user cannot write, as with sudo into /usr/local/bin, is refused before update
+// takes the lock beside the binary, so that lock never turns the refusal into an error about a lock file.
+func TestUpdateRefusesAnUnwritableDirectoryBeforeAnyLock(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	f := newSelfUpdateFixture(t, "0.22.0")
+	f.releases.publish("0.22.0", stubScript(f.ran, 0))
+	if err := os.Chmod(f.dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(f.dir, 0o755) })
+	code := Execute(f.deps, []string{"update", "--json"})
+	e, _ := decodeOne(t, f.streams.stdout.Bytes())["error"].(map[string]any)
+	details, _ := e["details"].(map[string]any)
+	if code != 1 || e["code"] != string(refusal.UpdateUnsupported) || details["reason"] != "not-writable" {
+		t.Fatalf("exit %d, error %v; want the not-writable refusal", code, e)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "loupe.lock")); !os.IsNotExist(err) {
+		t.Errorf("update reached the lock beside the binary: %v", err)
+	}
+}
+
 func TestUpdateRunsTheScriptWhenAlreadyCurrent(t *testing.T) {
 	f := newSelfUpdateFixture(t, "0.22.0")
 	f.releases.publish("0.22.0", stubScript(f.ran, 0))

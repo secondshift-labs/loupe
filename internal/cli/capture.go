@@ -256,6 +256,9 @@ type captureRequest struct {
 	// refuses when the newest round or the pull request's head is another, since the human agreed to these.
 	from int
 	head string
+	// created runs once the new round exists, before capture lets go of its locks, so the window holds its session
+	// there before anything else can find the round.
+	created func(dir string) error
 	// sessionOpen probes the source round for an open review. The window replaces it, since its own session is open
 	// there; nil is run.SessionOpen.
 	sessionOpen func(dir string) (bool, error)
@@ -524,9 +527,14 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		carried = map[string]any{"from": newest, "same": c.Same, "recheck": c.Recheck, "moved": c.Moved, "redecide": c.Redecide}
 		// Kept assessments name the previous round's findings, which publish and assess read from this capture's copy.
 		if len(empty.Assessments) > 0 && previous["from"] == "none" {
+			fix := "rerun this loupe capture --carry command, with the same flags, once GitHub answers"
+			if req.head != "" {
+				// The window's human typed no capture command.
+				fix = "publish again once GitHub answers, which offers the carry again"
+			}
 			return captured{}, leftRefs(refusal.New(refusal.PreviousUnreadable,
 				fmt.Sprintf("round %d assessed the previous round's findings, but capture could not read that round back: %v", newest, previous["reason"]),
-				"rerun this loupe capture --carry command, with the same flags, once GitHub answers"))
+				fix))
 		}
 	}
 	draftJSON, err := json.MarshalIndent(empty, "", "  ")
@@ -536,6 +544,11 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 	dir := run.RunDir(root, owner, repo, number, ref.Round)
 	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again); err != nil {
 		return captured{}, leftRefs(err)
+	}
+	if req.created != nil {
+		if err := req.created(dir); err != nil {
+			return captured{}, err
+		}
 	}
 	unlockErr := errors.Join(release(), held.Unlock())
 	release, held = func() error { return nil }, nil

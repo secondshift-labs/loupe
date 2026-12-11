@@ -137,26 +137,23 @@ type heldRound struct {
 	dir     string
 	ref     run.Ref
 	session *run.Session
-	// left are the sessions on rounds a carry moved review away from. They are held until review ends, since handoff
-	// probes one round after another and could otherwise find each closed as the session moved between them.
-	left []*run.Session
 }
 
 func (h *heldRound) release() error {
-	var errs []error
-	for _, s := range append(h.left, h.session) {
-		if s != nil {
-			errs = append(errs, s.Release())
-		}
+	if h.session == nil {
+		return nil
 	}
-	h.session, h.left = nil, nil
-	return errors.Join(errs...)
+	err := h.session.Release()
+	h.session = nil
+	return err
 }
 
 // carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). It first records the hand-back, as
 // quitting review does. The carry refuses review-open while any session is open on the round, so its probe asks
-// whether a review other than this one holds it, and the review keeps its session on the old round as well as the new
-// one, so handoff sees the human in review throughout.
+// whether a review other than this one holds it. The new round's session is held as the round is created, under the
+// capture lock, and the old one released after, so a handoff, which probes its own round and then the newest first,
+// finds one of them held. Holding the old round longer would send a handoff of it to wait on a round that is never
+// published.
 func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried, error) {
 	return func(ctx context.Context, head string) (tui.Carried, error) {
 		target, err := run.LoadTarget(h.dir)
@@ -167,16 +164,26 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 			return tui.Carried{}, err
 		}
 		url := fmt.Sprintf("https://github.com/%s/%s/pull/%d", target.Owner, target.Repo, target.Number)
+		var session *run.Session
+		hold := func(dir string) (err error) {
+			if session, err = run.HoldSession(dir); err != nil {
+				return fmt.Errorf("hold the review session on %s after the carry: %w", dir, err)
+			}
+			return nil
+		}
 		c, err := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath, from: target.Round, head: head,
-			sessionOpen: h.probe})
+			sessionOpen: h.probe, created: hold})
 		if err != nil {
+			if session != nil {
+				_ = session.Release()
+			}
 			return tui.Carried{}, windowFix(err, target.ClonePath)
 		}
-		session, err := run.HoldSession(c.dir)
-		if err != nil {
-			return tui.Carried{}, fmt.Errorf("hold the review session on %s after the carry: %w", c.dir, err)
+		if err := h.release(); err != nil {
+			_ = session.Release()
+			return tui.Carried{}, err
 		}
-		h.dir, h.ref, h.session, h.left = c.dir, c.ref, session, append(h.left, h.session)
+		h.dir, h.ref, h.session = c.dir, c.ref, session
 		return tui.Carried{Dir: c.dir, Carried: c.carry}, nil
 	}
 }
@@ -200,11 +207,13 @@ func windowFix(err error, clone string) error {
 		err = ce.err
 	}
 	r, ok := refusal.As(err)
-	if !ok || !strings.Contains(r.Fix, "loupe capture") || strings.Contains(r.Fix, "quit loupe review") {
+	if !ok || !strings.Contains(r.Fix, "loupe capture") {
 		return err
 	}
 	out := *r
-	out.Fix = "quit loupe review, then " + r.Fix
+	if !strings.Contains(r.Fix, "quit loupe review") {
+		out.Fix = "quit loupe review, then " + r.Fix
+	}
 	if !strings.Contains(r.Fix, "--repo") {
 		out.Fix += ", in the clone at " + shellQuote(clone)
 	}

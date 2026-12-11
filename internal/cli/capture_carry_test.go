@@ -459,11 +459,18 @@ func TestReviewCarriesARewrittenHeadFromThePublishRefusal(t *testing.T) {
 	sc.WaitFor("Head moved", "y carry")
 	sc.Press("y")
 	sc.WaitFor("carried to round 2", "1 moved", "3/3 decided")
-	// Both rounds stay held while review runs, since handoff probes them one after another.
-	for _, dir := range []string{first, second} {
-		if open, err := run.SessionOpen(dir); err != nil || !open {
-			t.Errorf("session open on %s: %v, %v; want held", dir, open, err)
+	// A handoff of round 1 then finds the human on round 2, not on a round that is never published.
+	for dir, want := range map[string]bool{first: false, second: true} {
+		if open, err := run.SessionOpen(dir); err != nil || open != want {
+			t.Errorf("session open on %s: %v, %v; want %v", dir, open, err, want)
 		}
+	}
+	code, hs := runWithStdin(t, f.home, "", "handoff", "--run", "o/r#7@1", "--json")
+	if code == 0 {
+		t.Fatalf("handoff of round 1 opened a pane while review runs: %s", hs.stdout.String())
+	}
+	if details, _ := decodeOne(t, hs.stdout.Bytes())["error"].(map[string]any)["details"].(map[string]any); details["run"] != "o/r#7@2" {
+		t.Errorf("handoff refusal details %v; want the open review on o/r#7@2", details)
 	}
 	if n := f.gh.CreateCount(); n != 0 {
 		t.Fatalf("the carry sent %d reviews; want none until the human publishes", n)

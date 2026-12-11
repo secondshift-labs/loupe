@@ -537,6 +537,10 @@ func TestWindowFixQuitsReviewFirst(t *testing.T) {
 	if got, _ := refusal.As(windowFix(retry, "/src")); !strings.HasPrefix(got.Fix, "quit loupe review, then retry loupe capture") {
 		t.Errorf("fix %q; want the retry after quitting review", got.Fix)
 	}
+	open := refusal.New(refusal.ReviewOpen, "loupe review is open for o/r#7@1", "finish or quit loupe review of o/r#7@1, then run loupe capture https://github.com/o/r/pull/7 --carry again")
+	if got, _ := refusal.As(windowFix(open, "/src")); got.Fix != open.Fix+", in the clone at /src" {
+		t.Errorf("fix %q; want the clone named and no second quit", got.Fix)
+	}
 	origin := refusal.New(refusal.Origin, "origin is not o/r", "loupe capture <url> --repo <path>")
 	if got, _ := refusal.As(windowFix(origin, "/src")); got.Fix != "quit loupe review, then loupe capture <url> --repo <path>" {
 		t.Errorf("fix %q; want its own --repo kept and no second clone", got.Fix)
@@ -544,33 +548,5 @@ func TestWindowFixQuitsReviewFirst(t *testing.T) {
 	other := refusal.New(refusal.HeadMoved, "moved again", publishAgainFix)
 	if got, _ := refusal.As(windowFix(other, "/src")); got.Fix != publishAgainFix {
 		t.Errorf("fix %q; want a fix that is not a capture kept", got.Fix)
-	}
-}
-
-// Handoff probes the rounds one after another, so the round review left stays held until review ends.
-func TestHeldRoundKeepsTheRoundItLeft(t *testing.T) {
-	_, first := pendingRun(t)
-	second := t.TempDir()
-	one, err := run.HoldSession(first)
-	if err != nil {
-		t.Fatal(err)
-	}
-	two, err := run.HoldSession(second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &heldRound{dir: second, session: two, left: []*run.Session{one}}
-	for _, dir := range []string{first, second} {
-		if open, err := run.SessionOpen(dir); err != nil || !open {
-			t.Errorf("session on %s: %v, %v; want held while review runs", dir, open, err)
-		}
-	}
-	if err := h.release(); err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range []string{first, second} {
-		if open, err := run.SessionOpen(dir); err != nil || open {
-			t.Errorf("session on %s after release: %v, %v; want released", dir, open, err)
-		}
 	}
 }

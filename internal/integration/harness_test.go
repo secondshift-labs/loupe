@@ -12,8 +12,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -288,22 +290,47 @@ func (h *harness) review(ref string, steps func(s *screen.Screen)) string {
 	return stdout
 }
 
-// verbs are the notices decide waits for, by the key that records them.
+var decidedCount = regexp.MustCompile(`(\d+)/(\d+) decided`)
+
+// verbs are the decisions decide checks for, by the key that records them.
 var verbs = map[string]string{"a": "accepted", "x": "excluded"}
 
 // decide reviews ref at a terminal: it opens the finding under the list's cursor, then presses each step's key, such as
-// "a f-001", and waits for the notice naming that finding. A decision opens the next finding, so the steps name the
-// findings in the order the review shows them.
+// "a f-001", and waits for the header's decided count to move. A decision opens the next finding, so the steps name the
+// findings in the order the review shows them, and the draft must hold each step's decision once review ends.
 func (h *harness) decide(ref string, steps ...string) {
 	h.t.Helper()
-	h.review(ref, func(s *screen.Screen) {
-		s.Press("enter")
-		for _, step := range steps {
-			key, id, _ := strings.Cut(step, " ")
-			s.Press(key)
-			s.WaitFor(id + " " + verbs[key])
+	args := []string{"review"}
+	if ref != "" {
+		args = append(args, ref)
+	}
+	s := h.Start(args...)
+	count := decidedCount.FindStringSubmatch(s.WaitFor("q quit", " decided"))
+	if count == nil {
+		h.t.Fatalf("review %s shows no decided count", ref)
+	}
+	decided, _ := strconv.Atoi(count[1])
+	s.Press("enter")
+	for i := range steps {
+		s.Press(strings.Fields(steps[i])[0])
+		// The pull request watch's notice can replace the decision's notice before any frame shows it.
+		s.WaitFor(fmt.Sprintf("%d/%s decided", decided+i+1, count[2]))
+	}
+	s.Press("q")
+	if _, stderr, exit := s.Wait(); exit != 0 {
+		h.t.Fatalf("review %s exit %d stderr %q", ref, exit, stderr)
+	}
+	show := []string{"show"}
+	if ref != "" {
+		show = append(show, "--run", ref)
+	}
+	decisions, _ := h.mustOK(show...)["decisions"].(map[string]any)
+	for _, step := range steps {
+		key, id, _ := strings.Cut(step, " ")
+		if d, _ := decisions[id].(map[string]any); d["decision"] != verbs[key] {
+			h.t.Fatalf("review %s left %s as %v, want %s", ref, id, d["decision"], verbs[key])
 		}
-	})
+	}
 }
 
 // confirm answers loupe publish's confirmation, once the screen shows it, as the human at it would: message typed as

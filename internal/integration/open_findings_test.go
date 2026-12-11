@@ -386,6 +386,30 @@ func TestPublishRefusesAssessmentsFromAMovedPreviousRound(t *testing.T) {
 		t.Fatal("the refused publish reached GitHub")
 	}
 
+	// The review window runs the same check before its confirmation. Only a person's token publishes from it.
+	h.GH.AllowUser()
+	h.GH.SetViewer("reviewer")
+	h.UseToken("gho_user-token")
+	s := h.Start("review", round3)
+	s.WaitFor("q quit")
+	s.Press("enter", "a")
+	s.WaitFor("f-001 accepted")
+	s.Press("p")
+	s.WaitFor("> comment")
+	s.Press("enter")
+	s.WaitFor("> none")
+	s.Press("enter")
+	s.WaitFor("the previous round is now round 2")
+	s.Press("q")
+	if _, stderr, exit := s.Wait(); exit != 0 {
+		t.Fatalf("review exit %d stderr %q", exit, stderr)
+	}
+	if h.reviewLists() != lists {
+		t.Fatal("the window's refused publish reached GitHub")
+	}
+	h.UseInstallationToken()
+	h.GH.SetViewer("github-actions[bot]")
+
 	res := h.mustOK("assess", "e-1", "--status", "open", "--run", round3)
 	if fmt.Sprintf("%v %v %v %v", res["dropped"], res["open"], res["unassessed"], res["earlier"]) != "2 1 0 1" {
 		t.Fatalf("reassess result %v, want 2 dropped, then 1 open of 1", res)

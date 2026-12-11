@@ -202,9 +202,11 @@ type Model struct {
 	refusedElsewhere string
 	// pollSkipped is true when a tick found the human writing or confirming; the draft is re-read as they leave.
 	pollSkipped bool
-	// published is the URL of the review this program sent. browsing is set while the opener runs, for the view in
-	// browseFrom, and openFailed once it failed.
+	// published is the URL of the review this program sent, and replayed says that the run already held its receipt,
+	// so nothing was sent. browsing is set while the opener runs, for the view in browseFrom, and openFailed once it
+	// failed.
 	published  string
+	replayed   bool
 	browsing   bool
 	browseFrom view
 	openFailed bool

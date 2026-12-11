@@ -849,7 +849,7 @@ func (m *Model) publishFinished(done publishDone) tea.Cmd {
 	case done.err == nil:
 		// The review it opened is posted, so the words have been spent; a later round starts empty.
 		m.message, m.notice = "", ""
-		m.view, m.published = viewPublished, done.receipt.ReviewURL
+		m.view, m.published, m.replayed = viewPublished, done.receipt.ReviewURL, done.replayed
 		if done.replayed {
 			m.say(style.Dim, fmt.Sprintf("already published on %s; nothing was sent", done.receipt.PostedAt.UTC().Format("2006-01-02 at 15:04 UTC")))
 		}

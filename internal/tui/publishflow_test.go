@@ -255,6 +255,9 @@ func TestPublishFlowSaysAReplayWasAlreadyPublished(t *testing.T) {
 	waitFor(t, again, "already published", "nothing was sent")
 	again.Type("q")
 	finalView(t, again)
+	if m, ok := again.FinalModel(t).(*Model); !ok || !m.Replayed() {
+		t.Error("the final model does not say the publish was a replay, which loupe review prints once the window closes")
+	}
 	if gh.CreateCount() != 1 {
 		t.Fatalf("CreateCount %d", gh.CreateCount())
 	}

@@ -283,15 +283,24 @@ const testReviewURL = "https://github.com/o/r/pull/1#pullrequestreview-7"
 func TestReviewDoneNamesThePublishedReview(t *testing.T) {
 	_, dir := sendBackRun(t)
 	deps, s := testDeps(t, map[string]string{"NO_COLOR": "1"})
-	if err := reviewDone(nil, deps, dir, false, deps.Stdout, testReviewURL, nil); err != nil {
+	if err := reviewDone(nil, deps, dir, false, deps.Stdout, testReviewURL, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.stdout.String(); !strings.HasPrefix(got, "+ Published "+testReviewURL+"\n") {
 		t.Fatalf("stdout %q", got)
 	}
 
+	// A replay sent nothing, so the line after the window says so rather than claim a new review.
 	deps, s = testDeps(t, map[string]string{"NO_COLOR": "1"})
-	if err := reviewDone(nil, deps, dir, false, deps.Stdout, "", nil); err != nil {
+	if err := reviewDone(nil, deps, dir, false, deps.Stdout, testReviewURL, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.stdout.String(); !strings.HasPrefix(got, "+ Already published "+testReviewURL+"; nothing was sent\n") {
+		t.Fatalf("stdout %q", got)
+	}
+
+	deps, s = testDeps(t, map[string]string{"NO_COLOR": "1"})
+	if err := reviewDone(nil, deps, dir, false, deps.Stdout, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(s.stdout.String(), "Published") {
@@ -303,7 +312,7 @@ func TestReviewDoneNamesThePublishedReview(t *testing.T) {
 func TestReviewDoneNamesTheReturn(t *testing.T) {
 	_, dir := sendBackRun(t)
 	deps, s := testDeps(t, map[string]string{"NO_COLOR": "1"})
-	if err := reviewDone(nil, deps, dir, false, deps.Stdout, "", &tui.Returned{Applier: "Claude", Accepted: 6, Rejected: 2}); err != nil {
+	if err := reviewDone(nil, deps, dir, false, deps.Stdout, "", false, &tui.Returned{Applier: "Claude", Accepted: 6, Rejected: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.stdout.String(); !strings.HasPrefix(got, "+ Returned to Claude: 6 accepted, 2 rejected.\n") {

@@ -220,7 +220,7 @@ func TestCarryOfferFitsTheSmallestWindow(t *testing.T) {
 	m := modelOf(t, readyFixture(t, "reviewer", "author"), testEnv, 60, 12)
 	m.carryHead, m.view = rewrittenHead, viewCarry
 	view := ansi.Strip(m.View().Content)
-	for _, want := range []string{"Head moved", "1111111", "9999999", "y carries", "nothing", "y carry"} {
+	for _, want := range []string{"Head moved", "1111111", "9999999", "y carries", "nothing", "whose lines left", "y carry"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("60x12 offer lacks %q:\n%s", want, view)
 		}

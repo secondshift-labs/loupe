@@ -505,7 +505,7 @@ func TestWithCleanupNamesTheRefsInTheFix(t *testing.T) {
 	r := refusal.New(refusal.HeadMoved, "the pull request changed during capture", "publish again, which checks the new head")
 	err := withCleanup(&cleanupError{err: r, cleanup: []string{"git -C /repo update-ref -d refs/loupe/o/r/7/2/base"}})
 	got := refusaltest.Want(t, err, refusal.HeadMoved)
-	if want := "publish again, which checks the new head; then remove the refs capture fetched: git -C /repo update-ref -d refs/loupe/o/r/7/2/base"; got.Fix != want {
+	if want := "remove the refs the failed capture fetched: git -C /repo update-ref -d refs/loupe/o/r/7/2/base; then publish again, which checks the new head"; got.Fix != want {
 		t.Errorf("fix %q; want %q", got.Fix, want)
 	}
 	if r.Fix != "publish again, which checks the new head" {

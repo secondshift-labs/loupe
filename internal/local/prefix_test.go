@@ -108,7 +108,23 @@ func TestLocateOutsideGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Prefix != "" || got.InGit || got.Root != dir {
+	if got.Prefix != "" || got.InGit || got.Root != dir || got.GitErr != nil {
 		t.Fatalf("located %+v", got)
+	}
+}
+
+// A .git file that points nowhere is a broken repository, not a directory outside Git, though git says "not a git
+// repository" for both.
+func TestLocateKeepsABrokenGitPointer(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+filepath.Join(dir, "missing")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Locate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.InGit || got.GitErr == nil {
+		t.Fatalf("located %+v, want a git error", got)
 	}
 }

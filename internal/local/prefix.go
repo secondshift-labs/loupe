@@ -31,8 +31,9 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 func Locate(workdir string) (Place, error) {
 	common, err := gitx.CommonDir(workdir)
 	if err != nil {
-		// Only git's own answer means outside Git. Any other failure is kept for --changed, which needs Git.
-		if strings.Contains(err.Error(), "not a git repository") {
+		// Only git's discovery answer means outside Git. A .git file that points nowhere gets "not a git repository:
+		// <path>" instead. That and any other failure are kept for --changed, which needs Git.
+		if strings.Contains(err.Error(), "not a git repository (or any ") {
 			return Place{Root: workdir}, nil
 		}
 		return Place{Root: workdir, GitErr: err}, nil

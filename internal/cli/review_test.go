@@ -16,6 +16,7 @@ import (
 	"github.com/secondshift-labs/loupe/internal/github"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
+	"github.com/secondshift-labs/loupe/internal/testutil/refusaltest"
 	"github.com/secondshift-labs/loupe/internal/testutil/screen"
 	"github.com/secondshift-labs/loupe/internal/tui"
 )
@@ -496,5 +497,18 @@ func TestReviewRefusesWithTTYBeforeABadLOUPE_CLOSE_SECONDS(t *testing.T) {
 	}
 	if e := errorOf(decodeOne(t, s.stdout.Bytes())); e["code"] != "tty" {
 		t.Fatalf("got %v", e)
+	}
+}
+
+// The window shows only a refusal's message and fix, so a carry that failed after its fetch names the cleanup there.
+func TestWithCleanupNamesTheRefsInTheFix(t *testing.T) {
+	r := refusal.New(refusal.HeadMoved, "the pull request changed during capture", "publish again, which checks the new head")
+	err := withCleanup(&cleanupError{err: r, cleanup: []string{"git -C /repo update-ref -d refs/loupe/o/r/7/2/base"}})
+	got := refusaltest.Want(t, err, refusal.HeadMoved)
+	if want := "publish again, which checks the new head; then remove the refs capture fetched: git -C /repo update-ref -d refs/loupe/o/r/7/2/base"; got.Fix != want {
+		t.Errorf("fix %q; want %q", got.Fix, want)
+	}
+	if r.Fix != "publish again, which checks the new head" {
+		t.Errorf("the original refusal's fix changed to %q", r.Fix)
 	}
 }

@@ -132,6 +132,19 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	return reviewDone(cmd, deps, held.dir, jsonMode, interactiveOutput(deps, jsonMode), published, replayed, returned)
 }
 
+// withCleanup puts the commands that remove the refs a failed capture fetched into its refusal's fix, since the
+// window shows a refusal's message and fix and nothing else.
+func withCleanup(err error) error {
+	var ce *cleanupError
+	r, ok := refusal.As(err)
+	if !ok || !errors.As(err, &ce) || len(ce.cleanup) == 0 {
+		return err
+	}
+	out := *r
+	out.Fix += "; then remove the refs capture fetched: " + strings.Join(ce.cleanup, "; ")
+	return &out
+}
+
 // heldRound is the round a review is on and its session there. A carry from the window moves both to the new round.
 type heldRound struct {
 	dir     string
@@ -179,7 +192,7 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 		}
 		h.session = session
 		if carryErr != nil {
-			return tui.Carried{}, carryErr
+			return tui.Carried{}, withCleanup(carryErr)
 		}
 		h.dir, h.ref = c.dir, c.ref
 		return tui.Carried{Dir: c.dir, Carried: c.carry}, nil

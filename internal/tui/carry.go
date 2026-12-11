@@ -143,13 +143,13 @@ func (m *Model) carryView() string {
 	from, to, round := render.ShortSHA(m.target.HeadSHA), render.ShortSHA(m.carryHead), m.target.Round
 	full := []carryPara{
 		{m.styles.Warn.Render, fmt.Sprintf("The pull request's head moved from %s to %s, and %s is no longer in its history, so round %d cannot be published.", from, to, from, round)},
-		{m.styles.Text().Render, fmt.Sprintf("y carries this draft to %s as the next round. A decision stays where the code under it is the same, and moves with it. A finding whose code changed or left the diff comes back to decide again. Nothing is sent until you publish again.", to)},
+		{m.styles.Text().Render, fmt.Sprintf("y carries this draft to %s as the next round. A decision stays where the code under it is the same, and moves with it. An accepted finding whose code changed, and any finding whose lines left the diff, comes back to decide again. Nothing is sent until you publish again.", to)},
 		{m.styles.Secondary().Render, fmt.Sprintf("n keeps round %d as it is.", round)},
 	}
 	// A short window keeps what y does and drops the n line, which the footer also names.
 	short := []carryPara{
 		{m.styles.Warn.Render, fmt.Sprintf("Head moved from %s to %s, out of the history, so round %d cannot be published.", from, to, round)},
-		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s as a new round and sends nothing. Changed findings come back to decide.", to)},
+		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s as a new round and sends nothing. Accepted findings on changed code come back.", to)},
 	}
 	lines := m.carryLines(full, inner, true)
 	if len(lines) > rows {

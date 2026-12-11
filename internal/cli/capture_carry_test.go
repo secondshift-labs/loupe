@@ -499,7 +499,19 @@ func TestCaptureCarryFromTheWindowKeepsToWhatItOffered(t *testing.T) {
 		t.Errorf("details %v fix %q; want no carry details and a fix that publishes again", r.Details, r.Fix)
 	}
 
+	// A head back at the captured commit is a moved head to the window too, not a same-head refusal with a shell fix.
+	first, err := run.LoadTarget(run.RunDir(f.home, "o", "r", 7, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
 	req.head = f.repo.HeadSHA()
+	f.gh.SetHead("o", "r", 7, first.HeadSHA)
+	_, err = capturePR(t.Context(), deps, req)
+	if r := refusaltest.Want(t, err, refusal.HeadMoved); r.Fix != publishAgainFix {
+		t.Errorf("fix %q; want %q", r.Fix, publishAgainFix)
+	}
+	f.setHead()
+
 	if _, err := capturePR(t.Context(), deps, req); err != nil {
 		t.Fatalf("carry to the offered head: %v", err)
 	}

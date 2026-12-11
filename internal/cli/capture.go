@@ -238,6 +238,10 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) error {
 	return printCapture(deps, c.ref, c.target, c.cleanup, next, c.previous, c.comments, c.carried)
 }
 
+// publishAgainFix answers a head that moved after the review window offered a carry: publish checks the new head and
+// offers again when the captured commit left its history.
+const publishAgainFix = "publish again, which checks the new head"
+
 // captureRequest is what a pull request capture takes from its flags, or from the review window's carry.
 type captureRequest struct {
 	url                string
@@ -308,6 +312,13 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		}
 		return captured{}, refusal.New(refusal.PR, fmt.Sprintf("pull request %s/%s#%d is %s, not open", owner, repo, number, pr.State), fix)
 	}
+	if req.head != "" && pr.HeadSHA != req.head {
+		// The new head may be the captured commit again, or hold it, so publish decides afresh rather than this refusal
+		// offering a carry.
+		return captured{}, refusal.New(refusal.HeadMoved,
+			fmt.Sprintf("the pull request head moved again, to %s, after the carry to %s was offered; nothing was carried", pr.HeadSHA, req.head),
+			publishAgainFix)
+	}
 	// An installation token gets 403 on GET /user, so an empty viewer is what marks the run as pipeline-captured.
 	var viewer string
 	if client.TokenKind() != github.Installation {
@@ -356,13 +367,6 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		if newestTarget, err = refuseSameHead(root, run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest}, pr.HeadSHA); err != nil {
 			return captured{}, err
 		}
-	}
-	if req.head != "" && pr.HeadSHA != req.head {
-		// The new head may hold the captured commit again, so publish decides afresh rather than this refusal offering a
-		// carry.
-		return captured{}, refusal.New(refusal.HeadMoved,
-			fmt.Sprintf("the pull request head moved again, to %s, after the carry to %s was offered; nothing was carried", pr.HeadSHA, req.head),
-			"publish again, which checks the new head")
 	}
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
 	var carryDir string
@@ -417,6 +421,10 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		return captured{}, err
 	}
 	leftRefs := func(err error) error { return &cleanupError{err: err, cleanup: cleanup} }
+	fetchFix := "rerun loupe capture " + again
+	if req.head != "" {
+		fetchFix = publishAgainFix
+	}
 	for _, check := range []struct{ ref, want string }{{baseRef, pr.BaseSHA}, {headRef, pr.HeadSHA}} {
 		got, err := gitx.RevParse(clone, check.ref)
 		if err != nil {
@@ -425,7 +433,7 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		if got != check.want {
 			return captured{}, leftRefs(refusal.New(refusal.HeadMoved,
 				fmt.Sprintf("%s fetched as %s but GitHub reports %s; the pull request changed during capture", check.ref, got, check.want),
-				"rerun loupe capture "+again))
+				fetchFix))
 		}
 	}
 	mergeBase, err := gitx.MergeBase(clone, baseRef, headRef)

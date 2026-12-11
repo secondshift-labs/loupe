@@ -1,6 +1,10 @@
 package draft
 
-import "github.com/secondshift-labs/loupe/internal/diff"
+import (
+	"slices"
+
+	"github.com/secondshift-labs/loupe/internal/diff"
+)
 
 // Why a carried finding needs the human again (specs/065-carry-decisions).
 const (
@@ -15,6 +19,8 @@ const (
 type Carried struct {
 	// Same is whether the whole diff is the one reviewed, positions aside.
 	Same bool `json:"same"`
+	// Recheck is the refs of the assessments kept across a changed diff, for the agent to assess again.
+	Recheck []string `json:"recheck"`
 	// Moved is the findings re-anchored to new lines, their code unchanged.
 	Moved    []string   `json:"moved"`
 	Redecide []Redecide `json:"redecide"`
@@ -32,14 +38,19 @@ type Redecide struct {
 // beside code the human never read. An exclusion stays, because it publishes nothing. A moved finding keeps its rev,
 // because the code it points at is the same.
 func Carry(d *Draft, oldDiff, newDiff *diff.Diff) Carried {
-	carried := Carried{Moved: []string{}, Redecide: []Redecide{}}
+	carried := Carried{Recheck: []string{}, Moved: []string{}, Redecide: []Redecide{}}
 	same := newDiff.SameChanges(oldDiff)
 	carried.Same = same
 	if !same {
-		// The verdict, the risk and the assessments of earlier findings each judged a change that is no longer the
-		// whole of this one, such as a file added since, or a fix the rewrite dropped.
+		// The verdict and the risk judged a change that is no longer the whole of this one, such as a file added since.
+		// An assessment can still hold, so it stays, flagged, for the agent to check that the rewrite kept its fix.
 		d.Verdict, d.Risk, d.HumanRiskReason = "", nil, ""
-		d.Assessments, d.AssessedAgainst = nil, nil
+		for _, a := range d.Assessments {
+			carried.Recheck = append(carried.Recheck, a.Ref)
+		}
+		if len(carried.Recheck) > 0 {
+			d.Recheck = slices.Clone(carried.Recheck)
+		}
 	}
 	for i := range d.Findings {
 		f := &d.Findings[i]

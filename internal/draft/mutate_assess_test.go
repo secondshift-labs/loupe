@@ -103,3 +103,24 @@ func TestEmptyAssessOnlyDropsFromAMovedRound(t *testing.T) {
 		t.Fatalf("dropped %d, %v, draft %+v, want 1 dropped and nothing recorded", dropped, err, d)
 	}
 }
+
+func TestAssessClearsTheRecheckOfWhatItRecords(t *testing.T) {
+	d := NewEmpty()
+	earlier := earlierPair()
+	if _, err := Assess(d, roundOne, earlier, []AssessInput{{Ref: "e-1", Status: StatusAddressed}, {Ref: "e-2", Status: StatusOpen}}); err != nil {
+		t.Fatal(err)
+	}
+	d.Recheck = []string{"e-1", "e-2"}
+	if _, err := Assess(d, roundOne, earlier, []AssessInput{{Ref: "e-1", Status: StatusOpen}}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Recheck, []string{"e-2"}) {
+		t.Fatalf("recheck %v after assessing e-1; want only e-2", d.Recheck)
+	}
+	if _, err := Assess(d, roundOne, earlier, []AssessInput{{Ref: "e-2", Status: StatusOpen}}); err != nil {
+		t.Fatal(err)
+	}
+	if d.Recheck != nil {
+		t.Fatalf("recheck %v after assessing every flagged ref; want none", d.Recheck)
+	}
+}

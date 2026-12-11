@@ -30,7 +30,7 @@ func Assess(d *Draft, against AssessedAgainst, earlier []EarlierFinding, inputs 
 		if dropped == 0 {
 			return 0, refusal.New(refusal.Input, `input has no "assessments"`, "see loupe assess --help for the input shape")
 		}
-		d.Assessments, d.AssessedAgainst = nil, nil
+		d.Assessments, d.AssessedAgainst, d.Recheck = nil, nil, nil
 		return dropped, nil
 	}
 	for _, in := range inputs {
@@ -56,6 +56,15 @@ func Assess(d *Draft, against AssessedAgainst, earlier []EarlierFinding, inputs 
 		}
 	}
 	slices.SortFunc(next, func(a, b Assessment) int { return findingid.Compare(a.Ref, b.Ref) })
+	if dropped > 0 {
+		d.Recheck = nil
+	}
+	d.Recheck = slices.DeleteFunc(d.Recheck, func(ref string) bool {
+		return slices.ContainsFunc(inputs, func(in AssessInput) bool { return in.Ref == ref })
+	})
+	if len(d.Recheck) == 0 {
+		d.Recheck = nil
+	}
 	d.Assessments = next
 	d.AssessedAgainst = &against
 	return dropped, nil

@@ -77,6 +77,9 @@ func TestCarryMovesFindingsOnTheSameCode(t *testing.T) {
 	if d.Risk == nil || d.HumanRiskReason != "small" || d.Verdict != "approve" || len(d.Assessments) != 1 {
 		t.Errorf("an unchanged diff dropped risk %v %q, verdict %q or assessments %v", d.Risk, d.HumanRiskReason, d.Verdict, d.Assessments)
 	}
+	if d.Recheck != nil || len(got.Recheck) != 0 {
+		t.Errorf("an unchanged diff flagged %v, carried %v; want no recheck", d.Recheck, got.Recheck)
+	}
 	if len(got.Moved) != 0 || len(got.Redecide) != 0 {
 		t.Fatalf("an unchanged diff carried %+v; want nothing moved or to redecide", got)
 	}
@@ -111,12 +114,19 @@ func TestCarryAcrossARebase(t *testing.T) {
 
 	d.Verdict = "approve"
 	d.Risk, d.HumanRiskReason = &Risk{}, "small"
-	d.Assessments = []Assessment{{Ref: "e-1", Status: StatusAddressed, Finding: EarlierFinding{ID: "f-001", Title: "T"}}}
+	d.Assessments = []Assessment{
+		{Ref: "e-1", Status: StatusAddressed, Finding: EarlierFinding{ID: "f-001", Title: "T"}},
+		{Ref: "e-2", Status: StatusOpen, Finding: EarlierFinding{ID: "f-002", Title: "T"}},
+	}
 	d.AssessedAgainst = &AssessedAgainst{From: "github", Round: 1}
 	got := Carry(d, parseCarry(t, carryOld), parseCarry(t, carryNew))
-	if got.Same || d.Verdict != "" || d.Risk != nil || d.HumanRiskReason != "" || d.Assessments != nil || d.AssessedAgainst != nil {
-		t.Errorf("same %v, verdict %q, risk %v %q, assessments %v %v; want a changed diff to clear what judged the whole change",
-			got.Same, d.Verdict, d.Risk, d.HumanRiskReason, d.Assessments, d.AssessedAgainst)
+	if got.Same || d.Verdict != "" || d.Risk != nil || d.HumanRiskReason != "" {
+		t.Errorf("same %v, verdict %q, risk %v %q; want a changed diff to clear the verdict and risk", got.Same, d.Verdict, d.Risk, d.HumanRiskReason)
+	}
+	// Assessments stay, flagged, since a rewrite can drop the fix an addressed one relied on.
+	if len(d.Assessments) != 2 || d.AssessedAgainst == nil || !reflect.DeepEqual(d.Recheck, []string{"e-1", "e-2"}) ||
+		!reflect.DeepEqual(got.Recheck, []string{"e-1", "e-2"}) {
+		t.Errorf("assessments %v against %v, recheck %v, carried %v; want both kept and flagged", d.Assessments, d.AssessedAgainst, d.Recheck, got.Recheck)
 	}
 
 	if want := []string{"f-001"}; !reflect.DeepEqual(got.Moved, want) {

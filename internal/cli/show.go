@@ -663,7 +663,7 @@ func printShow(deps Deps, ref run.Ref, target run.Target, d *draft.Draft, dispos
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n", header(s, width, ref.String(), target.Title))
 	version := s.Dim.Render(fmt.Sprintf("draft version %d", d.Version))
-	state := s.Readiness(readiness.Ready, len(readiness.Pending), len(readiness.OpenNotes))
+	state := s.ReadyTo(mode.Of(target).End(), readiness.Ready, len(readiness.Pending), len(readiness.OpenNotes))
 	tally := listCounts{len(readiness.Accepted), len(readiness.Pending), len(readiness.Excluded), len(readiness.Withdrawn), len(readiness.OpenNotes)}
 	counts := listCountsCell(s, tally)
 	// When the words would push the readiness off the line, the counts drop the words the glyphs already carry.

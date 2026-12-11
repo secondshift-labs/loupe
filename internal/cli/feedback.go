@@ -69,12 +69,12 @@ func runFeedback(cmd *cobra.Command, deps Deps) error {
 	if err != nil {
 		return err
 	}
-	if !wantJSON(cmd) {
-		return printFeedback(deps, ref.String(), d)
-	}
 	m, err := runMode(dir)
 	if err != nil {
 		return err
+	}
+	if !wantJSON(cmd) {
+		return printFeedback(deps, ref.String(), m.End(), d)
 	}
 	payload, err := m.Feedback(d, dir)
 	if err != nil {
@@ -83,12 +83,13 @@ func runFeedback(cmd *cobra.Command, deps Deps) error {
 	return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), &d.Version, payload)
 }
 
-func printFeedback(deps Deps, ref string, d *draft.Draft) error {
+// printFeedback is the text form; end is the verb the run ends with, as the mode names it.
+func printFeedback(deps Deps, ref, end string, d *draft.Draft) error {
 	s, width := deps.outStyle(), deps.width()
 	readiness := draft.ReadinessOf(d)
 	var b strings.Builder
 	line := header(s, width, ref, "") + "  " + s.Dim.Render(fmt.Sprintf("draft version %d", d.Version))
-	state := s.Readiness(readiness.Ready, len(readiness.Pending), len(readiness.OpenNotes))
+	state := s.ReadyTo(end, readiness.Ready, len(readiness.Pending), len(readiness.OpenNotes))
 	// The readiness takes a line of its own rather than wrap the header.
 	sep := "  "
 	if style.Width(line)+2+style.Width(state) > width {

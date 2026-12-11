@@ -42,7 +42,7 @@ func TestPrintFeedbackEscapesDraftText(t *testing.T) {
 	}
 	d.Replies = []draft.Reply{{ID: "r-001", NoteID: "n-002", Body: "re\u2066ply", By: "agent"}}
 	deps, out := printDeps(t)
-	if err := printFeedback(deps, "o/r#1@1", d); err != nil {
+	if err := printFeedback(deps, "o/r#1@1", "publish", d); err != nil {
 		t.Fatal(err)
 	}
 	got := out.String()
@@ -87,7 +87,7 @@ func TestPrintFeedbackShowsHowEachNoteClosed(t *testing.T) {
 	}
 	deps, out := printDeps(t)
 	deps.TermWidth = func() int { return 30 }
-	if err := printFeedback(deps, "owner/repository#123@4", d); err != nil {
+	if err := printFeedback(deps, "owner/repository#123@4", "publish", d); err != nil {
 		t.Fatal(err)
 	}
 	got := out.String()

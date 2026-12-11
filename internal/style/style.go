@@ -541,8 +541,13 @@ func (s Style) Counts(accepted, pending, excluded, withdrawn, openNotes, width i
 
 // Readiness is the concise publication state: ready to publish, or what remains.
 func (s Style) Readiness(ready bool, pending, openNotes int) string {
+	return s.ReadyTo("publish", ready, pending, openNotes)
+}
+
+// ReadyTo is Readiness for a run that ends with end, such as "return" for a local run.
+func (s Style) ReadyTo(end string, ready bool, pending, openNotes int) string {
 	if ready {
-		return s.Good.Render("ready to publish")
+		return s.Good.Render("ready to " + end)
 	}
 	var parts []string
 	if pending > 0 {

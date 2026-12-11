@@ -55,6 +55,34 @@ func localFinding(id string) draft.Finding {
 	return draft.Finding{ID: id, Rev: 1, Title: "T", Body: "B", General: true, By: draft.ByAgent, Included: true, History: []draft.HistoryEntry{}}
 }
 
+// A local run returns its decisions to the agent and is never published, so its text readiness says return.
+func TestLocalRunTextSaysReadyToReturn(t *testing.T) {
+	home, dir := localRun(t, "changed", localFinding("f-001"))
+	d, err := draft.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draft.Accept(d, "f-001", "", sendBackAt); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "draft.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"feedback", "--run", "local#1"}, {"show", "--run", "local#1"}} {
+		deps, s := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+		if code := Execute(deps, args); code != 0 {
+			t.Fatalf("%v: exit %d stderr %q", args, code, s.stderr.String())
+		}
+		if out := s.stdout.String(); strings.Contains(out, "ready to publish") || !strings.Contains(out, "ready to return") {
+			t.Errorf("%v says:\n%s", args, out)
+		}
+	}
+}
+
 func TestApplyRunRefusesPROnlyCommands(t *testing.T) {
 	home, _ := localRun(t, "changed", localFinding("f-001"))
 	for _, args := range [][]string{

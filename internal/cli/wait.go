@@ -179,5 +179,5 @@ func writeWait(cmd *cobra.Command, deps Deps, m mode.Mode, dir, ref string, d *d
 	if _, err := fmt.Fprintf(deps.Stdout, "%s\n\n", line); err != nil {
 		return err
 	}
-	return printFeedback(deps, ref, d)
+	return printFeedback(deps, ref, m.End(), d)
 }

@@ -446,8 +446,8 @@ func TestCarryHeadNamesTheLiveHeadOfARewrittenHistory(t *testing.T) {
 
 	gh.Fail("GET", "/repos/acme/widgets/compare/acme:widgets:"+headSHA+"...acme:widgets:"+rewritten, http.StatusForbidden)
 	forbidden := refusaltest.Want(t, gateErr(ctx, in), refusal.HeadMoved)
-	if head, ok := CarryHead(in.Target, forbidden); !ok || head != rewritten {
-		t.Errorf("CarryHead of the forbidden comparison = %q, %v; want %s", head, ok, rewritten)
+	if _, ok := CarryHead(in.Target, forbidden); ok {
+		t.Error("CarryHead offered a carry when GitHub refused the comparison, so the commit may still be in the history")
 	}
 
 	pipeline := in.Target

@@ -24,14 +24,14 @@
 
 ## Behavior rules
 
-1. When publish from `loupe review` refuses `head-moved` for a captured commit that left the pull request's history, and the round was captured with a user token, review MUST show the offer instead of the refusal's notice. The refusal MUST carry `details.captured` and `details.head`, the captured and the live head, so the window does not parse its message.
+1. When publish from `loupe review` refuses `head-moved` for a captured commit that left the pull request's history, and the round was captured with a user token, review MUST show the offer instead of the refusal's notice. The refusal MUST carry `details.captured` and `details.head`, the captured and the live head, so the window does not parse its message. The refusal for a comparison GitHub refused with HTTP 403 MUST carry neither, since the captured commit may still be in the history and `contents: read` would let the round publish.
 2. The offer is a box titled `Head moved`. It MUST name both heads by their first seven characters, say that this round cannot be published, and say what `y` does: carry the draft to the new head as the next round, keep each decision where the code under it is the same, bring the rest back to decide again, and send nothing. `y` carries. `n` and `esc` close it, say that nothing changed, and leave the round as it was. No other key answers it. `ctrl+c` quits review, as it does on the list.
-3. `y` MUST run the same capture as `loupe capture <url> --carry --repo <clone>`, with `<clone>` the clone the round was captured from, and MUST NOT carry by other code. Before it runs, review MUST record the hand-back that quitting would record, and release its session on the round, since the carry refuses `review-open` while any session is open there. A review of the round in another terminal still refuses the carry.
-4. While the carry runs, review MUST ignore every key, as it does while a review is being sent, and a program that ends on a signal MUST wait for the carry to finish.
+3. `y` MUST run the same capture as `loupe capture <url> --carry --repo <clone>`, with `<clone>` the clone the round was captured from, and MUST NOT carry by other code. Before it runs, review MUST record the hand-back that quitting would record, and release its session on the round, since the carry refuses `review-open` while any session is open there. A review of the round in another terminal still refuses the carry. The carry MUST name the round on screen and the offered head, since the human agreed to those. It MUST refuse with `changed` when a newer round exists, whose draft a carry would copy instead, and with `head-moved`, carrying both details, when the pull request's head is no longer the offered one. Review answers that `head-moved` with a fresh offer of the new head.
+4. While the carry runs, review MUST ignore every key, as it does while a review is being sent, and a program that ends on a signal MUST wait for the carry to finish and end with its error when it failed.
 5. After a carry, review MUST hold its session on the new round and show the new round's draft in the list, with the cursor on the first pending finding. A notice MUST name the new round and head, and count the findings to decide again, the moved findings and the assessments to recheck. The offer MUST NOT publish. The findings the carry could not place come back pending, and an attended publish refuses until every finding is decided, so none is sent before the human has seen it.
 6. When the carry refuses, review MUST hold its session on the old round again, show the refusal as the notice, and change nothing else. An error that is not a refusal ends review, as other such errors do.
 7. When review ends, the hand-back it records and the `--json` result's `run` and `dir` MUST name the round it ended on.
-8. The offer is not made for a head that moved while the confirmation was open, which publish refuses with a different fix, for a round an installation token captured, whose fix is a plain capture, or from the standalone `loupe publish` confirmation, which has no draft to return to.
+8. The offer is not made for a head that moved while the confirmation was open, which publish refuses with a different fix, for a comparison GitHub refused, for a round an installation token captured, whose fix is a plain capture, or from the standalone `loupe publish` confirmation, which has no draft to return to.
 
 ## Picks
 
@@ -43,8 +43,8 @@
 
 ## How
 
-- `internal/publish`: `leftHistory` and its HTTP 403 variant set `details.captured` and `details.head`. `CarryHead(target, err)` returns the live head when the error is that refusal and the round has a viewer.
-- `internal/cli/capture.go`: the work of `runCapture` moves to `capturePR(ctx, deps, captureRequest)`, which the command and the review window both call. The command keeps its flag parsing and its output.
+- `internal/publish`: `leftHistory` sets `details.captured` and `details.head`. `CarryHead(target, err)` returns the live head when the error is that refusal and the round has a viewer.
+- `internal/cli/capture.go`: the work of `runCapture` moves to `capturePR(ctx, deps, captureRequest)`, which the command and the review window both call. The command keeps its flag parsing and its output. The window's request adds `from` and `head`, the round and the head it offered, and capture checks both under its lock.
 - `internal/cli/review.go`: a `heldRound` holds the review's directory, ref and session. Its `carry` records the hand-back, releases the session, calls `capturePR` with `carry` and the target's clone path, and holds the session on whichever round the human is then on.
 - `internal/tui`: `Config.Carry` is that function. `publishFinished` opens the offer for the refusal `CarryHead` accepts. `y` starts the carry as a command, and its result loads the new round into the model.
 
@@ -68,4 +68,6 @@ None.
 
 - `internal/tui`: the offer opens for the refusal and names both heads. `n` and `esc` change nothing. `y` loads the carried round. A carry that moves a finding and one that drops a finding's lines show the counts, and the dropped finding is pending and blocks publish. A refused carry stays on the old round. No offer for a pipeline's round or without `Config.Carry`.
 - `internal/cli`: `loupe review` on a rebased pull request publishes, is refused, carries with `y`, and ends on the new round, with the session there.
-- `internal/publish`: the rewritten-history refusals carry both details.
+- `internal/cli`: a carry from the window refuses `head-moved` with the new head when the head moved again, and `changed` when a newer round exists.
+- `internal/tui`: a carry refused for a head that moved again offers the new head. A carry that failed after a signal is the command's error. At 60x12 the offer still says what `y` does.
+- `internal/publish`: the rewritten-history refusal carries both details, and a refused comparison carries none.

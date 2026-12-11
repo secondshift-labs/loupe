@@ -178,10 +178,10 @@ func checkHead(ctx context.Context, client github.Client, target run.Target, pr 
 	// base took in is missing although the head only gained commits. Only compare can tell that from a rewrite.
 	case at < 0:
 		cmp, err = compareHeads(ctx, client, target, pr, func(httpErr *github.HTTPError) error {
-			return withHeads(refusal.New(refusal.HeadMoved,
+			return refusal.New(refusal.HeadMoved,
 				fmt.Sprintf("the pull request head moved from %s to %s and the captured commit is not among the pull request's commits; GitHub refused to compare them (HTTP 403: %s), so loupe cannot tell a rewritten history from a base branch that took the commit in",
 					target.HeadSHA, pr.HeadSHA, httpErr.Message),
-				carryCommand(target)+", or grant the token contents: read so loupe can compare"), target, pr)
+				carryCommand(target)+", or grant the token contents: read so loupe can compare")
 		})
 	}
 	if err != nil {
@@ -259,8 +259,9 @@ func leftHistory(target run.Target, pr github.PullRequest) error {
 		carryCommand(target)), target, pr)
 }
 
-// withHeads names both heads in a refusal whose fix is a carry, so the review window can offer one without parsing
-// the message (specs/067-review-carry-prompt).
+// withHeads names both heads in the refusal for a commit known to have left the history, so the review window can
+// offer a carry without parsing the message (specs/067-review-carry-prompt). A refused comparison gets none, since the
+// commit may still be there.
 func withHeads(r *refusal.Error, target run.Target, pr github.PullRequest) *refusal.Error {
 	r.Details = map[string]any{"captured": target.HeadSHA, "head": pr.HeadSHA}
 	return r

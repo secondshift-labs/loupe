@@ -150,8 +150,8 @@ func (h *heldRound) release() error {
 // carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). The carry refuses review-open
 // while any session is open on the round, so it first does what quitting review does: record the hand-back and
 // release the session. Then it holds the session on whichever round the human is on.
-func (h *heldRound) carry(deps Deps) func(context.Context) (tui.Carried, error) {
-	return func(ctx context.Context) (tui.Carried, error) {
+func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried, error) {
+	return func(ctx context.Context, head string) (tui.Carried, error) {
 		target, err := run.LoadTarget(h.dir)
 		if err != nil {
 			return tui.Carried{}, err
@@ -163,7 +163,7 @@ func (h *heldRound) carry(deps Deps) func(context.Context) (tui.Carried, error) 
 			return tui.Carried{}, err
 		}
 		url := fmt.Sprintf("https://github.com/%s/%s/pull/%d", target.Owner, target.Repo, target.Number)
-		c, carryErr := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath})
+		c, carryErr := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath, from: target.Round, head: head})
 		on := h.dir
 		if carryErr == nil {
 			on = c.dir
@@ -225,7 +225,7 @@ func updateNotice(deps Deps) string {
 
 // reviewSession runs the review interface and returns when the human leaves it, with the URL of the review they sent
 // or the return they made, if any.
-func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMode bool, closeIn time.Duration, carry func(context.Context) (tui.Carried, error)) (string, bool, *tui.Returned, error) {
+func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMode bool, closeIn time.Duration, carry func(context.Context, string) (tui.Carried, error)) (string, bool, *tui.Returned, error) {
 	ui := interactiveOutput(deps, jsonMode)
 	m, err := tui.New(tui.Config{Dir: dir, UpdateNotice: updateNotice(deps), Getenv: deps.Getenv, Now: deps.Now, Output: ui, GitHub: deps.GitHub,
 		WatchPR: true, CheckDraft: check, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen, Carry: carry})

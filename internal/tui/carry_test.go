@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
 	"github.com/secondshift-labs/loupe/internal/diff"
@@ -42,9 +45,12 @@ func droppedDiff(t *testing.T) []byte {
 
 // carryTo stands in for loupe capture --carry: it writes round 2 of the pull request at rewrittenHead over newDiff,
 // with the draft draft.Carry makes of round 1's, and counts its calls.
-func carryTo(t *testing.T, from string, newDiff []byte, calls *atomic.Int32) func(context.Context) (Carried, error) {
+func carryTo(t *testing.T, from string, newDiff []byte, calls *atomic.Int32) func(context.Context, string) (Carried, error) {
 	t.Helper()
-	return func(context.Context) (Carried, error) {
+	return func(_ context.Context, head string) (Carried, error) {
+		if head != rewrittenHead {
+			return Carried{}, fmt.Errorf("carry to %s; the offer named %s", head, rewrittenHead)
+		}
 		calls.Add(1)
 		target, err := run.LoadTarget(from)
 		if err != nil {
@@ -177,7 +183,7 @@ func TestCarryRefusedStaysOnTheRound(t *testing.T) {
 	dir := readyFixture(t, "reviewer", "author")
 	gh := newPublishFake(t)
 	gh.SetHead("acme", "widgets", 42, rewrittenHead)
-	refuse := func(context.Context) (Carried, error) {
+	refuse := func(context.Context, string) (Carried, error) {
 		return Carried{}, refusal.New(refusal.ReviewOpen, "loupe review is open for acme/widgets#42@1, so decisions made there could be left behind",
 			"finish or quit loupe review of acme/widgets#42@1, then run loupe capture https://github.com/acme/widgets/pull/42 --carry again")
 	}
@@ -205,5 +211,52 @@ func TestNoCarryOfferWithoutACarry(t *testing.T) {
 	waitFor(t, tm, "no longer in the pull request's history", "--carry")
 	if view := viewOf(t, tm); strings.Contains(view, "Head moved") {
 		t.Errorf("offer shown without a carry:\n%s", view)
+	}
+}
+
+// At the smallest window review draws, the offer still says what y does and that nothing is sent.
+func TestCarryOfferFitsTheSmallestWindow(t *testing.T) {
+	m := modelOf(t, readyFixture(t, "reviewer", "author"), testEnv, 60, 12)
+	m.carryHead, m.view = rewrittenHead, viewCarry
+	view := ansi.Strip(m.View().Content)
+	for _, want := range []string{"Head moved", "1111111", "9999999", "y carries", "nothing", "y carry"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("60x12 offer lacks %q:\n%s", want, view)
+		}
+	}
+}
+
+// A head that moved again while the offer was open is offered afresh, since the human agreed to the one on screen.
+func TestCarryOffersAgainWhenTheHeadMovedAgain(t *testing.T) {
+	const newer = "8888888888888888888888888888888888888888"
+	dir := readyFixture(t, "reviewer", "author")
+	gh := newPublishFake(t)
+	gh.SetHead("acme", "widgets", 42, rewrittenHead)
+	var heads []string
+	moved := func(_ context.Context, head string) (Carried, error) {
+		heads = append(heads, head)
+		r := refusal.New(refusal.HeadMoved, "the pull request head moved again", "carry again to the new head")
+		r.Details = map[string]any{"captured": "1111111111111111111111111111111111111111", "head": newer}
+		return Carried{}, r
+	}
+	tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = moved })
+	reachOffer(t, tm)
+	tm.Type("y")
+	waitFor(t, tm, "Head moved", "8888888")
+	m := finalModel(t, tm)
+	if m.view != viewCarry || m.carryHead != newer || len(heads) != 1 || heads[0] != rewrittenHead {
+		t.Errorf("view %v offering %s after carries to %v; want the offer of %s after one carry to %s", m.view, m.carryHead, heads, newer, rewrittenHead)
+	}
+}
+
+// A signal can end review while a carry runs; the command waits for it, and a failed one is the command's error.
+func TestWaitForSendReportsACarryThatFailed(t *testing.T) {
+	m := newModel(t, newFixture(t))
+	done := make(chan struct{})
+	m.carrying, m.carryEnded, m.carryResult = true, done, &carryDone{err: errors.New("git fetch failed")}
+	close(done)
+	m.WaitForSend()
+	if m.Err() == nil || m.Err().Error() != "git fetch failed" {
+		t.Errorf("Err() = %v; want the carry's error", m.Err())
 	}
 }

@@ -72,7 +72,7 @@ type Config struct {
 	// Carry starts the pull request's next round from this round's draft, re-anchored to the new head, as loupe
 	// capture --carry does (specs/067-review-carry-prompt). Review offers it when publish refuses a captured commit that
 	// left the history; nil offers nothing.
-	Carry func(context.Context) (Carried, error)
+	Carry func(ctx context.Context, head string) (Carried, error)
 }
 
 // Screen is a test's stand-in for a terminal, which bubbletea cannot ask for a size. The program starts at its size
@@ -186,10 +186,11 @@ type Model struct {
 	// sending is true from y until the outcome arrives; no key, not even ctrl+c, is acted on meanwhile.
 	sending bool
 	// carryHead is the head the offer would carry the draft to. carrying is true from y until the carry ends, and
-	// keys are dropped as while sending; carryEnded closes when it does.
-	carryHead  string
-	carrying   bool
-	carryEnded chan struct{}
+	// keys are dropped as while sending; carryEnded closes when it does, after carryResult is set.
+	carryHead   string
+	carrying    bool
+	carryEnded  chan struct{}
+	carryResult *carryDone
 	// message is the review's opening as the human last left it, kept for the life of this program so a cancel or
 	// a refusal does not make them write it again. It reaches no file, and nothing but the confirmation sets it.
 	message string

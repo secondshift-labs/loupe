@@ -248,6 +248,10 @@ type captureRequest struct {
 	// repo is the clone, absolute or relative to the working directory, which an empty one names.
 	repo     string
 	lockBusy func()
+	// from and head, when set, are the round and the head the review window offered to carry from and to. A carry
+	// refuses when the newest round or the pull request's head is another, since the human agreed to these.
+	from int
+	head string
 }
 
 // captured is the round a capture created and what its result reports.
@@ -342,11 +346,23 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 	if err != nil {
 		return captured{}, err
 	}
+	if req.from > 0 && newest != req.from {
+		return captured{}, refusal.New(refusal.Changed,
+			fmt.Sprintf("round %d of %s/%s#%d is newer than round %d, so a carry would copy its draft, not the one on screen; nothing was carried", newest, owner, repo, number, req.from),
+			fmt.Sprintf("quit, then run loupe review %s/%s#%d@%d", owner, repo, number, newest))
+	}
 	var newestTarget run.Target
 	if newest > 0 {
 		if newestTarget, err = refuseSameHead(root, run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest}, pr.HeadSHA); err != nil {
 			return captured{}, err
 		}
+	}
+	if req.head != "" && pr.HeadSHA != req.head {
+		r := refusal.New(refusal.HeadMoved,
+			fmt.Sprintf("the pull request head moved again, to %s, after the carry to %s was offered; nothing was carried", pr.HeadSHA, req.head),
+			"carry again to the new head")
+		r.Details = map[string]any{"captured": newestTarget.HeadSHA, "head": pr.HeadSHA}
+		return captured{}, r
 	}
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
 	var carryDir string

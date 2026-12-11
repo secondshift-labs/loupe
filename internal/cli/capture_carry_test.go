@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +16,8 @@ import (
 	"github.com/secondshift-labs/loupe/internal/publish"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
+	"github.com/secondshift-labs/loupe/internal/testutil/screen"
+	"github.com/secondshift-labs/loupe/internal/tui"
 )
 
 // appAt is src/app.go as the pull request writes it, after a base that replaced line 20 with three lines.
@@ -424,5 +427,56 @@ func TestCarryNextNamesWhoActsNext(t *testing.T) {
 				t.Fatalf("carryNext = %q; want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A human whose publish from review refuses a rewritten head carries the round there, and review then holds its
+// session on the new round and names it on exit (specs/067-review-carry-prompt).
+func TestReviewCarriesARewrittenHeadFromThePublishRefusal(t *testing.T) {
+	f := newPRFixture(t)
+	first := decidedRound(t, f)
+	rebase(t, f)
+	second := run.RunDir(f.home, "o", "r", 7, 2)
+	client := f.gh.Client(t)
+	sc := screen.Start(t, 100, 30, func(stdin io.Reader, stdout, stderr io.Writer) int {
+		deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+		deps.Stdin, deps.Stdout, deps.Stderr = stdin, stdout, stderr
+		deps.IsTerminal = func() bool { return true }
+		deps.StderrIsTerminal = func() bool { return true }
+		deps.Screen = &tui.Screen{Width: 100, Height: 30}
+		// The carry fetches into the clone the round was captured from, wherever review was started.
+		deps.WorkDir = t.TempDir()
+		deps.GitHub = func() (github.Client, error) { return client, nil }
+		return Execute(deps, []string{"review", "o/r#7@1", "--json"})
+	})
+	sc.WaitFor("3/3 decided")
+	sc.Press("p")
+	sc.WaitFor("> comment")
+	sc.Press("enter")
+	sc.WaitFor("> none")
+	sc.Press("enter")
+	sc.WaitFor("Head moved", "y carry")
+	sc.Press("y")
+	sc.WaitFor("carried to round 2", "1 moved", "3/3 decided")
+	for dir, want := range map[string]bool{first: false, second: true} {
+		if open, err := run.SessionOpen(dir); err != nil || open != want {
+			t.Errorf("session open on %s: %v, %v; want %v", dir, open, err, want)
+		}
+	}
+	sc.Press("q")
+	stdout, stderr, code := sc.Wait()
+	if code != 0 {
+		t.Fatalf("review exit %d: %s", code, stderr)
+	}
+	result := decodeOne(t, []byte(stdout))
+	if result["run"] != "o/r#7@2" || result["dir"] != second {
+		t.Errorf("result names %v at %v; want o/r#7@2 at %s", result["run"], result["dir"], second)
+	}
+	d, err := draft.Load(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := d.Findings[0].Location.Line; line != 37 {
+		t.Errorf("f-001 at line %d; want 37, two lines down with the base", line)
 	}
 }

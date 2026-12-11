@@ -42,6 +42,8 @@ const (
 	viewPublishing
 	viewPublished
 	viewStart
+	// viewCarry offers to carry the draft to a rewritten head after publish refused it (specs/067-review-carry-prompt).
+	viewCarry
 )
 
 type Config struct {
@@ -67,6 +69,10 @@ type Config struct {
 	UpdateNotice string
 	// Screen is set only by a test, to stand in for a terminal.
 	Screen *Screen
+	// Carry starts the pull request's next round from this round's draft, re-anchored to the new head, as loupe
+	// capture --carry does (specs/067-review-carry-prompt). Review offers it when publish refuses a captured commit that
+	// left the history; nil offers nothing.
+	Carry func(context.Context) (Carried, error)
 }
 
 // Screen is a test's stand-in for a terminal, which bubbletea cannot ask for a size. The program starts at its size
@@ -179,6 +185,11 @@ type Model struct {
 	session  *publishSession
 	// sending is true from y until the outcome arrives; no key, not even ctrl+c, is acted on meanwhile.
 	sending bool
+	// carryHead is the head the offer would carry the draft to. carrying is true from y until the carry ends, and
+	// keys are dropped as while sending; carryEnded closes when it does.
+	carryHead  string
+	carrying   bool
+	carryEnded chan struct{}
 	// message is the review's opening as the human last left it, kept for the life of this program so a cancel or
 	// a refusal does not make them write it again. It reaches no file, and nothing but the confirmation sets it.
 	message string
@@ -545,6 +556,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case publishDone:
 		return m, m.publishFinished(msg)
+	case carryDone:
+		return m, m.carryFinished(msg)
 	case settledMsg:
 		m.settling = false
 		return m, nil
@@ -582,11 +595,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.view == viewConfirm {
 			return m, m.updateConfirm(msg)
 		}
-		if m.sending {
+		if m.sending || m.carrying {
 			return m, nil
 		}
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
+		}
+		if m.view == viewCarry {
+			return m, m.updateCarry(msg)
 		}
 		if m.view == viewPublishing {
 			return m, nil
@@ -676,6 +692,8 @@ func (m *Model) viewContent() string {
 		return m.publishedView()
 	case viewStart:
 		return m.startView()
+	case viewCarry:
+		return m.carryView()
 	}
 	return m.listView()
 }
@@ -824,7 +842,7 @@ func (m *Model) viewFooter() []string {
 	case viewConfirm:
 		return m.confirmKeys()
 	case viewPublishing:
-		if m.sending {
+		if m.sending || m.carrying {
 			return []string{m.styles.Overlay().Render("keys are ignored until the outcome is recorded")}
 		}
 		return m.keys(style.KeyGroup{{Key: "ctrl+c", Verb: "quit"}})
@@ -832,6 +850,8 @@ func (m *Model) viewFooter() []string {
 		return m.publishedKeys()
 	case viewStart:
 		return m.startKeys()
+	case viewCarry:
+		return m.carryKeys()
 	}
 	return m.listFooter()
 }

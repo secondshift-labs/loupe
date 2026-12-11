@@ -829,6 +829,10 @@ func (m *Model) updateConfirm(msg tea.KeyPressMsg) tea.Cmd {
 // WaitForSend blocks until a review the human confirmed has its outcome recorded, for when the program ended before
 // that, as on a signal.
 func (m *Model) WaitForSend() {
+	// A carry moves the session the command releases, so the command waits for it as for a send.
+	if m.carrying && m.carryEnded != nil {
+		<-m.carryEnded
+	}
 	if m.sending && m.session != nil {
 		<-m.session.finished
 		done := m.session.result
@@ -856,6 +860,8 @@ func (m *Model) publishFinished(done publishDone) tea.Cmd {
 		return m.startCountdown()
 	case errors.Is(done.err, publish.ErrDeclined):
 		m.say(style.Dim, strings.TrimSpace(m.glyphs.Canceled+" publish canceled; nothing was sent"))
+	case m.offerCarry(done.err):
+		m.notice = ""
 	case errors.As(done.err, &r):
 		m.say(style.Warn, refusalNotice(r))
 	default:

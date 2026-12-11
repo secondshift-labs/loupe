@@ -186,10 +186,14 @@ func (m *Model) publishingView() string {
 	footer := m.viewFooter()
 	width, _ := style.PaneInner(m.width, 0)
 	lines := m.noticeRows(width, 0)
-	if m.sending {
+	if m.sending || m.carrying {
 		lines = append(lines, "", m.styles.Secondary().Render("Keys are ignored until the outcome is recorded."))
 	}
+	title := "Publish review"
+	if m.carrying {
+		title = "Carry draft"
+	}
 	body := m.styles.Pane(style.Pane{Width: m.width, Height: m.bodyRows(len(footer)), Lines: lines,
-		Titles: style.PaneTitles{TopLeft: "Publish review"}, Focus: true})
+		Titles: style.PaneTitles{TopLeft: title}, Focus: true})
 	return m.shell(body, footer)
 }

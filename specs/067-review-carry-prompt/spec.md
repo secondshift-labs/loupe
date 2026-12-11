@@ -1,0 +1,71 @@
+# Feature Specification: Offer the carry in the review window
+
+**Feature Branch**: `feat/review-carry-prompt`
+
+**Created**: 2026-12-11
+
+**Status**: Implemented
+
+**Input**: The owner, 2026-12-10: "I wonder if 183 should be in the UI instead? like, when refused, ask the user if they want to override and post with the latest commit sha". #183 (`specs/065-carry-decisions`) added `loupe capture <url> --carry`. A human in `loupe review` whose publish refuses `head-moved` still has to leave the window and run that command.
+
+## At a glance
+
+- **Subject**: when publish from `loupe review` refuses because the captured commit left the pull request's history, the window offers to carry the draft to the new head, behind `y`.
+- **Pick**: the carry returns to the draft. It never publishes. The human reads what came back pending and presses `p` again.
+- **Same carry**: the window runs the capture code that `loupe capture --carry` runs, with its refusals and rules. Nothing about the carry changes.
+- **Scope**: one offer box in the review window, `details.captured` and `details.head` on the `head-moved` refusal, and the review session moving to the new round.
+- **Open**: none blocking. A `loupe wait` blocked on the old round is still not told about the new one, as with a carry from the shell.
+
+## Relationship to earlier specifications
+
+- It builds on `specs/065-carry-decisions` and changes none of its rules. Rule 3's `review-open` refusal still holds: the window gives up its own session before it carries.
+- It amends the `head-moved` row of `specs/001-loupe-v1/contracts/cli.md` with the two details, and the `loupe review` section with the offer.
+- It amends `docs/tui-design.md`, a contract, with the offer box.
+
+## Behavior rules
+
+1. When publish from `loupe review` refuses `head-moved` for a captured commit that left the pull request's history, and the round was captured with a user token, review MUST show the offer instead of the refusal's notice. The refusal MUST carry `details.captured` and `details.head`, the captured and the live head, so the window does not parse its message.
+2. The offer is a box titled `Head moved`. It MUST name both heads by their first seven characters, say that this round cannot be published, and say what `y` does: carry the draft to the new head as the next round, keep each decision where the code under it is the same, bring the rest back to decide again, and send nothing. `y` carries. `n` and `esc` close it, say that nothing changed, and leave the round as it was. No other key answers it. `ctrl+c` quits review, as it does on the list.
+3. `y` MUST run the same capture as `loupe capture <url> --carry --repo <clone>`, with `<clone>` the clone the round was captured from, and MUST NOT carry by other code. Before it runs, review MUST record the hand-back that quitting would record, and release its session on the round, since the carry refuses `review-open` while any session is open there. A review of the round in another terminal still refuses the carry.
+4. While the carry runs, review MUST ignore every key, as it does while a review is being sent, and a program that ends on a signal MUST wait for the carry to finish.
+5. After a carry, review MUST hold its session on the new round and show the new round's draft in the list, with the cursor on the first pending finding. A notice MUST name the new round and head, and count the findings to decide again, the moved findings and the assessments to recheck. The offer MUST NOT publish. The findings the carry could not place come back pending, and an attended publish refuses until every finding is decided, so none is sent before the human has seen it.
+6. When the carry refuses, review MUST hold its session on the old round again, show the refusal as the notice, and change nothing else. An error that is not a refusal ends review, as other such errors do.
+7. When review ends, the hand-back it records and the `--json` result's `run` and `dir` MUST name the round it ended on.
+8. The offer is not made for a head that moved while the confirmation was open, which publish refuses with a different fix, for a round an installation token captured, whose fix is a plain capture, or from the standalone `loupe publish` confirmation, which has no draft to return to.
+
+## Picks
+
+| Question | Pick | Why |
+| :--- | :--- | :--- |
+| Publish straight after `y`, or return to the draft? | Return to the draft | A carry drops each acceptance whose code changed and turns a finding whose lines left the diff into a general one with no decision. Those are pending, so a publish would refuse for readiness anyway. A carry over a changed diff also clears the verdict and risk and flags assessments. The human has to see all of it before anything is sent. |
+| Run the carry in process, or start `loupe capture` as a child? | In process, through the function `loupe capture` calls | One implementation and structured refusals. A child would need the executable's path and would parse the JSON result back. |
+| Where does the review session go? | It moves with the carry | `loupe handoff` reads the session to tell the agent the human is still in review. It MUST point at the round the human is on. |
+
+## How
+
+- `internal/publish`: `leftHistory` and its HTTP 403 variant set `details.captured` and `details.head`. `CarryHead(target, err)` returns the live head when the error is that refusal and the round has a viewer.
+- `internal/cli/capture.go`: the work of `runCapture` moves to `capturePR(ctx, deps, captureRequest)`, which the command and the review window both call. The command keeps its flag parsing and its output.
+- `internal/cli/review.go`: a `heldRound` holds the review's directory, ref and session. Its `carry` records the hand-back, releases the session, calls `capturePR` with `carry` and the target's clone path, and holds the session on whichever round the human is then on.
+- `internal/tui`: `Config.Carry` is that function. `publishFinished` opens the offer for the refusal `CarryHead` accepts. `y` starts the carry as a command, and its result loads the new round into the model.
+
+### Constitution Check
+
+| Principle | Result | How the design meets it |
+| :--- | :--- | :--- |
+| I. A tool for agents, not a tool that uses agents | Pass | The CLI path stays. The window only saves the human a trip to the shell. |
+| II. Nothing posts unread under a human's name | Pass | The offer sends nothing. The carry's rules hold, and publish still needs the confirmation. |
+| III. Local files, no service | Pass | The carry is the capture that exists. No new service. |
+| IV. Never touch the user's checkout | Pass | Capture fetches into its private refs as today. |
+| V. Machine contract first | Pass | The two details amend `contracts/cli.md`. No result shape and no schema changes. |
+| VI. Simplicity over ceremony | Pass | One box and one callback. No new dependency. |
+| VII. Verified means ran | Pass, with Unverified | Tests use `gitrepo` and `fakegh`. A live force-pushed pull request stays on the Unverified list from spec 065. |
+
+### Complexity Tracking
+
+None.
+
+## Verification
+
+- `internal/tui`: the offer opens for the refusal and names both heads. `n` and `esc` change nothing. `y` loads the carried round. A carry that moves a finding and one that drops a finding's lines show the counts, and the dropped finding is pending and blocks publish. A refused carry stays on the old round. No offer for a pipeline's round or without `Config.Carry`.
+- `internal/cli`: `loupe review` on a rebased pull request publishes, is refused, carries with `y`, and ends on the new round, with the session there.
+- `internal/publish`: the rewritten-history refusals carry both details.

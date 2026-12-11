@@ -347,7 +347,7 @@ func TestEveryLegacyLayoutMovesToAnchors(t *testing.T) {
 			for i, r := range earlier {
 				a, err := parseAnchor(r.Anchor)
 				if err != nil || a.n != rounds-i || !a.matches(r.Block) || r.Edited ||
-					!strings.Contains(r.Block, "<summary>Round "+strconv.Itoa(a.n)+" · reviewed <code>"+shortSHA(a.commit)+"</code>") {
+					!strings.Contains(r.Block, "<summary>Round "+strconv.Itoa(a.n)+" · reviewed <code>"+ShortSHA(a.commit)+"</code>") {
 					t.Fatalf("round %d: %+v, %v", i, r, err)
 				}
 			}

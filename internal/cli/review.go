@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -46,6 +47,10 @@ header tags a pull request that merged, closed or gained commits since capture (
 PR closed, head moved), and the first time each shows, one notice says so. A failed check
 tags it state unknown and changes nothing else, so review works offline and without
 credentials. A run captured with --allow-closed is not tagged for being closed.
+
+When publish refuses because a rewrite took the captured commit out of the pull request's
+history, review offers to carry the draft to the new head as loupe capture --carry does. y
+carries it and shows the new round, where nothing is sent until p again; n keeps the round.
 
 A local run (local#7, from loupe capture) opens in apply mode: each finding leads with what the
 agent will do, and nothing reaches GitHub. a accepts, A accepts with a note, x rejects, X rejects
@@ -107,15 +112,73 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	if err != nil {
 		return err
 	}
-	published, replayed, returned, err := reviewSession(deps, dir, publishCheck(root, ref), jsonMode, closeIn)
+	held := &heldRound{dir: dir, ref: ref, session: session}
+	// The check reads the round review is on when it publishes, which a carry moves.
+	check := func(d *draft.Draft) error { return publishCheck(root, held.ref)(d) }
+	published, replayed, returned, err := reviewSession(deps, dir, check, jsonMode, closeIn, held.carry(deps))
 	if err != nil {
-		_ = session.Release()
+		_ = held.release()
 		return err
 	}
-	if err := session.Release(); err != nil {
+	if err := held.release(); err != nil {
 		return err
 	}
-	return reviewDone(cmd, deps, dir, jsonMode, interactiveOutput(deps, jsonMode), published, replayed, returned)
+	if held.dir != dir {
+		if err := recordRun(cmd, held.ref, held.dir); err != nil {
+			return err
+		}
+	}
+	return reviewDone(cmd, deps, held.dir, jsonMode, interactiveOutput(deps, jsonMode), published, replayed, returned)
+}
+
+// heldRound is the round a review is on and its session there. A carry from the window moves both to the new round.
+type heldRound struct {
+	dir     string
+	ref     run.Ref
+	session *run.Session
+}
+
+func (h *heldRound) release() error {
+	if h.session == nil {
+		return nil
+	}
+	err := h.session.Release()
+	h.session = nil
+	return err
+}
+
+// carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). The carry refuses review-open
+// while any session is open on the round, so it first does what quitting review does: record the hand-back and
+// release the session. Then it holds the session on whichever round the human is on.
+func (h *heldRound) carry(deps Deps) func(context.Context) (tui.Carried, error) {
+	return func(ctx context.Context) (tui.Carried, error) {
+		target, err := run.LoadTarget(h.dir)
+		if err != nil {
+			return tui.Carried{}, err
+		}
+		if _, err := draft.RecordHandBack(h.dir, deps.Getenv); err != nil {
+			return tui.Carried{}, err
+		}
+		if err := h.release(); err != nil {
+			return tui.Carried{}, err
+		}
+		url := fmt.Sprintf("https://github.com/%s/%s/pull/%d", target.Owner, target.Repo, target.Number)
+		c, carryErr := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath})
+		on := h.dir
+		if carryErr == nil {
+			on = c.dir
+		}
+		session, err := run.HoldSession(on)
+		if err != nil {
+			return tui.Carried{}, errors.Join(carryErr, err)
+		}
+		h.session = session
+		if carryErr != nil {
+			return tui.Carried{}, carryErr
+		}
+		h.dir, h.ref = c.dir, c.ref
+		return tui.Carried{Dir: c.dir, Carried: c.carry}, nil
+	}
 }
 
 const (
@@ -162,10 +225,10 @@ func updateNotice(deps Deps) string {
 
 // reviewSession runs the review interface and returns when the human leaves it, with the URL of the review they sent
 // or the return they made, if any.
-func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMode bool, closeIn time.Duration) (string, bool, *tui.Returned, error) {
+func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMode bool, closeIn time.Duration, carry func(context.Context) (tui.Carried, error)) (string, bool, *tui.Returned, error) {
 	ui := interactiveOutput(deps, jsonMode)
 	m, err := tui.New(tui.Config{Dir: dir, UpdateNotice: updateNotice(deps), Getenv: deps.Getenv, Now: deps.Now, Output: ui, GitHub: deps.GitHub,
-		WatchPR: true, CheckDraft: check, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen})
+		WatchPR: true, CheckDraft: check, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen, Carry: carry})
 	if err != nil {
 		return "", false, nil, err
 	}

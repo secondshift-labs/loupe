@@ -82,12 +82,20 @@ type Context struct {
 	SetLenses, SetRisk bool
 }
 
+// KeepsRisk reports whether a summary call from by leaves the risk as it is. A risk that holds the human's reason is
+// one they set in review, and it stays their decision until they clear it or empty their reason there.
+func KeepsRisk(d *Draft, by string) bool {
+	return by != ByHuman && HumanReason(d) != ""
+}
+
 // SetContext stores the lenses that ran and the risk. An agent call replaces both, so a call without them clears a
-// stale risk, as it clears a stale verdict. A human call changes only the keys it names, so the human can drop or
-// correct the agent's words before they publish under the human's name.
+// stale risk, as it clears a stale verdict, except a risk the human set, which it keeps (KeepsRisk). A human call
+// changes only the keys it names, so the human can drop or correct the agent's words before they publish under the
+// human's name.
 func SetContext(d *Draft, c Context, by string) error {
 	const fix = "see loupe summary --help for the input shape"
 	setLenses, setRisk := c.SetLenses || by != ByHuman, c.SetRisk || by != ByHuman
+	keep := KeepsRisk(d, by)
 	lenses, risk, mine := d.Lenses, d.Risk, HumanReason(d)
 	var err error
 	if setLenses {
@@ -96,8 +104,13 @@ func SetContext(d *Draft, c Context, by string) error {
 		}
 	}
 	if setRisk {
-		if risk, err = CheckRisk(c.Risk, fix); err != nil {
+		// The agent's risk is still checked, so it learns of a bad one whether or not the human's stands.
+		var checked *Risk
+		if checked, err = CheckRisk(c.Risk, fix); err != nil {
 			return err
+		}
+		if !keep {
+			risk = checked
 		}
 	}
 	// The mark is read against the risk before the call too, so a summary that brings back its text cannot revive a

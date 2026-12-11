@@ -220,8 +220,8 @@ func TestCaptureCarryNeedsThePreviousRoundItsAssessmentsRead(t *testing.T) {
 	rebase(t, f)
 	code, s := f.capture(t, nil, "--carry", "--json")
 	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
-	if code != 1 || errObj["code"] != string(refusal.PreviousUnreadable) || !strings.Contains(fmt.Sprint(errObj["fix"]), "--carry") {
-		t.Fatalf("exit %d error %v; want previous-unreadable with a fix that carries again", code, errObj)
+	if code != 1 || errObj["code"] != string(refusal.PreviousUnreadable) || !strings.Contains(fmt.Sprint(errObj["fix"]), "--carry command, with the same flags") {
+		t.Fatalf("exit %d error %v; want previous-unreadable with a fix that reruns the same carry", code, errObj)
 	}
 	if _, err := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(err) {
 		t.Fatalf("round 2 exists after the refusal: %v", err)

@@ -43,7 +43,8 @@ receipt from the same publisher wins. Without one, capture reads the publisher's
 loupe review on the pull request back from GitHub, the viewer's own, or with an App token
 a [bot]'s whose source name matches --source, and stores its findings in the run, so loupe
 show --previous answers offline. A review that cannot be read back, or a listing that fails,
-is stored as a reason instead, marked unreadable. That never refuses the capture.
+is stored as a reason instead, marked unreadable. That never refuses the capture, except a
+--carry that keeps assessments of that round's findings.
 
 It also reads everyone else's feedback on the pull request for loupe show --comments:
 submitted reviews, inline review threads and top-level comments, every page of each. It
@@ -420,7 +421,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		if len(empty.Assessments) > 0 && previous["from"] == "none" {
 			return leftRefs(refusal.New(refusal.PreviousUnreadable,
 				fmt.Sprintf("round %d assessed the previous round's findings, but capture could not read that round back: %v", newest, previous["reason"]),
-				"rerun loupe capture "+again))
+				"rerun this loupe capture --carry command, with the same flags, once GitHub answers"))
 		}
 	}
 	draftJSON, err := json.MarshalIndent(empty, "", "  ")

@@ -550,3 +550,20 @@ func TestWindowFixQuitsReviewFirst(t *testing.T) {
 		t.Errorf("fix %q; want a fix that is not a capture kept", got.Fix)
 	}
 }
+
+// On a case-insensitive volume the round review opened and the round capture names can differ in case alone.
+func TestHeldRoundProbeTakesTheSameDirectoryInAnyCase(t *testing.T) {
+	_, dir := pendingRun(t)
+	session, err := run.HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &heldRound{dir: dir, session: session}
+	t.Cleanup(func() { _ = h.release() })
+	if _, err := h.probe(filepath.Join(dir, ".", "")); err != nil {
+		t.Errorf("probe of the same directory by another path: %v", err)
+	}
+	if _, err := h.probe(t.TempDir()); err == nil {
+		t.Error("probe of another directory succeeded")
+	}
+}

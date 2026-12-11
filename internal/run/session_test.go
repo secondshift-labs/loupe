@@ -243,3 +243,33 @@ func TestSessionStagedIsHeldWhenTheRunAppears(t *testing.T) {
 		t.Errorf("SessionOpen on the new run: %v, %v; want held", open, err)
 	}
 }
+
+// A carry holds round 2 before it lets go of round 1. A scan that listed the rounds before round 2 appeared lists them
+// again, so it finds round 2 held rather than round 1 let go and nothing else (specs/067-review-carry-prompt).
+func TestOpenSessionFindsARoundThatAppearedDuringTheScan(t *testing.T) {
+	root := t.TempDir()
+	first := RunDir(root, "o", "r", 1, 1)
+	mkdirs(t, first)
+	old, err := HoldSession(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	once := false
+	roundsListed = func() {
+		if once {
+			return
+		}
+		once = true
+		second := RunDir(root, "o", "r", 1, 2)
+		mkdirs(t, second)
+		holdFor(t, second)
+		if err := old.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { roundsListed = func() {} })
+	open, ok, err := OpenSession(root, Ref{Owner: "o", Repo: "r", Number: 1, Round: 1})
+	if err != nil || !ok || open.Round != 2 {
+		t.Errorf("OpenSession = %s, %v, %v; want round 2 open", open, ok, err)
+	}
+}

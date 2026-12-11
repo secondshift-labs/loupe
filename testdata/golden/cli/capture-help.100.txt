@@ -71,8 +71,8 @@ Result (--json)
   the result adds carried, as
   {"from": 1, "same": false, "recheck": ["e-1"], "moved": ["f-001"],
    "redecide": [{"id": "f-002", "why": "changed"}]},
-  and when the carried draft holds findings or a summary, next holds only the human's loupe
-  review.
+  and when the carried draft holds findings or a summary, next holds the human's loupe review,
+  after loupe show --previous and loupe assess of the refs when recheck is not empty.
 
 Local work (apply mode) is captured instead into a local run, local#<n>, whose decisions go back
 to the agent rather than to GitHub. It makes no network call, and warns of a newer release only

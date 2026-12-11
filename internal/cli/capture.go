@@ -101,8 +101,8 @@ Result (--json):
   the result adds carried, as
   {"from": 1, "same": false, "recheck": ["e-1"], "moved": ["f-001"],
    "redecide": [{"id": "f-002", "why": "changed"}]},
-  and when the carried draft holds findings or a summary, next holds only the human's loupe
-  review.
+  and when the carried draft holds findings or a summary, next holds the human's loupe review,
+  after loupe show --previous and loupe assess of the refs when recheck is not empty.
 
 Local work (apply mode) is captured instead into a local run, local#<n>, whose decisions go back
 to the agent rather than to GitHub. It makes no network call, and warns of a newer release only
@@ -450,14 +450,9 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
 	}
 
-	next := []string{
-		fmt.Sprintf("loupe add --run %s --from <file> --json", ref),
-		fmt.Sprintf("loupe summary --run %s --from <file> --expect-findings <n> --json", ref),
-		fmt.Sprintf("then the human runs: loupe review %s", ref),
-	}
-	if carried != nil && (len(empty.Findings) > 0 || empty.Summary != "") {
-		// The findings and summary came with the draft; what is left is the human's.
-		next = []string{fmt.Sprintf("the human runs: loupe review %s, decides what came back, and publishes with p", ref)}
+	next := filingSteps(ref)
+	if carried != nil {
+		next = carryNext(ref, empty)
 	}
 	if wantJSON(cmd) {
 		payload := map[string]any{
@@ -477,6 +472,31 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), &empty.Version, payload)
 	}
 	return printCapture(deps, ref, target, cleanup, next, previous, comments, carried)
+}
+
+func filingSteps(ref run.Ref) []string {
+	return []string{
+		fmt.Sprintf("loupe add --run %s --from <file> --json", ref),
+		fmt.Sprintf("loupe summary --run %s --from <file> --expect-findings <n> --json", ref),
+		fmt.Sprintf("then the human runs: loupe review %s", ref),
+	}
+}
+
+// carryNext is what is left after a carry. Findings and a summary came with the draft, so the review is the human's,
+// unless nothing was filed yet. Assessments a carry flagged are the agent's to redo first.
+func carryNext(ref run.Ref, d *draft.Draft) []string {
+	if len(d.Findings) == 0 && d.Summary == "" {
+		return filingSteps(ref)
+	}
+	human := fmt.Sprintf("the human runs: loupe review %s, decides what came back, and publishes with p", ref)
+	if len(d.Recheck) == 0 {
+		return []string{human}
+	}
+	return []string{
+		fmt.Sprintf("loupe show --previous --run %s --json", ref),
+		fmt.Sprintf("loupe assess %s --status open|addressed --run %s --json", strings.Join(d.Recheck, " "), ref),
+		"then " + human,
+	}
 }
 
 // carrySource checks the round --carry reads before anything is fetched, and returns its directory and a release.

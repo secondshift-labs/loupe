@@ -396,3 +396,33 @@ func TestCarriedLinesNameEachList(t *testing.T) {
 		t.Fatalf("carriedLines = %q; want %q", got, want)
 	}
 }
+
+func TestCarryNextNamesWhoActsNext(t *testing.T) {
+	ref := run.Ref{Owner: "o", Repo: "r", Number: 7, Round: 2}
+	filed := &draft.Draft{Summary: "s"}
+	human := "the human runs: loupe review o/r#7@2, decides what came back, and publishes with p"
+	cases := []struct {
+		name string
+		d    *draft.Draft
+		want []string
+	}{
+		{"filed", filed, []string{human}},
+		{"to recheck", &draft.Draft{Summary: "s", Recheck: []string{"e-1", "e-2"}}, []string{
+			"loupe show --previous --run o/r#7@2 --json",
+			"loupe assess e-1 e-2 --status open|addressed --run o/r#7@2 --json",
+			"then " + human,
+		}},
+		{"nothing filed", &draft.Draft{}, []string{
+			"loupe add --run o/r#7@2 --from <file> --json",
+			"loupe summary --run o/r#7@2 --from <file> --expect-findings <n> --json",
+			"then the human runs: loupe review o/r#7@2",
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := carryNext(ref, c.d); !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("carryNext = %q; want %q", got, c.want)
+			}
+		})
+	}
+}

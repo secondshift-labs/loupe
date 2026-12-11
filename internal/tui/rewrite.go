@@ -50,8 +50,13 @@ func newRewriteInput(newlines bool) textarea.Model {
 	input.SetVirtualCursor(false)
 	input.SetPromptFunc(0, func(textarea.PromptInfo) string { return "" })
 	input.KeyMap.InsertNewline.SetEnabled(newlines)
+	dropPasteKey(&input)
 	return input
 }
+
+// dropPasteKey turns off ctrl+v: review drops the clipboard's answer to it, so the key would only delete the
+// selection. A paste from the terminal still arrives as text.
+func dropPasteKey(input *textarea.Model) { input.KeyMap.Paste.SetEnabled(false) }
 
 // openRewrite opens the editor on f as it stands, with each field kept for f in place of its own.
 func (m *Model) openRewrite(f draft.Finding) tea.Cmd {

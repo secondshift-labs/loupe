@@ -259,6 +259,7 @@ func New(cfg Config) (*Model, error) {
 	note.SetStyles(textarea.Styles{})
 	note.SetVirtualCursor(false)
 	note.KeyMap.InsertNewline.SetEnabled(false)
+	dropPasteKey(&note)
 	m := &Model{
 		cfg:          cfg,
 		target:       target,

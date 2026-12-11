@@ -515,3 +515,29 @@ func TestARewriteThatCannotBeWrittenEndsTheReview(t *testing.T) {
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	wantLockFailure(t, m, cmd)
 }
+
+// review drops the clipboard's answer to ctrl+v, so the key would only delete the selection: every input turns it
+// off, the rewrite editor's fields as the risk reason does.
+func TestInputsTurnOffThePasteKey(t *testing.T) {
+	m := newModel(t, newFixture(t))
+	for name, on := range map[string]bool{
+		"rewrite title": newRewriteInput(false).KeyMap.Paste.Enabled(),
+		"rewrite body":  newRewriteInput(true).KeyMap.Paste.Enabled(),
+		"note":          m.note.KeyMap.Paste.Enabled(),
+		"message":       newConfirmation(confirmPreview(), ConfirmHeading{}, "").message.KeyMap.Paste.Enabled(),
+	} {
+		if on {
+			t.Errorf("the %s input keeps the paste key", name)
+		}
+	}
+}
+
+// A pasted U+2028 or U+2029 reads as a space in a note, as in the risk reason, since a one-line reason refuses both.
+func TestNoteTurnsUnicodeLineBreaksIntoSpaces(t *testing.T) {
+	m := modelOf(t, newFixture(t), utf8Env, 100, 30)
+	noteBox(t, m, "f-001", "")
+	m.Update(tea.PasteMsg{Content: "one\u2028two\u2029three\u0085four"})
+	if got := m.note.Value(); got != "one two three four" {
+		t.Errorf("the note holds %q", got)
+	}
+}

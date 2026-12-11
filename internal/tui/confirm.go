@@ -75,6 +75,7 @@ func newConfirmation(preview publish.Preview, title ConfirmHeading, message stri
 	input.DynamicHeight, input.MinHeight = true, minMessageRows
 	input.SetStyles(textarea.Styles{})
 	input.SetVirtualCursor(false)
+	dropPasteKey(&input)
 
 	c := confirmation{preview: preview, shown: preview, title: title, scroll: viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)), message: input}
 	// Only publish.Run builds a preview and it always carries a closure; a fixture without one gets no input.

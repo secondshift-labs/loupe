@@ -854,7 +854,8 @@ func (m *Model) typeNote(msg tea.Msg) tea.Cmd {
 		m.sizeNote(0)
 		return nil
 	}
-	msg, count := normalizeInput(msg, " ")
+	// A note is one line, and a reason refuses a Unicode line break, so each reads as a space, as in the risk reason.
+	msg, count := normalizeInput(unicodeBreaks(msg), " ")
 	m.sizeNote(count + 1)
 	var cmd tea.Cmd
 	m.note, cmd = m.note.Update(msg)

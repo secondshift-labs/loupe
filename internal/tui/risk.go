@@ -49,8 +49,6 @@ func (m *Model) openRisk() tea.Cmd {
 		m.riskPick = max(0, slices.Index(riskChoices, m.draft.Risk.Tier))
 	}
 	m.riskReason = newRewriteInput(false)
-	// review drops the clipboard's answer to ctrl+v, so the key would only delete the selection.
-	m.riskReason.KeyMap.Paste.SetEnabled(false)
 	// Sized before the text goes in, which sets the height the text wraps to.
 	m.sizeRisk()
 	m.riskReason.SetValue(m.riskOpened.reason)

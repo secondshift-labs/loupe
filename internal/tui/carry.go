@@ -149,7 +149,7 @@ func (m *Model) carryView() string {
 	// A short window keeps what y does and drops the n line, which the footer also names.
 	short := []carryPara{
 		{m.styles.Warn.Render, fmt.Sprintf("Head moved from %s to %s, out of the history, so round %d cannot be published.", from, to, round)},
-		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s as a new round and sends nothing. Accepted findings on changed code come back.", to)},
+		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s as a new round and sends nothing. Accepted findings on changed code, and any whose lines left, come back.", to)},
 	}
 	lines := m.carryLines(full, inner, true)
 	if len(lines) > rows {

@@ -141,7 +141,8 @@ func withCleanup(err error) error {
 		return err
 	}
 	out := *r
-	out.Fix += "; then remove the refs capture fetched: " + strings.Join(ce.cleanup, "; ")
+	// A retry fetches into the same refs, so their removal comes first.
+	out.Fix = "remove the refs the failed capture fetched: " + strings.Join(ce.cleanup, "; ") + "; then " + r.Fix
 	return &out
 }
 

@@ -97,7 +97,7 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	if len(args) == 1 {
 		positional = args[0]
 	}
-	dir, _, err := resolveRun(cmd, deps, positional)
+	root, dir, ref, err := resolveRunRoot(cmd, deps, positional)
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	if err != nil {
 		return err
 	}
-	published, returned, err := reviewSession(deps, dir, jsonMode, closeIn)
+	published, returned, err := reviewSession(deps, dir, publishCheck(root, ref), jsonMode, closeIn)
 	if err != nil {
 		_ = session.Release()
 		return err
@@ -162,9 +162,10 @@ func updateNotice(deps Deps) string {
 
 // reviewSession runs the review interface and returns when the human leaves it, with the URL of the review they sent
 // or the return they made, if any.
-func reviewSession(deps Deps, dir string, jsonMode bool, closeIn time.Duration) (string, *tui.Returned, error) {
+func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMode bool, closeIn time.Duration) (string, *tui.Returned, error) {
 	ui := interactiveOutput(deps, jsonMode)
-	m, err := tui.New(tui.Config{Dir: dir, UpdateNotice: updateNotice(deps), Getenv: deps.Getenv, Now: deps.Now, Output: ui, GitHub: deps.GitHub, WatchPR: true, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen})
+	m, err := tui.New(tui.Config{Dir: dir, UpdateNotice: updateNotice(deps), Getenv: deps.Getenv, Now: deps.Now, Output: ui, GitHub: deps.GitHub,
+		WatchPR: true, CheckDraft: check, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen})
 	if err != nil {
 		return "", nil, err
 	}

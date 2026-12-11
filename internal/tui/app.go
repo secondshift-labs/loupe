@@ -56,6 +56,9 @@ type Config struct {
 	// WatchPR re-reads the pull request while review is open (specs/050-pr-state-awareness). Only loupe review sets
 	// it; the standalone confirmation and tests that publish do not.
 	WatchPR bool
+	// CheckDraft is the draft check loupe publish runs, so the window refuses what the command refuses. See
+	// publish.Options.CheckDraft.
+	CheckDraft func(*draft.Draft) error
 	// OpenURL opens the published review in a browser; nil offers no o on the published screen.
 	OpenURL func(string) error
 	// CloseAfter quits the published screen when no key comes in that long; zero waits for a key.

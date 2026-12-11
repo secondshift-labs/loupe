@@ -206,7 +206,7 @@ func runPublish(cmd *cobra.Command, deps Deps, args []string) error {
 		Now:        deps.Now,
 		Getenv:     deps.Getenv,
 		Stderr:     deps.Stderr,
-		CheckDraft: func(d *draft.Draft) error { return refuseMovedPrevious(root, d, ref) },
+		CheckDraft: publishCheck(root, ref),
 	})
 	if errors.Is(err, publish.ErrDeclined) {
 		es := deps.errStyle()
@@ -238,6 +238,11 @@ func runPublish(cmd *cobra.Command, deps Deps, args []string) error {
 		return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), nil, payload)
 	}
 	return printPublished(deps, ref, receipt, replayed)
+}
+
+// publishCheck is the draft check of every publish, from this command or the review window.
+func publishCheck(root string, ref run.Ref) func(*draft.Draft) error {
+	return func(d *draft.Draft) error { return refuseMovedPrevious(root, d, ref) }
 }
 
 // refuseMovedPrevious catches a lower round that published after assess read the previous round. The assessments name

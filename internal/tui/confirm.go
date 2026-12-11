@@ -768,7 +768,9 @@ type previewMsg struct{ preview publish.Preview }
 
 type publishDone struct {
 	receipt publish.Receipt
-	err     error
+	// replayed says that the run already held a receipt, so nothing was sent.
+	replayed bool
+	err      error
 }
 
 func (s *publishSession) wait() tea.Msg {
@@ -790,12 +792,14 @@ func (m *Model) startPublish() tea.Cmd {
 			s.previews <- p
 			return <-s.answers, nil
 		},
-		Now: m.cfg.Now, Getenv: m.cfg.Getenv,
+		Now: m.cfg.Now, Getenv: m.cfg.Getenv, CheckDraft: m.cfg.CheckDraft,
+		// The screen is the window's, so what publish would print goes nowhere, and the outcome shows as the notice.
+		Stderr: io.Discard,
 	}
 	return func() tea.Msg {
 		go func() {
-			receipt, _, err := publish.Run(context.Background(), opts)
-			s.result = publishDone{receipt, err}
+			receipt, replayed, err := publish.Run(context.Background(), opts)
+			s.result = publishDone{receipt, replayed, err}
 			s.done <- s.result
 			close(s.finished)
 		}()
@@ -845,6 +849,9 @@ func (m *Model) publishFinished(done publishDone) tea.Cmd {
 		// The review it opened is posted, so the words have been spent; a later round starts empty.
 		m.message, m.notice = "", ""
 		m.view, m.published = viewPublished, done.receipt.ReviewURL
+		if done.replayed {
+			m.say(style.Dim, fmt.Sprintf("already published on %s; nothing was sent", done.receipt.PostedAt.UTC().Format("2006-01-02 at 15:04 UTC")))
+		}
 		return m.startCountdown()
 	case errors.Is(done.err, publish.ErrDeclined):
 		m.say(style.Dim, strings.TrimSpace(m.glyphs.Canceled+" publish canceled; nothing was sent"))

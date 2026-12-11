@@ -516,8 +516,7 @@ func TestARewriteThatCannotBeWrittenEndsTheReview(t *testing.T) {
 	wantLockFailure(t, m, cmd)
 }
 
-// review drops the clipboard's answer to ctrl+v, so the key would only delete the selection: every input turns it
-// off, the rewrite editor's fields as the risk reason does.
+// review drops the clipboard's answer to ctrl+v, so the key would only delete the selection: every input turns it off.
 func TestInputsTurnOffThePasteKey(t *testing.T) {
 	m := newModel(t, newFixture(t))
 	for name, on := range map[string]bool{

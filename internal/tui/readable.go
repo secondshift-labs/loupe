@@ -16,7 +16,7 @@ var (
 	readableCode    = regexp.MustCompile("`([^`]+)`")
 	readableTag     = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
 	readableComment = regexp.MustCompile(`^<!--\s*(.*?)\s*-->$`)
-	// CommonMark's ATX heading: one to six marks, then a space or the end of the line.
+	// CommonMark's ATX heading.
 	readableHeading = regexp.MustCompile(`^#{1,6}(\s|$)`)
 )
 

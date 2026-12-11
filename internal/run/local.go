@@ -34,7 +34,8 @@ func NextLocal(root, cmd string, getenv func(string) string, target Target, diff
 	if err != nil {
 		return "", Ref{}, err
 	}
-	// A counter lost while runs remain starts again at 1. Refused before the counter moves, so every call says the same.
+	// A counter lost while runs remain starts again at 1. Refused before the counter moves, so every call says the
+	// same.
 	if _, err := os.Lstat(LocalDir(root, n)); err == nil {
 		return "", Ref{}, RecordRefusal(filepath.Join(localRoot, "next"), fmt.Errorf("it names local run %d, which already exists", n))
 	}

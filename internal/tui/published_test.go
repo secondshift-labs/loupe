@@ -413,7 +413,7 @@ func TestThePublishedScreenClosesWithNoKey(t *testing.T) {
 	}
 }
 
-// A late answer from the browser keeps off every open input's notice line, not only the note and the edit row's.
+// A late answer from the browser keeps off every open input's notice line.
 func TestLateBrowserAnswerLeavesAnOpenInputAlone(t *testing.T) {
 	for name, open := range map[string]func(m *Model){
 		"note":    func(m *Model) { m.noting = true },

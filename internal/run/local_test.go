@@ -113,8 +113,7 @@ func TestNextLocalRefusesUnparsableNext(t *testing.T) {
 	}
 }
 
-// A counter lost while local runs remain names a run that exists. Each call refuses it the same way, rather than fail
-// once as a defect in loupe and then pass on the number it moved the counter to.
+// A counter lost while local runs remain names a run that exists. Each call refuses it the same way.
 func TestNextLocalRefusesACounterBehindTheRuns(t *testing.T) {
 	root := t.TempDir()
 	if _, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil {

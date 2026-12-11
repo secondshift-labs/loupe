@@ -65,7 +65,8 @@ type Ran struct {
 }
 
 // waitDelay is how long a run waits, once its context has ended and the program is killed, for children the program
-// left behind to close its output. Without it, a child that hangs holds the run, and the install lock, past any deadline.
+// left behind to close its output. Without it, a child that hangs holds the run, and the install lock, past any
+// deadline.
 const waitDelay = 2 * time.Second
 
 // Exec runs a command in this process's environment.

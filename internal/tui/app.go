@@ -196,8 +196,8 @@ type Model struct {
 	polling bool
 	// elsewhere names what an outside process changed in other findings, found when a decision is recorded.
 	elsewhere string
-	// refused is the code of the refusal that kept the last decision from being recorded, and refusedElsewhere what
-	// its notice named besides, so a caller can tell a stale finding by its code rather than by the notice's words.
+	// refused is the code of the refusal that kept the last decision from being recorded, and refusedElsewhere what its
+	// notice named besides, so a caller can tell a stale finding by its code.
 	refused          refusal.Code
 	refusedElsewhere string
 	// pollSkipped is true when a tick found the human writing or confirming; the draft is re-read as they leave.

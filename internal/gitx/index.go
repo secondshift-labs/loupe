@@ -35,9 +35,9 @@ func (ix *Index) git(args ...string) ([]byte, error) {
 }
 
 // run runs git on the temporary index with fsmonitor off, since a configured fsmonitor hook is a command from the
-// user's config, and capture runs none. An empty value turns it off on every Git, where "false" names a hook before 2.37.
-// splitIndex is off too, since a split index writes a sharedindex file into .git, where capture writes only objects
-// and its own refs.
+// user's config, and capture runs none. An empty value turns it off on every Git, where "false" names a hook before
+// 2.37. splitIndex is off too, since a split index writes a sharedindex file into .git, where capture writes only
+// objects and its own refs.
 func (ix *Index) run(stdin []byte, args ...string) ([]byte, error) {
 	// Git resolves a relative GIT_INDEX_FILE against a directory it may have changed to.
 	if !filepath.IsAbs(ix.path) {

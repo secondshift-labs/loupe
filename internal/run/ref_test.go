@@ -35,6 +35,8 @@ func TestParseRefRefuses(t *testing.T) {
 		"owner/repo#1@", "owner/repo#1@0", "owner/repo#1@x", "owner#1", "a/b/c#1", "/repo#1", "owner/#1",
 		"owner/repo#1@2@3", "https://github.com/owner/repo/pull/1", " owner/repo#1",
 		"owner/repo#99999999999999999999", "owner/repo#1@99999999999999999999",
+		// GitHub allows neither name, and RunDir would join either as a step up or a stay in place.
+		"../..#7@1", "./.#7@1", "owner/..#1", "..//repo#1", "./repo#1", "owner/.#1",
 	} {
 		_, err := ParseRef(in)
 		r, ok := refusal.As(err)

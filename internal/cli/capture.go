@@ -178,7 +178,7 @@ func parsePRURL(s string) (owner, repo string, number int, err error) {
 		return "", "", 0, refusal.New(refusal.PR, fmt.Sprintf("%q is not a github.com pull request URL", s), prURLFix)
 	}
 	m := prPathPattern.FindStringSubmatch(u.Path)
-	if m == nil {
+	if m == nil || run.DotName(m[1]) || run.DotName(m[2]) {
 		return "", "", 0, refusal.New(refusal.PR, fmt.Sprintf("%q is not a github.com pull request URL", s), prURLFix)
 	}
 	number, err = strconv.Atoi(m[3])

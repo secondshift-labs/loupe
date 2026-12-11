@@ -31,6 +31,9 @@ func ParseRef(s string) (Ref, error) {
 		if err != nil {
 			return Ref{}, invalidRef(s)
 		}
+		if DotName(m[1]) || DotName(m[2]) {
+			return Ref{}, invalidRef(s)
+		}
 		ref := Ref{Owner: m[1], Repo: m[2], Number: number}
 		if m[4] != "" {
 			if ref.Round, err = strconv.Atoi(m[4]); err != nil {
@@ -48,6 +51,10 @@ func ParseRef(s string) (Ref, error) {
 	}
 	return Ref{}, invalidRef(s)
 }
+
+// DotName says that an owner or repository name is . or .., which GitHub allows for neither. RunDir joins the two
+// as path segments, where either would step out of the runs directory or stay in place.
+func DotName(s string) bool { return s == "." || s == ".." }
 
 func invalidRef(s string) error {
 	return refusal.New(refusal.Usage, fmt.Sprintf("invalid run reference %q", s), "use owner/repo#123 or local#<n>")

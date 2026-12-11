@@ -26,7 +26,8 @@ func TestParsePRURL(t *testing.T) {
 			t.Errorf("parsePRURL(%q) = %q, %q, %d, %v", s, owner, repo, number, err)
 		}
 	}
-	for _, s := range []string{"http://github.com/o/r/pull/12", "https://gitlab.com/o/r/pull/12", "https://github.com/o/r/issues/12", "https://github.com/o/r/pull/0", "https://github.com/o/pull/12", "o/r#12", "https://github.com/o/r/pull/99999999999999999999"} {
+	for _, s := range []string{"http://github.com/o/r/pull/12", "https://gitlab.com/o/r/pull/12", "https://github.com/o/r/issues/12", "https://github.com/o/r/pull/0", "https://github.com/o/pull/12", "o/r#12", "https://github.com/o/r/pull/99999999999999999999",
+		"https://github.com/../r/pull/12", "https://github.com/o/./pull/12", "https://github.com/./../pull/12"} {
 		_, _, _, err := parsePRURL(s)
 		if r, ok := refusal.As(err); !ok || r.Code != refusal.PR || r.Fix != prURLFix {
 			t.Errorf("parsePRURL(%q) = %v, want a pr refusal", s, err)

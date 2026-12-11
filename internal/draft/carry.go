@@ -36,8 +36,10 @@ func Carry(d *Draft, oldDiff, newDiff *diff.Diff) Carried {
 	same := newDiff.SameChanges(oldDiff)
 	carried.Same = same
 	if !same {
-		// The agent's verdict judged a change that is no longer the whole of this one, such as a file added since.
-		d.Verdict = ""
+		// The verdict, the risk and the assessments of earlier findings each judged a change that is no longer the
+		// whole of this one, such as a file added since, or a fix the rewrite dropped.
+		d.Verdict, d.Risk, d.HumanRiskReason = "", nil, ""
+		d.Assessments, d.AssessedAgainst = nil, nil
 	}
 	for i := range d.Findings {
 		f := &d.Findings[i]

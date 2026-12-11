@@ -541,6 +541,10 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 	if err != nil {
 		return captured{}, leftRefs(fmt.Errorf("encode draft: %w", err))
 	}
+	// A canceled carry may have read reviews and comments as missing rather than failed, so it stops before the round.
+	if err := ctx.Err(); err != nil {
+		return captured{}, leftRefs(fmt.Errorf("capture canceled before round %d was created: %w", ref.Round, err))
+	}
 	dir := run.RunDir(root, owner, repo, number, ref.Round)
 	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again, req.staged); err != nil {
 		return captured{}, leftRefs(err)

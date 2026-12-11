@@ -74,7 +74,8 @@ func (m *Model) cancelCarry() {
 // carryFinished shows the carried round, or the refusal over the round review was on.
 func (m *Model) carryFinished(msg carryDone) tea.Cmd {
 	m.carrying, m.view = false, viewList
-	if msg.err != nil && m.carryCanceled {
+	// Only the cancel itself reads as one; any other failure after ctrl+c still ends review or shows its refusal.
+	if errors.Is(msg.err, context.Canceled) {
 		m.say(style.Dim, strings.TrimSpace(m.glyphs.Canceled+" carry canceled; nothing changed"))
 		changed, err := m.reload()
 		if changed != "" {

@@ -137,6 +137,8 @@ type heldRound struct {
 	dir     string
 	ref     run.Ref
 	session *run.Session
+	// probeErr is why a probe failed, after which the session may be lost and review ends.
+	probeErr error
 }
 
 func (h *heldRound) release() error {
@@ -176,6 +178,13 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 			if session != nil {
 				_ = session.Release()
 			}
+			switch {
+			case h.probeErr != nil:
+				// Not a refusal and not a cancel, so review ends rather than going on without the session handoff sees.
+				return tui.Carried{}, fmt.Errorf("the review session on %s may be lost: %w", h.dir, h.probeErr)
+			case ctx.Err() != nil:
+				return tui.Carried{}, fmt.Errorf("carry canceled: %w", ctx.Err())
+			}
 			return tui.Carried{}, windowFix(err, target.ClonePath)
 		}
 		if err := h.release(); err != nil {
@@ -194,6 +203,7 @@ func (h *heldRound) probe(dir string) (bool, error) {
 		return false, errors.Join(fmt.Errorf("the carry probed %s, not the round review is on, %s", dir, h.dir), err)
 	}
 	alone, err := h.session.Alone()
+	h.probeErr = err
 	return !alone, err
 }
 

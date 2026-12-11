@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/secondshift-labs/loupe/internal/gitenv"
@@ -37,6 +38,13 @@ const fetchWaitDelay = 2 * time.Second
 func runContext(ctx context.Context, clone string, env []string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", clone}, args...)...)
 	cmd.WaitDelay = fetchWaitDelay
+	if ctx.Done() != nil {
+		// A cancel kills git's transport, such as ssh, with it: git runs in its own process group, which the cancel
+		// kills whole. Only a cancelable context does this, since a group of its own also keeps the terminal's ctrl+c
+		// from reaching git when the command line is killed.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	}
 	cmd.Env = env
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -558,5 +560,36 @@ func TestCaptureCarryFromTheWindowKeepsToWhatItOffered(t *testing.T) {
 	}
 	if _, statErr := os.Stat(run.RunDir(f.home, "o", "r", 7, 3)); !os.IsNotExist(statErr) {
 		t.Errorf("round 3 exists: %v", statErr)
+	}
+}
+
+// cancelOnReviews cancels the capture as it reads the reviews, where a failed read counts as no earlier round.
+type cancelOnReviews struct {
+	github.Client
+	cancel context.CancelFunc
+}
+
+func (c cancelOnReviews) ListReviews(ctx context.Context, owner, repo string, number int) ([]github.Review, error) {
+	c.cancel()
+	return nil, ctx.Err()
+}
+
+// A carry the window canceled after its fetch stops before the round, though its reads of reviews and comments only
+// came back empty (specs/067-review-carry-prompt).
+func TestCaptureCarryCanceledCreatesNoRound(t *testing.T) {
+	f := newPRFixture(t)
+	decidedRound(t, f)
+	rebase(t, f)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+	client := cancelOnReviews{Client: f.gh.Client(t), cancel: cancel}
+	deps.GitHub = func() (github.Client, error) { return client, nil }
+	_, err := capturePR(ctx, deps, captureRequest{url: "https://github.com/o/r/pull/7", carry: true, repo: f.repo.Dir, from: 1, head: f.repo.HeadSHA()})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("capture after a cancel: %v; want it canceled", err)
+	}
+	if _, statErr := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(statErr) {
+		t.Errorf("round 2 exists after a canceled carry: %v", statErr)
 	}
 }

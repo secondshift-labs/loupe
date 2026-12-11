@@ -174,6 +174,7 @@ Amended on 2026-12-11. The first version let an agent's next `summary` call repl
 ### Relationship to earlier specifications
 
 - It narrows `specs/060-review-metadata` FR-016: an agent call sets the risk only while the risk holds no human reason.
+- It narrows `specs/060-review-metadata` FR-021: when publish's recheck refuses a risk that holds the human's reason, as a draft edited by hand can, the fix is `loupe summary --by human --from -`, because an agent call would keep that risk.
 - It adds `riskKept` to the `loupe summary` result in `specs/001-loupe-v1/contracts/cli.md`, `loupe summary --help` and the `human-review` skill. It removes and renames nothing.
 - The draft, its schema, `loupe show --json`, the published review and the review window do not change.
 

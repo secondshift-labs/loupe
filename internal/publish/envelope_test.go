@@ -395,6 +395,16 @@ func TestBuildRechecksTheContext(t *testing.T) {
 	}
 }
 
+// An agent call keeps a risk that holds the human's reason, so only the human's own call can repair it.
+func TestBuildRecheckSendsTheHumansRiskToAHumanCall(t *testing.T) {
+	d := readyDraft()
+	d.Risk, d.HumanRiskReason = &draft.Risk{Tier: "<b>", Reasons: []string{"mine"}}, "mine"
+	_, err := Build(buildInput(fixtureTarget(), d, "comment", "none", false))
+	if r, ok := refusal.As(err); !ok || r.Fix != "loupe summary --by human --from -" {
+		t.Fatalf("got %v, want a refusal whose fix is loupe summary --by human --from -", err)
+	}
+}
+
 func TestBuildRefusesBodyOverLimit(t *testing.T) {
 	d := readyDraft()
 	long := strings.Repeat(strings.Repeat("a", 99)+"\n", 600)

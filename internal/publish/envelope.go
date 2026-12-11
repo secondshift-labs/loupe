@@ -116,7 +116,11 @@ func Build(in BuildInput) (Envelope, error) {
 	if err != nil {
 		return Envelope{}, err
 	}
-	risk, err := draft.CheckRisk(d.Risk, "loupe summary --from -")
+	riskFix := "loupe summary --from -"
+	if draft.KeepsRisk(d, draft.ByAgent) {
+		riskFix = "loupe summary --by human --from -"
+	}
+	risk, err := draft.CheckRisk(d.Risk, riskFix)
 	if err != nil {
 		return Envelope{}, err
 	}

@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.29.0](https://github.com/secondshift-labs/loupe/compare/v0.28.1...v0.29.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **draft:** `loupe summary` refuses `risk.tier` `"not-high"`. A reviewer MUST send `"low"` instead.
+
+### Features
+
+* **capture:** carry decisions across a rewritten head ([#183](https://github.com/secondshift-labs/loupe/issues/183)) ([2793ca1](https://github.com/secondshift-labs/loupe/commit/2793ca16bb6d48694707adde4c867afc0fcfbd7e))
+* **draft:** keep the risk the human set from an agent's summary call ([#187](https://github.com/secondshift-labs/loupe/issues/187)) ([3ca19f0](https://github.com/secondshift-labs/loupe/commit/3ca19f0f7c303a07acb65721259166bd4ecf8aee))
+* **draft:** replace not-high with the low and medium risk tiers ([#182](https://github.com/secondshift-labs/loupe/issues/182)) ([ece6730](https://github.com/secondshift-labs/loupe/commit/ece6730bd6cc8f5cda3bb9a7fdc220a50060e073))
+* **review:** close the published screen after a countdown ([#177](https://github.com/secondshift-labs/loupe/issues/177)) ([3fff1c8](https://github.com/secondshift-labs/loupe/commit/3fff1c865e58c7470012d9f2db67bb1904d55946))
+* **tui:** edit the risk verdict in loupe review ([#181](https://github.com/secondshift-labs/loupe/issues/181)) ([a78cb14](https://github.com/secondshift-labs/loupe/commit/a78cb14d0668d5a97462bba6853d1e3d4a543c6b))
+
+
+### Bug Fixes
+
+* address the first round of deep review findings ([#184](https://github.com/secondshift-labs/loupe/issues/184)) ([95829a7](https://github.com/secondshift-labs/loupe/commit/95829a750ceb7e0edde3e8f0d1d6b192c3bcd102))
+* **deps:** bump Go to 1.27.5 and x/net to v0.64.0 ([#186](https://github.com/secondshift-labs/loupe/issues/186)) ([036f66f](https://github.com/secondshift-labs/loupe/commit/036f66fce6df14ee2a0de3cbf7e3a29797584c5f))
+
 ## [0.28.1](https://github.com/secondshift-labs/loupe/compare/v0.28.0...v0.28.1) (2026-12-08)
 
 

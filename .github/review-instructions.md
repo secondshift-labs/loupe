@@ -12,7 +12,7 @@ The **Core Principles** bind the code under review, and so does **Boundaries** �
 
 Its *process* rules describe no code at all, and a diff MUST NOT be reported as violating them: that `mise run check` passes, the Conventional Commits format, that no push, release, GitHub review or pull request may be created without an explicit request, or that a live run must target a pull request the user names. Those constrain a person or an agent working in a session. In particular the live-run rule says nothing about what this repository's own CI may trigger on.
 
-You MUST read `review/head/.specify/memory/constitution.md` in full every round. It is short. When the diff edits it, the edit is itself under review, and it MUST carry what Governance asks: a note of what changed and why, and the right kind of version bump. When the diff also adds or edits a spec whose Clarifications record the owner approving that amendment, the amended text binds the rest of the diff, since the owner has ruled on it and a finding against the old text would only repeat the ruling. Otherwise the text before the edit binds this review, so a change cannot license itself. Reconstruct that text from the head copy and `review/pr.diff`: in each hunk that touches the constitution, drop the `+` lines and restore the `-` lines. The default-branch copy is not an option, because it sits outside `review/`, where the base prompt forbids hidden directories as context. The constitution's seven Core Principles outrank every other document that binds the code under review. A **verified** change that departs from one of them is a finding even if another document permits it, and the principle SHOULD be named. Suspecting a departure you could not trace is a question, as it would be anywhere else. The ones most often at stake in a diff:
+You MUST read `review/.specify/memory/constitution.md` in full every round. It is short. When the diff edits it, the edit is itself under review, and it MUST carry what Governance asks: a note of what changed and why, and the right kind of version bump. When the diff also adds or edits a spec whose Clarifications record the owner approving that amendment, the amended text binds the rest of the diff, since the owner has ruled on it and a finding against the old text would only repeat the ruling. Otherwise the text before the edit binds this review, so a change cannot license itself. Reconstruct that text from the head copy and `review/pr.diff`: in each hunk that touches the constitution, drop the `+` lines and restore the `-` lines. The default-branch copy is not an option, because it sits outside `review/`, where the base prompt forbids hidden directories as context. The constitution's seven Core Principles outrank every other document that binds the code under review. A **verified** change that departs from one of them is a finding even if another document permits it, and the principle SHOULD be named. Suspecting a departure you could not trace is a question, as it would be anywhere else. The ones most often at stake in a diff:
 
 - **II. Nothing posts unread under a human's name.** Every finding reaching GitHub under a human's identity was individually accepted by that human. An unattended publication MAY skip that only with a GitHub App installation token, and it MUST post a COMMENT review marked unattended.
 - **III. Local files, no service.** No daemon, no database, no network beyond Git and the GitHub API.
@@ -24,16 +24,16 @@ You MUST read `review/head/.specify/memory/constitution.md` in full every round.
 
 A change that alters behavior any of these documents promises, without a matching change to the document that promises it, is a finding. A refactor that preserves the promised behavior exactly is not, however much it churns:
 
-- `review/head/specs/001-loupe-v1/contracts/cli.md` — the `--json` result envelopes, the refusal codes and the exit codes (0 success, 1 refusal, 2 usage).
-- `review/head/docs/comment-format.md` — the published review format, shared with humans reading GitHub. The constitution says changing it requires a spec amendment under `specs/`.
-- `review/head/docs/tui-design.md` — how the review window draws a finding and its header: section shape, tones, boxes, order and header anatomy. A screen that styles a heading, bar or pane title inline instead of through `internal/style` breaks it.
+- `review/specs/001-loupe-v1/contracts/cli.md` — the `--json` result envelopes, the refusal codes and the exit codes (0 success, 1 refusal, 2 usage).
+- `review/docs/comment-format.md` — the published review format, shared with humans reading GitHub. The constitution says changing it requires a spec amendment under `specs/`.
+- `review/docs/tui-design.md` — how the review window draws a finding and its header: section shape, tones, boxes, order and header anatomy. A screen that styles a heading, bar or pane title inline instead of through `internal/style` breaks it.
 - The `error: <message>` and `fix: <fix>` stderr shape under `NO_COLOR`.
 
 A run's on-disk layout under `LOUPE_HOME` is documented but is **not** a contract; reaching into it from outside loupe is the finding, not depending on it from inside `internal/run`.
 
 ## User-facing docs
 
-A change that adds or alters behavior a user sees, without a matching change where `review/head/README.md` or `review/head/docs/` describes that behavior, is a finding. Name the file and the sentence that is now stale. Tests already pin the command, environment and key tables in `docs/review-workflow.md` and every relative Markdown link, so a finding about those is noise.
+A change that adds or alters behavior a user sees, without a matching change where `review/README.md` or `review/docs/` describes that behavior, is a finding. Name the file and the sentence that is now stale. Tests already pin the command, environment and key tables in `docs/review-workflow.md` and every relative Markdown link, so a finding about those is noise.
 
 ## When the change carries a spec
 
@@ -41,8 +41,8 @@ When the diff adds or edits a spec under `specs/NNN-topic/` and also changes cod
 
 ## Goldens and fixtures
 
-`review/head/testdata/golden/` is regenerated deliberately with `-update`. A changed golden is not a finding by itself. A golden that changed while no code path that renders it did, or a code change whose golden did not move with it, is.
+`review/testdata/golden/` is regenerated deliberately with `-update`. A changed golden is not a finding by itself. A golden that changed while no code path that renders it did, or a code change whose golden did not move with it, is.
 
 ## Test rules the repository enforces
 
-Tests MUST NOT use a pseudo-terminal, reach a network host, or call `CreateReview` outside `internal/publish`. `review/head/scripts/check-tests.sh` enforces that mechanically by grepping tracked test files, but the rule is the contract and the grep is only its enforcement. A test that reaches for any of the three is therefore a finding even when it evades the script's current spellings.
+Tests MUST NOT use a pseudo-terminal, reach a network host, or call `CreateReview` outside `internal/publish`. `review/scripts/check-tests.sh` enforces that mechanically by grepping tracked test files, but the rule is the contract and the grep is only its enforcement. A test that reaches for any of the three is therefore a finding even when it evades the script's current spellings.

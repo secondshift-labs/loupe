@@ -163,7 +163,11 @@ fi
 
 rm -rf review
 mkdir review
-git archive "$head" | tar -x -C review
+# Through a file, since sh has no pipefail: in a pipe into tar, a failed archive would leave review/ empty and exit 0.
+archive="$RUNNER_TEMP/loupe-head.tar"
+git archive --format=tar -o "$archive" "$head"
+tar -x -C review -f "$archive"
+rm -f "$archive"
 # Written after the archive and with its symlinks gone, so a file in the pull request can neither stand in for the
 # files below nor redirect a write out of review/.
 find review -type l -exec rm -f {} +

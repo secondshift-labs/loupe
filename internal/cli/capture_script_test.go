@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/secondshift-labs/loupe/internal/gitenv"
 	"github.com/secondshift-labs/loupe/internal/github"
 	"github.com/secondshift-labs/loupe/internal/testutil/fakegh"
+	"github.com/secondshift-labs/loupe/internal/testutil/gitfail"
 	"github.com/secondshift-labs/loupe/internal/testutil/gitrepo"
 )
 
@@ -459,5 +461,32 @@ func TestCaptureScriptRefusesABadPullRequestNumber(t *testing.T) {
 	}
 	if f.captured() || readOptional(t, f.output) != "" {
 		t.Error("a bad number MUST stop the script before it captures or sets an output")
+	}
+}
+
+// sh has no pipefail, so a pipe from git archive into tar hides a failed archive behind tar's success.
+func TestCaptureScriptFailsWhenTheArchiveFails(t *testing.T) {
+	gitfail.WhenArg(t, "archive", 2)
+	f := newCaptureFixture(t)
+	if stdout, stderr, err := f.run(t); err == nil {
+		t.Fatalf("capture.sh succeeded with a failed archive\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+	}
+}
+
+// Capture extracts the head into review/, so each path that the reviewer's instructions name under review/ MUST be a
+// file at the head, apart from the files capture writes beside it.
+func TestReviewInstructionsNameFilesACaptureHolds(t *testing.T) {
+	root := repoRoot(t)
+	named := regexp.MustCompile("`review/([^`]+)`").FindAllStringSubmatch(mustRead(t, filepath.Join(root, ".github", "review-instructions.md")), -1)
+	if len(named) == 0 {
+		t.Fatal("the instructions name no path under review/")
+	}
+	for _, m := range named {
+		if m[1] == "pr.diff" || m[1] == "checks.json" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, m[1])); err != nil {
+			t.Errorf("review/%s is not in a capture: %v", m[1], err)
+		}
 	}
 }

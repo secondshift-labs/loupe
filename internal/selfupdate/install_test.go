@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -1039,24 +1040,38 @@ func TestExec(t *testing.T) {
 }
 
 // A child that a killed program left behind can hold its output open, and a run waits for that output, so a deadline
-// ends a hung update only when the run stops waiting soon after the kill.
+// ends a hung update only when the run stops waiting soon after the kill. The deadline also ends that child, or it
+// would still run once the install lock is released.
 func TestARunEndsSoonAfterItsDeadline(t *testing.T) {
-	for name, run := range map[string]func(ctx context.Context) error{
-		"Exec": func(ctx context.Context) error { return Exec(ctx, "sh", "-c", "sleep 15 & wait").Err },
-		"RunScript": func(ctx context.Context) error {
-			return RunScript(ctx, []byte("sleep 15 &\nwait\n"), "0.22.0", "loupe update", io.Discard)
+	for name, run := range map[string]func(ctx context.Context, pidFile string) error{
+		"Exec": func(ctx context.Context, pidFile string) error {
+			return Exec(ctx, "sh", "-c", "sleep 15 & echo $! > '"+pidFile+"'; wait").Err
+		},
+		"RunScript": func(ctx context.Context, pidFile string) error {
+			return RunScript(ctx, []byte("sleep 15 &\necho $! > '"+pidFile+"'\nwait\n"), "0.22.0", "loupe update", io.Discard)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			pidFile := filepath.Join(t.TempDir(), "pid")
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 			defer cancel()
 			started := time.Now()
-			if err := run(ctx); err == nil {
+			if err := run(ctx, pidFile); err == nil {
 				t.Error("a run that its deadline stopped reported no error")
 			}
 			if took := time.Since(started); took > 10*time.Second {
 				t.Errorf("the run returned %s after its deadline", took)
+			}
+			pid, err := strconv.Atoi(strings.TrimSpace(readFile(t, pidFile)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for gone := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
+				if time.Now().After(gone) {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+					t.Fatalf("the child %d still runs after the deadline ended its run", pid)
+				}
 			}
 		})
 	}

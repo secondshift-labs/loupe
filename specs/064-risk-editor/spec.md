@@ -129,7 +129,7 @@ After the human's edit, gadfly runs `loupe summary` again and sends back the ris
 - **FR-011**: The editor MUST meet the width tiers, `NO_COLOR` and monochrome rules of `docs/tui-design.md` and `specs/038-review-visual-design/contracts/layout.md`, and MUST work by keyboard alone.
 - **FR-012**: `docs/tui-design.md`, the summary pane of `specs/038-review-visual-design/contracts/layout.md` and the draft row of `docs/versioning.md` MUST describe the change.
 - **FR-013**: Tests MUST use local Git repositories, the fake GitHub and injected terminal input (Principle VII).
-- **FR-014**: While the risk holds the human's reason, an agent `summary` call MUST leave the risk and the mark as they are, whatever risk it sends, and MUST still refuse a risk that fails the checks of FR-005. It MUST set the summary, the verdict and the lenses as before. Its result MUST carry `riskKept: true`, and every other `summary` result MUST carry `riskKept: false`. A `--by human` call MUST NOT keep it (amended 2026-12-11).
+- **FR-014**: While the risk holds the human's reason, an agent `summary` call MUST leave the risk and the mark as they are, whatever risk it sends, and MUST still refuse a risk that fails the checks of FR-005. It MUST set the summary, the verdict and the lenses as before. Its result MUST carry `riskKept: true`, and every other `summary` result MUST carry `riskKept: false`. A `--by human` call MAY still replace or clear the risk, as `specs/060-review-metadata` FR-016 allows (amended 2026-12-11).
 
 ### Key Entities
 

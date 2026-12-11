@@ -189,7 +189,7 @@ func TestUpdateRunsTheScriptInsideTheArchive(t *testing.T) {
 }
 
 // A current loupe in a directory the user cannot write, as with sudo into /usr/local/bin, is refused before update
-// takes the lock beside the binary, so that lock never turns the refusal into an error about a lock file.
+// takes either install lock, so the lock beside the binary never turns the refusal into an error about a lock file.
 func TestUpdateRefusesAnUnwritableDirectoryBeforeAnyLock(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
@@ -206,8 +206,10 @@ func TestUpdateRefusesAnUnwritableDirectoryBeforeAnyLock(t *testing.T) {
 	if code != 1 || e["code"] != string(refusal.UpdateUnsupported) || details["reason"] != "not-writable" {
 		t.Fatalf("exit %d, error %v; want the not-writable refusal", code, e)
 	}
-	if _, err := os.Stat(filepath.Join(f.dir, "loupe.lock")); !os.IsNotExist(err) {
-		t.Errorf("update reached the lock beside the binary: %v", err)
+	for _, lock := range []string{filepath.Join(f.dir, "loupe.lock"), filepath.Join(f.deps.Getenv("LOUPE_HOME"), "update-install.lock")} {
+		if _, err := os.Stat(lock); !os.IsNotExist(err) {
+			t.Errorf("update reached %s: %v", lock, err)
+		}
 	}
 }
 

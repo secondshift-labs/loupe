@@ -56,8 +56,6 @@ func TestChangedRefusesWhenItCannotMakeATemporaryIndex(t *testing.T) {
 
 func TestLocateReturnsAGitFailure(t *testing.T) {
 	for _, tc := range []struct{ name, pattern string }{
-		// Only "not a git repository" means outside Git: a missing git or a safe.directory refusal keeps its message.
-		{"find the repository", "--git-common-dir"},
 		{"read the origin", "remote.origin.url"},
 		{"read the branch", "symbolic-ref"},
 	} {
@@ -108,5 +106,24 @@ func TestWithOutlineAndOutlineReturnTheReadFailure(t *testing.T) {
 	}
 	if _, err := Outline(parsed, func(string) ([]byte, error) { return nil, boom }); !errors.Is(err, boom) {
 		t.Fatalf("Outline got %v", err)
+	}
+}
+
+// Only "not a git repository" means outside Git. Any other failure to find the repository, such as a missing git or a
+// safe.directory refusal, leaves --files and --no-files, which need no Git, as they were, and --changed names git's
+// own words rather than "not in a Git worktree".
+func TestLocateKeepsAGitFailureForTheChangedForm(t *testing.T) {
+	dir := plainRepo(t, "work")
+	gitfail.WhenContains(t, "--git-common-dir")
+	place, err := Locate(dir)
+	if err != nil || place.InGit || place.GitErr == nil || !strings.Contains(place.GitErr.Error(), "injected failure") {
+		t.Fatalf("Locate = %+v, %v; want a place outside Git that keeps git's failure", place, err)
+	}
+	if _, err := Capture(Request{Form: FormNoFiles, WorkDir: dir}); err != nil {
+		t.Fatalf("a --no-files capture failed on git: %v", err)
+	}
+	_, err = Capture(Request{Form: FormChanged, WorkDir: dir})
+	if r, ok := refusal.As(err); !ok || r.Code != refusal.Usage || !strings.Contains(r.Message, "injected failure") || r.Fix == "" {
+		t.Fatalf("Capture --changed = %v, want a usage refusal that names git's failure", err)
 	}
 }

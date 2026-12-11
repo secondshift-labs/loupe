@@ -19,6 +19,10 @@ const submoduleMode = "160000"
 // change into a temporary index that loupe owns, so the user's index, refs and working files are never touched.
 func captureChanged(c Captured, req Request, place Place) (Captured, error) {
 	changedFix := "run loupe capture --changed inside a Git worktree, or capture the files with --files <path>"
+	if place.GitErr != nil {
+		return Captured{}, refusal.New(refusal.Usage, fmt.Sprintf("--changed needs a Git worktree, and git could not read %s: %v", req.WorkDir, place.GitErr),
+			"fix what git reports, such as a missing git or a directory safe.directory does not allow, or capture the files with --files <path>")
+	}
 	if !place.InGit {
 		return Captured{}, refusal.New(refusal.Usage, fmt.Sprintf("--changed needs a Git worktree, and %s is not in one", req.WorkDir), changedFix)
 	}

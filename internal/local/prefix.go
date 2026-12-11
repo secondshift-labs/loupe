@@ -20,6 +20,9 @@ type Place struct {
 	// Branch is the current branch, empty on a detached HEAD.
 	Branch string
 	InGit  bool
+	// GitErr is why git could not say whether the working directory is in a repository, such as a missing git or a
+	// safe.directory refusal, or nil when git answered. Only --changed needs the answer.
+	GitErr error
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
@@ -28,11 +31,11 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 func Locate(workdir string) (Place, error) {
 	common, err := gitx.CommonDir(workdir)
 	if err != nil {
-		// Only git's own answer means outside Git. A missing git or a safe.directory refusal keeps its message.
+		// Only git's own answer means outside Git. Any other failure is kept for --changed, which needs Git.
 		if strings.Contains(err.Error(), "not a git repository") {
 			return Place{Root: workdir}, nil
 		}
-		return Place{}, err
+		return Place{Root: workdir, GitErr: err}, nil
 	}
 	p := Place{Root: workdir, InGit: true}
 	if top, err := gitx.Toplevel(workdir); err == nil {

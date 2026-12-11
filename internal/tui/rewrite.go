@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/secondshift-labs/loupe/internal/draft"
+	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/style"
 )
 
@@ -221,8 +222,8 @@ func (m *Model) saveRewrite() tea.Cmd {
 		return m.fail(err)
 	}
 	if !recorded {
-		if rest, stale := strings.CutPrefix(m.notice, staleNotice); stale {
-			m.notice = fmt.Sprintf("the agent changed %s since it was displayed; nothing was saved and your text is kept", id) + rest
+		if m.refused == refusal.Version {
+			m.notice = joinNotice(fmt.Sprintf("the agent changed %s since it was displayed; nothing was saved and your text is kept", id), m.refusedElsewhere)
 		}
 		err := m.refreshDetail()
 		if f, i := m.openedFinding(); i >= 0 {

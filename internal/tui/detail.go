@@ -16,6 +16,7 @@ import (
 
 	"github.com/secondshift-labs/loupe/internal/diff"
 	"github.com/secondshift-labs/loupe/internal/draft"
+	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/render"
 	"github.com/secondshift-labs/loupe/internal/style"
 )
@@ -834,7 +835,7 @@ func (m *Model) decideWithNote(kind noteKind, text string) tea.Cmd {
 	}
 	refused, refusedKind := m.notice, m.noticeKind
 	var open tea.Cmd
-	if f, _ := m.openedFinding(); kind == noteAccept && len(f.Options) > 0 && strings.Contains(refused, staleNotice) {
+	if f, _ := m.openedFinding(); kind == noteAccept && len(f.Options) > 0 && m.refused == refusal.Version {
 		// The finding changed while the note was typed: a held pick named an option as it was shown, and a finding that
 		// gained options needs a pick, so the human picks from the options as they are now. Any other refusal is about
 		// the note's words, so the note opens again with its pick.

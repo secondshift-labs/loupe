@@ -196,6 +196,10 @@ type Model struct {
 	polling bool
 	// elsewhere names what an outside process changed in other findings, found when a decision is recorded.
 	elsewhere string
+	// refused is the code of the refusal that kept the last decision from being recorded, and refusedElsewhere what
+	// its notice named besides, so a caller can tell a stale finding by its code rather than by the notice's words.
+	refused          refusal.Code
+	refusedElsewhere string
 	// pollSkipped is true when a tick found the human writing or confirming; the draft is re-read as they leave.
 	pollSkipped bool
 	// published is the URL of the review this program sent. browsing is set while the opener runs, for the view in
@@ -726,13 +730,14 @@ func (m *Model) setDraftKeepingCursor(d *draft.Draft) {
 // in m.elsewhere for the caller's notice.
 func (m *Model) Decide(findingID string, fn func(*draft.Draft) error) (bool, error) {
 	displayed := m.draft
-	d, notice, err := decide(m.cfg.Dir, displayed, findingID, m.cfg.Getenv, fn)
+	d, notice, code, err := decide(m.cfg.Dir, displayed, findingID, m.cfg.Getenv, fn)
 	if err != nil {
 		return false, err
 	}
 	m.elsewhere = ""
 	m.setDraft(d)
 	m.elsewhere = elsewhereNotice(displayed, d, findingID)
+	m.refused, m.refusedElsewhere = code, m.elsewhere
 	if notice == "" {
 		return true, nil
 	}
@@ -758,11 +763,12 @@ func (m *Model) sayDecided(text string) {
 }
 
 // decide refuses a decision as stale only when its own finding changed since displayed, so the agent writing
-// elsewhere never refuses it. It returns the draft to display next and, when nothing was recorded, the notice.
-func decide(dir string, displayed *draft.Draft, findingID string, getenv func(string) string, fn func(*draft.Draft) error) (*draft.Draft, string, error) {
+// elsewhere never refuses it. It returns the draft to display next and, when nothing was recorded, the notice and
+// the refusal's code.
+func decide(dir string, displayed *draft.Draft, findingID string, getenv func(string) string, fn func(*draft.Draft) error) (*draft.Draft, string, refusal.Code, error) {
 	shown, err := draft.FindingState(displayed, findingID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	d, err := draft.Mutate(dir, "review", nil, getenv, func(d *draft.Draft) error {
 		stored, err := draft.FindingState(d, findingID)
@@ -775,20 +781,20 @@ func decide(dir string, displayed *draft.Draft, findingID string, getenv func(st
 		return fn(d)
 	})
 	if err == nil {
-		return d, "", nil
+		return d, "", "", nil
 	}
 	r, ok := refusal.As(err)
 	if !ok {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	reloaded, loadErr := draft.Load(dir)
 	if loadErr != nil {
-		return nil, "", loadErr
+		return nil, "", "", loadErr
 	}
 	if r.Code == refusal.Version {
-		return reloaded, staleNotice, nil
+		return reloaded, staleNotice, r.Code, nil
 	}
-	return reloaded, refusalNotice(r), nil
+	return reloaded, refusalNotice(r), r.Code, nil
 }
 
 // fill sets a viewport's content and pulls its offset back to the last full page. SetContent clamps only an offset

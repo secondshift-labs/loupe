@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/secondshift-labs/loupe/internal/refusal"
@@ -64,11 +65,29 @@ type Ran struct {
 	Err            error
 }
 
+// waitDelay is how long a run waits, once its context has ended and the program is killed, for children the program
+// left behind to close its output. Without it, a child that hangs holds the run, and the install lock, past any
+// deadline.
+const waitDelay = 2 * time.Second
+
+// bound makes a run under a deadline lead its own process group, which the deadline kills whole, so no child it
+// started outlives the install lock. A run with no deadline, a person's update, stays in the terminal's group, where
+// Ctrl-C reaches every process it started.
+func bound(ctx context.Context, c *exec.Cmd) {
+	c.WaitDelay = waitDelay
+	if _, ok := ctx.Deadline(); !ok {
+		return
+	}
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+}
+
 // Exec runs a command in this process's environment.
 func Exec(ctx context.Context, name string, args ...string) Ran {
 	var stdout, stderr bytes.Buffer
 	c := exec.CommandContext(ctx, name, args...)
 	c.Stdout, c.Stderr = &stdout, &stderr
+	bound(ctx, c)
 	err := c.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.Exited() {

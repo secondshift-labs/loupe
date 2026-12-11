@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -452,8 +453,31 @@ func TestKeysWhilePublishingDoNothing(t *testing.T) {
 	}
 }
 
+// The start screen takes enter, l and ctrl+r, so its help names those and none of the list's keys. Help says where q
+// does not quit: the publish steps keep their keys, and a local run has none.
+func TestHelpNamesOnlyKeysThatWork(t *testing.T) {
+	m, _ := applyModel(t, "Claude")
+	if m.view != viewStart {
+		t.Fatalf("an apply run opened on view %v", m.view)
+	}
+	var keys []string
+	for _, k := range m.helpCurrent().keys {
+		keys = append(keys, k.Keys)
+	}
+	if want := []string{"enter", "l", "ctrl+r"}; !slices.Equal(keys, want) {
+		t.Errorf("the start screen's help names %q, want %q", keys, want)
+	}
+	if lines := strings.Join(m.helpLines(), "\n"); strings.Contains(lines, "publish steps") {
+		t.Errorf("a local run's help names publish steps:\n%s", lines)
+	}
+	pr := newModel(t, readyFixture(t, "", ""))
+	if lines := strings.Join(pr.helpLines(), "\n"); !strings.Contains(lines, "quit, except in the publish steps") {
+		t.Errorf("help says that q quits in the publish steps:\n%s", lines)
+	}
+}
+
 // Help opens over every view that takes keys, leads with that view's keys, and leaves the view's own footer to the
-// overlay's. A view with no keys of its own, the start screen, leads with the list's.
+// overlay's.
 func TestHelpOpensOverEveryView(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -479,7 +503,7 @@ func TestHelpOpensOverEveryView(t *testing.T) {
 		{"start", func(t *testing.T) *Model {
 			m, _ := applyModel(t, "Claude")
 			return m
-		}, "Finding list"},
+		}, "Start"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := c.show(t)

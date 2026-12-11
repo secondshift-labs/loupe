@@ -442,6 +442,39 @@ func TestStageWorktreeKeepsAPathWithANewline(t *testing.T) {
 	}
 }
 
+// hash-object --stdin-paths reads a line that starts with a quote as a C-quoted path, so such a path is hashed on its
+// own: "abc" would otherwise hash abc, and "lone would fail as badly quoted.
+func TestStageWorktreeKeepsAPathThatStartsWithAQuote(t *testing.T) {
+	w := newWorkTree(t)
+	writeFile(t, filepath.Join(w.repo.Dir, "abc"), "plain\n", 0o644)
+	writeFile(t, filepath.Join(w.repo.Dir, `"abc"`), "quoted\n", 0o644)
+	writeFile(t, filepath.Join(w.repo.Dir, `"lone`), "lone\n", 0o644)
+	tree, _ := captureTree(t, w.repo.Dir)
+	if want := addAllTree(t, w.repo.Dir); tree != want {
+		t.Fatalf("StageWorktree wrote %s, add -A writes %s:\n%s\n%s", tree, want,
+			runGit(t, w.repo.Dir, "ls-tree", "-r", tree), runGit(t, w.repo.Dir, "ls-tree", "-r", want))
+	}
+}
+
+// A temporary index written under the user's core.splitIndex leaves a sharedindex file in .git, where capture MAY write
+// only objects and its own refs.
+func TestStageWorktreeLeavesNoSharedIndex(t *testing.T) {
+	w := newWorkTree(t)
+	w.repo.Git("config", "core.splitIndex", "true")
+	before, err := filepath.Glob(filepath.Join(w.repo.Dir, ".git", "sharedindex.*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	captureTree(t, w.repo.Dir)
+	after, err := filepath.Glob(filepath.Join(w.repo.Dir, ".git", "sharedindex.*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(before, after) {
+		t.Fatalf("capture left %v in .git, which held %v", after, before)
+	}
+}
+
 // stageErr stages clone's working tree onto HEAD in a temporary index and returns StageWorktree's error.
 func stageErr(t *testing.T, clone string) error {
 	t.Helper()
@@ -617,8 +650,9 @@ func TestStageWorktreeKeepsAnUntouchedFilteredFile(t *testing.T) {
 	}
 }
 
-// An empty tree lists nothing, and a tracked file replaced by an embedded repository is listed twice, cached and as a
-// directory; each stages as git add -A does.
+// An empty tree lists nothing, a tracked file replaced by a directory of ignored files is listed as cached alone, and
+// a tracked file replaced by an embedded repository is listed twice, cached and as a directory; each stages as git
+// add -A does.
 func TestStageWorktreeMatchesAddAllOnEdgeTrees(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -627,6 +661,16 @@ func TestStageWorktreeMatchesAddAllOnEdgeTrees(t *testing.T) {
 		{"empty tree", func(t *testing.T, repo *gitrepo.Repo) {
 			repo.Git("rm", "-rq", ".")
 			repo.Git("commit", "-qm", "empty")
+		}},
+		{"file replaced by a directory of ignored files", func(t *testing.T, repo *gitrepo.Repo) {
+			writeFile(t, filepath.Join(repo.Dir, "sub"), "a file\n", 0o644)
+			repo.Git("add", "sub")
+			repo.Git("commit", "-qm", "sub")
+			if err := os.Remove(filepath.Join(repo.Dir, "sub")); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(repo.Dir, ".git/info/exclude"), "*.log\n", 0o644)
+			writeFile(t, filepath.Join(repo.Dir, "sub", "build.log"), "ignored\n", 0o644)
 		}},
 		{"file replaced by an embedded repository", func(t *testing.T, repo *gitrepo.Repo) {
 			writeFile(t, filepath.Join(repo.Dir, "sub"), "a file\n", 0o644)

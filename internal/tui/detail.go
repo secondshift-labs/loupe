@@ -16,6 +16,7 @@ import (
 
 	"github.com/secondshift-labs/loupe/internal/diff"
 	"github.com/secondshift-labs/loupe/internal/draft"
+	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/render"
 	"github.com/secondshift-labs/loupe/internal/style"
 )
@@ -33,6 +34,13 @@ func (m *Model) openedFinding() (draft.Finding, int) {
 		return draft.Finding{}, -1
 	}
 	return m.order[i], i
+}
+
+// findingRows is the detail pane's inner height under the finding's own footer. A composer or a notice comes and goes
+// without a refresh, so the pinned head and the code pane's window are both measured without one, and keep their size.
+func (m *Model) findingRows() int {
+	_, rows := style.PaneInner(0, m.bodyRows(len(m.keys(groupHints(m.detailHints())...))))
+	return rows
 }
 
 // refreshDetail rebuilds the finding's document from the current draft, so a reload shows the finding as it now is.
@@ -54,7 +62,7 @@ func (m *Model) refreshDetail() error {
 	}
 	head = append(head, m.metaLines(f, width)...)
 	m.detailHead = head
-	if _, rows := style.PaneInner(0, m.bodyRows(len(m.detailFooter()))); len(head) > rows/3 {
+	if len(head) > m.findingRows()/3 {
 		doc, m.detailHead = head, nil
 	}
 	sections, err := m.findingSections(f, width)
@@ -170,10 +178,7 @@ func (m *Model) codePane(location, heading string, lines []diff.ViewLine, width 
 	pane := style.Pane{Width: width, Titles: style.PaneTitles{TopLeft: title, TopRight: stat}}
 	// A tall location would push the proposed change off screen, so the pane shows a window of its code opened on the
 	// finding's first line, under the whole heading, and the whole-file view shows the rest.
-	// Measured against the finding's own footer, without a composer or notice, which come and go without a refresh,
-	// so the window keeps its size.
-	_, shown := style.PaneInner(0, m.bodyRows(len(m.keys(groupHints(m.detailHints())...))))
-	if limit := max(8, (shown-len(m.detailHead))/3); len(rows) > limit {
+	if limit := max(8, (m.findingRows()-len(m.detailHead))/3); len(rows) > limit {
 		anchor := 0
 		for i, l := range lines {
 			if l.Anchored {
@@ -830,7 +835,7 @@ func (m *Model) decideWithNote(kind noteKind, text string) tea.Cmd {
 	}
 	refused, refusedKind := m.notice, m.noticeKind
 	var open tea.Cmd
-	if f, _ := m.openedFinding(); kind == noteAccept && len(f.Options) > 0 && strings.Contains(refused, staleNotice) {
+	if f, _ := m.openedFinding(); kind == noteAccept && len(f.Options) > 0 && m.refused == refusal.Version {
 		// The finding changed while the note was typed: a held pick named an option as it was shown, and a finding that
 		// gained options needs a pick, so the human picks from the options as they are now. Any other refusal is about
 		// the note's words, so the note opens again with its pick.
@@ -848,7 +853,14 @@ func (m *Model) decideWithNote(kind noteKind, text string) tea.Cmd {
 }
 
 func (m *Model) typeNote(msg tea.Msg) tea.Cmd {
-	msg, count := normalizeInput(msg, " ")
+	// The footer offers ctrl+u as clear, where the input's own binding deletes only what is before the cursor.
+	if isClearKey(msg) {
+		m.note.Reset()
+		m.sizeNote(0)
+		return nil
+	}
+	// A note is one line, and a reason refuses a Unicode line break, so each reads as a space, as in the risk reason.
+	msg, count := normalizeInput(unicodeBreaks(msg), " ")
 	m.sizeNote(count + 1)
 	var cmd tea.Cmd
 	m.note, cmd = m.note.Update(msg)

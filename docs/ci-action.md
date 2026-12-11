@@ -51,7 +51,7 @@ Sticky finds the review to edit by the capture's `--source` name. Unattended `--
 
 A round is two jobs in your workflow file: a review job and a publish job. loupe supplies the parts around your agent. You supply the agent.
 
-- `secondshift-labs/loupe/ci/capture` runs first in the review job. It installs the loupe release that its own commit shipped, captures the pull request and lays out `review/` for the agent. It skips the round when the head is a fork or when the same source already reviewed the head.
+- `secondshift-labs/loupe/ci/capture` runs first in the review job. It installs the loupe release that its own commit shipped, captures the pull request and lays out `review/` for the agent. It skips the round when the head is a fork, or when a round that started on its own finds that the same source already reviewed the head. A round that someone asked for runs anyway.
 - Your agent runs next.
 - `secondshift-labs/loupe/ci/save` uploads the run for the publish job.
 - `secondshift-labs/loupe/.github/workflows/publish.yml` is a reusable workflow. It restores the run, checks it names this pull request and source, and publishes it unattended. It runs no step of yours.

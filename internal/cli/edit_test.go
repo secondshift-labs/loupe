@@ -103,6 +103,9 @@ func TestEditRefusals(t *testing.T) {
 		{"included in input", `{"included": false}`, []string{"edit", "f-001", "--from", "-"}, 1, "input"},
 		{"include with exclude", "", []string{"edit", "f-001", "--include", "--exclude"}, 2, "usage"},
 		{"clear-label with label", "", []string{"edit", "f-001", "--clear-label", "--label", "nit"}, 2, "usage"},
+		// Both flags act on their presence, so an explicit false would still withdraw or restore.
+		{"exclude set to false", "", []string{"edit", "f-001", "--exclude=false"}, 2, "usage"},
+		{"include set to false", "", []string{"edit", "f-001", "--include=false"}, 2, "usage"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -119,6 +122,16 @@ func TestEditRefusals(t *testing.T) {
 				t.Fatalf("draft.json changed (err %v)", err)
 			}
 		})
+	}
+}
+
+func TestEditNamesTheSameConflictEveryRun(t *testing.T) {
+	home, _ := sendBackRun(t)
+	for range 20 {
+		_, env, _ := execIn(t, home, "", "edit", "f-001", "--clear-label", "--label", "nit", "--clear-impact", "--impact", "x")
+		if msg := errorOf(env)["message"]; msg != "--clear-impact cannot be combined with --impact" {
+			t.Fatalf("message %v", msg)
+		}
 	}
 }
 

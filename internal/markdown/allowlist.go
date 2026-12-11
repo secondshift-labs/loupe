@@ -41,6 +41,9 @@ const (
 
 const maxBytes = 64 * 1024
 
+// lineEnds reads a line end as CommonMark does, at \n, \r\n or a lone \r. goldmark splits at \n alone.
+var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 // The renderer wraps a finding body in one more <details> than a summary, so a body gets one level less.
 const (
 	maxDepthBody    = 15
@@ -66,12 +69,16 @@ func Check(text string, kind Kind, fix string) error {
 		return s.refuse(ruleLimit, 1, fmt.Sprintf("it is %d bytes; at most %d bytes (64 KiB) are allowed", len(text), maxBytes))
 	}
 	// CommonMark ends a line at \n, \r\n or a lone \r; splitting on \n alone would hide a fence opened after a lone \r.
-	for i, line := range strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), "\n") {
+	text = lineEnds.Replace(text)
+	for i, line := range strings.Split(text, "\n") {
 		if err := s.line(i+1, line); err != nil {
 			return err
 		}
 	}
-	return s.end()
+	if err := s.end(); err != nil {
+		return err
+	}
+	return s.parsed(text)
 }
 
 func (k Kind) field() string {
@@ -362,19 +369,27 @@ func findHTML(text string) (string, bool) {
 		if text[i] != '<' {
 			continue
 		}
-		rest := text[i+1:]
-		switch {
-		case strings.HasPrefix(rest, "!--"):
-			return "HTML comments are not allowed", true
-		case strings.HasPrefix(rest, "![CDATA["):
-			return "CDATA sections are not allowed", true
-		case len(rest) > 1 && rest[0] == '!' && isLetter(rest[1]):
-			return "HTML declarations are not allowed", true
-		case strings.HasPrefix(rest, "?"):
-			return "processing instructions are not allowed", true
-		case isTag(rest):
-			return fmt.Sprintf("raw HTML %s is not allowed; only <details>, <details open>, <summary>, </summary> and </details>, each alone on its line", tagText(text[i:])), true
+		if reason, found := htmlAt(text[i:]); found {
+			return reason, true
 		}
+	}
+	return "", false
+}
+
+// htmlAt reports what the allowlist refuses in the HTML at the start of text, which MUST open with '<'.
+func htmlAt(text string) (string, bool) {
+	rest := text[1:]
+	switch {
+	case strings.HasPrefix(rest, "!--"):
+		return "HTML comments are not allowed", true
+	case strings.HasPrefix(rest, "![CDATA["):
+		return "CDATA sections are not allowed", true
+	case len(rest) > 1 && rest[0] == '!' && isLetter(rest[1]):
+		return "HTML declarations are not allowed", true
+	case strings.HasPrefix(rest, "?"):
+		return "processing instructions are not allowed", true
+	case isTag(rest):
+		return fmt.Sprintf("raw HTML %s is not allowed; only <details>, <details open>, <summary>, </summary> and </details>, each alone on its line", tagText(text)), true
 	}
 	return "", false
 }

@@ -122,6 +122,90 @@ func TestCIPiecesPinBySHA(t *testing.T) {
 	}
 }
 
+// The goreleaser and attest jobs hold keys that outlive the run, and a step that runs before the signing step can
+// still write GITHUB_ENV or GITHUB_PATH for it, so every action in them is pinned by commit.
+func TestSigningJobsPinEveryActionBySHA(t *testing.T) {
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []yaml.Node `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, ".github/workflows/release.yml")), &workflow); err != nil {
+		t.Fatal(err)
+	}
+	pinned := regexp.MustCompile(`^[^@\s]+@[0-9a-f]{40}$`)
+	version := regexp.MustCompile(`^# v[0-9]+\.[0-9]+\.[0-9]+$`)
+	for _, job := range []string{"goreleaser", "attest"} {
+		steps := workflow.Jobs[job].Steps
+		if len(steps) == 0 {
+			t.Fatalf("release.yml has no %s job", job)
+		}
+		for _, step := range steps {
+			for i := 0; i+1 < len(step.Content); i += 2 {
+				if k, v := step.Content[i], step.Content[i+1]; k.Value == "uses" && (!pinned.MatchString(v.Value) || !version.MatchString(v.LineComment)) {
+					t.Errorf("release.yml %s: uses %s %s MUST pin a 40-character sha with a version comment", job, v.Value, v.LineComment)
+				}
+			}
+		}
+	}
+}
+
+// mise.toml is the one place that names goreleaser's version: each workflow that runs goreleaser asks for that one,
+// and golangci-lint, whose rule set gates a commit, is pinned as exactly as goreleaser.
+func TestGoreleaserVersionComesFromMise(t *testing.T) {
+	mise := readRepoFile(t, "mise.toml")
+	exact := map[string]string{}
+	for _, tool := range []string{"goreleaser", "golangci-lint"} {
+		m := regexp.MustCompile(`(?m)^` + tool + ` = "([0-9]+\.[0-9]+\.[0-9]+)"$`).FindStringSubmatch(mise)
+		if m == nil {
+			t.Errorf("mise.toml MUST pin %s to an exact X.Y.Z", tool)
+			continue
+		}
+		exact[tool] = m[1]
+	}
+	want := "v" + exact["goreleaser"]
+	for _, rel := range []string{".github/workflows/release.yml", ".github/workflows/prerelease.yml"} {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(readRepoFile(t, rel)), &doc); err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		var walk func(n *yaml.Node)
+		walk = func(n *yaml.Node) {
+			if n.Kind == yaml.MappingNode {
+				var uses, with *yaml.Node
+				for i := 0; i+1 < len(n.Content); i += 2 {
+					switch n.Content[i].Value {
+					case "uses":
+						uses = n.Content[i+1]
+					case "with":
+						with = n.Content[i+1]
+					}
+				}
+				if uses != nil && strings.HasPrefix(uses.Value, "goreleaser/goreleaser-action@") {
+					found++
+					got := ""
+					for i := 0; with != nil && i+1 < len(with.Content); i += 2 {
+						if with.Content[i].Value == "version" {
+							got = with.Content[i+1].Value
+						}
+					}
+					if got != want {
+						t.Errorf("%s:%d asks goreleaser %q, want %q from mise.toml", rel, uses.Line, got, want)
+					}
+				}
+			}
+			for _, c := range n.Content {
+				walk(c)
+			}
+		}
+		walk(&doc)
+		if found == 0 {
+			t.Errorf("%s runs no goreleaser action", rel)
+		}
+	}
+}
+
 // ci/capture installs the release named in the root action.yml at its own commit, so a version of its own could drift
 // from the caller's pin.
 func TestCapturePieceCarriesNoVersion(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -110,6 +111,67 @@ func TestNextLocalRefusesUnparsableNext(t *testing.T) {
 	r, ok := refusal.As(err)
 	if !ok || r.Code != refusal.Record {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// A counter lost while local runs remain names a run that exists. Each call refuses it the same way.
+// The fix names the number after the last run, since a lost counter leaves no file to inspect. The data root has a
+// space, which the printed command MUST quote.
+func TestNextLocalRefusesACounterBehindTheRuns(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Review Data")
+	for range 2 {
+		if _, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next := filepath.Join(LocalRoot(root), "next")
+	if err := os.Remove(next); err != nil {
+		t.Fatal(err)
+	}
+	var fix string
+	for range 2 {
+		_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
+		r, ok := refusal.As(err)
+		if !ok || r.Code != refusal.Record || !strings.Contains(r.Message, next) {
+			t.Fatalf("got %v, want a record refusal naming %s", err, next)
+		}
+		fix = r.Fix
+	}
+	command, ok := strings.CutPrefix(fix, "set the counter past the last run with: ")
+	if !ok || !strings.HasPrefix(command, "echo 3 > ") {
+		t.Fatalf("fix %q, want the command that writes 3", fix)
+	}
+	if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
+		t.Fatalf("the printed fix failed: %v\n%s", err, out)
+	}
+	if _, ref, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil || ref.Local != 3 {
+		t.Fatalf("after the fix got run %d, %v; want run 3", ref.Local, err)
+	}
+}
+
+// A directory that can be searched but not listed hides the last run, so no number is safe to name.
+func TestNextLocalRefusesACounterBehindRunsItCannotList(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	root := t.TempDir()
+	for range 2 {
+		if _, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	localRoot := LocalRoot(root)
+	if err := os.Remove(filepath.Join(localRoot, "next")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(localRoot, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(localRoot, 0o755) })
+	_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
+	r := refusaltest.Want(t, err, refusal.Record)
+	if want := "make " + shellQuote(localRoot) + " readable, then run the command again"; r.Fix != want || !strings.Contains(r.Message, "cannot be listed") {
+		t.Fatalf("refusal %q fix %q, want the listing failure and fix %q", r.Message, r.Fix, want)
 	}
 }
 
@@ -283,8 +345,8 @@ func TestNextLocalFailsWhenTheRunDirectoryCannotBeCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
-	if r := refusaltest.Want(t, err, refusal.Internal); !strings.HasSuffix(r.Message, "local/1 already exists") {
-		t.Fatalf("message %q, want local/1 already exists", r.Message)
+	if r := refusaltest.Want(t, err, refusal.Record); !strings.HasSuffix(r.Message, "local run 1, which already exists") {
+		t.Fatalf("message %q, want local run 1, which already exists", r.Message)
 	}
 }
 

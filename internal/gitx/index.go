@@ -35,13 +35,15 @@ func (ix *Index) git(args ...string) ([]byte, error) {
 }
 
 // run runs git on the temporary index with fsmonitor off, since a configured fsmonitor hook is a command from the
-// user's config, and capture runs none. An empty value turns it off on every Git, where "false" names a hook before 2.37.
+// user's config, and capture runs none. An empty value turns it off on every Git, where "false" names a hook before
+// 2.37. splitIndex is off too, since a split index writes a sharedindex file into .git, where capture writes only
+// objects and its own refs.
 func (ix *Index) run(stdin []byte, args ...string) ([]byte, error) {
 	// Git resolves a relative GIT_INDEX_FILE against a directory it may have changed to.
 	if !filepath.IsAbs(ix.path) {
 		return nil, fmt.Errorf("temporary index path %q is not absolute", ix.path)
 	}
-	return run(ix.clone, ix.env(), stdin, append([]string{"-c", "core.fsmonitor="}, args...)...)
+	return run(ix.clone, ix.env(), stdin, append([]string{"-c", "core.fsmonitor=", "-c", "core.splitIndex=false"}, args...)...)
 }
 
 func (ix *Index) ReadTree(treeish string) error {
@@ -112,8 +114,12 @@ func (ix *Index) StageWorktree() error {
 		case info.IsDir():
 			// git lists an embedded repository or a submodule as its directory, and add -A records its HEAD. A
 			// submodule never initialized is an empty directory, where rev-parse would answer with the superproject's
-			// HEAD, so it keeps the gitlink HEAD holds.
+			// HEAD, so it keeps the gitlink HEAD holds. Any other tracked path that is now a directory is gone, as
+			// add -A reads it, and the files inside are listed on their own.
 			if _, err := os.Lstat(filepath.Join(full, ".git")); err != nil {
+				if head[p].mode != "160000" {
+					removed = append(removed, p)
+				}
 				continue
 			}
 			if sub, err := git(full, "rev-parse", "--verify", "HEAD"); err == nil {
@@ -420,12 +426,13 @@ func (ix *Index) untouched(paths []string, head map[string]stagedEntry) (map[str
 }
 
 // hashPaths writes each file as a blob with no filter and returns the object ids in order. --stdin-paths reads one
-// path per line, so a path holding a newline is hashed on its own.
+// path per line, and reads a line that starts with a quote as a C-quoted path, so a path holding a newline or starting
+// with a quote is hashed on its own.
 func (ix *Index) hashPaths(paths []string) ([]string, error) {
 	oids := make([]string, len(paths))
 	var batch []int
 	for i, p := range paths {
-		if strings.ContainsAny(p, "\n\r") {
+		if strings.ContainsAny(p, "\n\r") || strings.HasPrefix(p, `"`) {
 			data, err := os.ReadFile(filepath.Join(ix.clone, filepath.FromSlash(p)))
 			if err != nil {
 				return nil, err

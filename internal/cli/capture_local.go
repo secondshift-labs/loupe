@@ -33,6 +33,9 @@ var (
 // captureForm returns the local form the flags name, or "" for a pull request URL, after the form rules.
 func captureForm(cmd *cobra.Command, args []string) (string, error) {
 	f := cmd.Flags()
+	if err := presenceOnly(cmd, captureFix, "changed", "no-files"); err != nil {
+		return "", err
+	}
 	var forms []string
 	for _, name := range localCaptureFlags {
 		if f.Changed(name) {

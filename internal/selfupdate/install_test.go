@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -146,6 +147,8 @@ type fixture struct {
 	gh     func(args []string) Ran
 	sign   func(args []string) Ran
 	binary func(path string, args []string) (Ran, bool)
+	// executed lists each program that ran other than gh and codesign.
+	executed []string
 }
 
 // newFixture runs as version from a stand-in binary in a directory of its own, with gh answering that no
@@ -180,6 +183,7 @@ func (f *fixture) run(ctx context.Context, name string, args ...string) Ran {
 	case "codesign":
 		return f.sign(args)
 	}
+	f.executed = append(f.executed, name)
 	if f.binary != nil {
 		if ran, ok := f.binary(name, args); ok {
 			return ran
@@ -682,6 +686,34 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 	}
 }
 
+// The new binary is code from the download, so nothing runs it until its signer and its attestation have passed.
+func TestInstallRunsNoBinaryThatAFailedCheckRefused(t *testing.T) {
+	for name, refuse := range map[string]func(t *testing.T, f *fixture){
+		"another signer": func(t *testing.T, f *fixture) { f.signedOnMac(t, signedBy(team), false) },
+		"a failed attestation": func(_ *testing.T, f *fixture) {
+			f.gh = func(args []string) Ran {
+				if args[0] == "api" {
+					return attested
+				}
+				return Ran{Status: 1, Stderr: []byte("verification failed")}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "0.21.0")
+			f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
+			refuse(t, f)
+			_, err := f.install(t, false)
+			wantRefusal(t, err, refusal.ReleaseUnverified, "")
+			for _, ran := range f.executed {
+				if strings.Contains(ran, ".loupe-update-") {
+					t.Errorf("the downloaded binary ran: %s", ran)
+				}
+			}
+		})
+	}
+}
+
 // A record that cannot be written refuses the install, so a binary that passed is never left without one.
 func TestInstallRefusesWhenTheRecordCannotBeWritten(t *testing.T) {
 	f := newFixture(t, "0.21.0")
@@ -941,24 +973,46 @@ func TestInstallSaysWhenTheArchiveCannotBeWritten(t *testing.T) {
 }
 
 func TestLockInstall(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "root")
-	release, err := LockInstall(root, 0)
+	dir, root := t.TempDir(), t.TempDir()
+	release, err := LockInstall(dir, root, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = LockInstall(root, 50*time.Millisecond)
+	// Another data root that the same binary serves still waits for this install.
+	_, err = LockInstall(dir, t.TempDir(), 50*time.Millisecond)
 	wantRefusal(t, err, refusal.Lock, "another loupe update is running")
 	release()
-	again, err := LockInstall(root, 0)
+	again, err := LockInstall(dir, root, 0)
 	if err != nil {
-		t.Fatalf("the lock stayed held after its release: %v", err)
+		t.Fatalf("the locks stayed held after their release: %v", err)
 	}
 	again()
 
 	file := filepath.Join(t.TempDir(), "file")
 	writeFile(t, file, "", 0o644)
-	if _, err := LockInstall(filepath.Join(file, "root"), 0); err == nil {
+	if _, err := LockInstall(filepath.Join(file, "dir"), root, 0); err == nil {
 		t.Error("took a lock under a file")
+	}
+	if _, err := LockInstall(dir, filepath.Join(file, "root"), 0); err == nil {
+		t.Error("took a lock under a file")
+	}
+}
+
+// A loupe from before the lock beside the binary takes only the one at the data root, so an update holds that one too
+// and never runs beside an older one.
+func TestLockInstallWaitsForAnOlderUpdate(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	older, err := lock(filepath.Join(root, "update-install.lock"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer older()
+	_, err = LockInstall(dir, root, 50*time.Millisecond)
+	wantRefusal(t, err, refusal.Lock, "another loupe update is running")
+	if again, err := LockInstall(dir, t.TempDir(), 0); err != nil {
+		t.Fatalf("the refusal left the lock beside the binary held: %v", err)
+	} else {
+		again()
 	}
 }
 
@@ -982,6 +1036,44 @@ func TestExec(t *testing.T) {
 	cancel()
 	if ran := Exec(ctx, "sh", "-c", "sleep 5"); ran.Err == nil {
 		t.Errorf("ran = %+v, want an error for a command that was stopped", ran)
+	}
+}
+
+// A child that a killed program left behind can hold its output open, and a run waits for that output, so a deadline
+// ends a hung update only when the run stops waiting soon after the kill. The deadline also ends that child, or it
+// would still run once the install lock is released.
+func TestARunEndsSoonAfterItsDeadline(t *testing.T) {
+	for name, run := range map[string]func(ctx context.Context, pidFile string) error{
+		"Exec": func(ctx context.Context, pidFile string) error {
+			return Exec(ctx, "sh", "-c", "sleep 15 & echo $! > '"+pidFile+"'; wait").Err
+		},
+		"RunScript": func(ctx context.Context, pidFile string) error {
+			return RunScript(ctx, []byte("sleep 15 &\necho $! > '"+pidFile+"'\nwait\n"), "0.22.0", "loupe update", io.Discard)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pidFile := filepath.Join(t.TempDir(), "pid")
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			started := time.Now()
+			if err := run(ctx, pidFile); err == nil {
+				t.Error("a run that its deadline stopped reported no error")
+			}
+			if took := time.Since(started); took > 10*time.Second {
+				t.Errorf("the run returned %s after its deadline", took)
+			}
+			pid, err := strconv.Atoi(strings.TrimSpace(readFile(t, pidFile)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for gone := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
+				if time.Now().After(gone) {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+					t.Fatalf("the child %d still runs after the deadline ended its run", pid)
+				}
+			}
+		})
 	}
 }
 

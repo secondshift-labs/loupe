@@ -56,6 +56,9 @@ type Config struct {
 	// WatchPR re-reads the pull request while review is open (specs/050-pr-state-awareness). Only loupe review sets
 	// it; the standalone confirmation and tests that publish do not.
 	WatchPR bool
+	// CheckDraft is the draft check loupe publish runs, so the window refuses what the command refuses. See
+	// publish.Options.CheckDraft.
+	CheckDraft func(*draft.Draft) error
 	// OpenURL opens the published review in a browser; nil offers no o on the published screen.
 	OpenURL func(string) error
 	// CloseAfter quits the published screen when no key comes in that long; zero waits for a key.
@@ -193,11 +196,17 @@ type Model struct {
 	polling bool
 	// elsewhere names what an outside process changed in other findings, found when a decision is recorded.
 	elsewhere string
+	// refused is the code of the refusal that kept the last decision from being recorded, and refusedElsewhere what its
+	// notice named besides, so a caller can tell a stale finding by its code.
+	refused          refusal.Code
+	refusedElsewhere string
 	// pollSkipped is true when a tick found the human writing or confirming; the draft is re-read as they leave.
 	pollSkipped bool
-	// published is the URL of the review this program sent. browsing is set while the opener runs, for the view in
-	// browseFrom, and openFailed once it failed.
+	// published is the URL of the review this program sent, and replayed says that the run already held its receipt,
+	// so nothing was sent. browsing is set while the opener runs, for the view in browseFrom, and openFailed once it
+	// failed.
 	published  string
+	replayed   bool
 	browsing   bool
 	browseFrom view
 	openFailed bool
@@ -256,6 +265,7 @@ func New(cfg Config) (*Model, error) {
 	note.SetStyles(textarea.Styles{})
 	note.SetVirtualCursor(false)
 	note.KeyMap.InsertNewline.SetEnabled(false)
+	dropPasteKey(&note)
 	m := &Model{
 		cfg:          cfg,
 		target:       target,
@@ -370,9 +380,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// inputOpen is true while the human is writing or choosing in an input that holds the notice line: the note, the
+// options picker, the edit row, the rewrite editor or the risk editor.
+func (m *Model) inputOpen() bool {
+	return m.noting || m.picking || m.editing || m.rewriting || m.riskEditing
+}
+
 // pollHeld is true while redrawing would move something the human is writing or confirming.
 func (m *Model) pollHeld() bool {
-	return m.noting || m.picking || m.editing || m.rewriting || m.riskEditing || m.sending || (m.view != viewList && m.view != viewDetail && m.view != viewStart)
+	return m.inputOpen() || m.sending || (m.view != viewList && m.view != viewDetail && m.view != viewStart)
 }
 
 func (m *Model) schedulePoll() tea.Cmd {
@@ -716,13 +732,14 @@ func (m *Model) setDraftKeepingCursor(d *draft.Draft) {
 // in m.elsewhere for the caller's notice.
 func (m *Model) Decide(findingID string, fn func(*draft.Draft) error) (bool, error) {
 	displayed := m.draft
-	d, notice, err := decide(m.cfg.Dir, displayed, findingID, m.cfg.Getenv, fn)
+	d, notice, code, err := decide(m.cfg.Dir, displayed, findingID, m.cfg.Getenv, fn)
 	if err != nil {
 		return false, err
 	}
 	m.elsewhere = ""
 	m.setDraft(d)
 	m.elsewhere = elsewhereNotice(displayed, d, findingID)
+	m.refused, m.refusedElsewhere = code, m.elsewhere
 	if notice == "" {
 		return true, nil
 	}
@@ -748,11 +765,12 @@ func (m *Model) sayDecided(text string) {
 }
 
 // decide refuses a decision as stale only when its own finding changed since displayed, so the agent writing
-// elsewhere never refuses it. It returns the draft to display next and, when nothing was recorded, the notice.
-func decide(dir string, displayed *draft.Draft, findingID string, getenv func(string) string, fn func(*draft.Draft) error) (*draft.Draft, string, error) {
+// elsewhere never refuses it. It returns the draft to display next and, when nothing was recorded, the notice and
+// the refusal's code.
+func decide(dir string, displayed *draft.Draft, findingID string, getenv func(string) string, fn func(*draft.Draft) error) (*draft.Draft, string, refusal.Code, error) {
 	shown, err := draft.FindingState(displayed, findingID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	d, err := draft.Mutate(dir, "review", nil, getenv, func(d *draft.Draft) error {
 		stored, err := draft.FindingState(d, findingID)
@@ -765,20 +783,20 @@ func decide(dir string, displayed *draft.Draft, findingID string, getenv func(st
 		return fn(d)
 	})
 	if err == nil {
-		return d, "", nil
+		return d, "", "", nil
 	}
 	r, ok := refusal.As(err)
 	if !ok {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	reloaded, loadErr := draft.Load(dir)
 	if loadErr != nil {
-		return nil, "", loadErr
+		return nil, "", "", loadErr
 	}
 	if r.Code == refusal.Version {
-		return reloaded, staleNotice, nil
+		return reloaded, staleNotice, r.Code, nil
 	}
-	return reloaded, refusalNotice(r), nil
+	return reloaded, refusalNotice(r), r.Code, nil
 }
 
 // fill sets a viewport's content and pulls its offset back to the last full page. SetContent clamps only an offset
@@ -837,6 +855,22 @@ var everywhere = helpSection{"Everywhere", "", []helpKey{
 	{"ctrl+c", "quit", ""},
 }}
 
+// everywhereFor is everywhere, saying where q does not quit: the publish steps keep their keys, and esc there goes
+// back. A run without them, a local one, says nothing of them.
+func everywhereFor(sections map[view]helpSection) helpSection {
+	if _, ok := sections[viewAction]; !ok {
+		return everywhere
+	}
+	e := everywhere
+	e.keys = slices.Clone(everywhere.keys)
+	for i := range e.keys {
+		if e.keys[i].Keys == "q" {
+			e.keys[i].Verb = "quit, except in the publish steps; decisions are saved"
+		}
+	}
+	return e
+}
+
 // helpCurrentView is the view whose keys help leads with; both publish steps share one section.
 func (m *Model) helpCurrentView() view {
 	if m.view == viewInline {
@@ -855,7 +889,7 @@ func (m *Model) helpCurrent() helpSection { return m.helpSections()[m.helpCurren
 func (m *Model) helpLines() []string {
 	sections := m.helpSections()
 	current := m.helpCurrentView()
-	rest := []helpSection{everywhere}
+	rest := []helpSection{everywhereFor(sections)}
 	for _, v := range []view{viewList, viewDetail, viewFileDiff} {
 		if v != current {
 			rest = append(rest, sections[v])

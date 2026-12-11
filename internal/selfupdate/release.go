@@ -118,6 +118,7 @@ func RunScript(ctx context.Context, script []byte, version, retry string, out io
 	c.Env = append(os.Environ(), env...)
 	c.Stdin = bytes.NewReader(script)
 	c.Stdout, c.Stderr = out, out
+	bound(ctx, c)
 	if err := c.Run(); err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {

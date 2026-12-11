@@ -304,6 +304,15 @@ func TestBackgroundSelectsOnePalette(t *testing.T) {
 	if got := s.Bad.Render("x"); !strings.Contains(got, "95m") {
 		t.Fatalf("ANSI critical color: %q", got)
 	}
+	// On a light background below true color, Bad is red: black would read as plain text, not as an error.
+	s.SetDarkBackground(false)
+	if got := s.Bad.Render("x"); !strings.Contains(got, "\x1b[31m") {
+		t.Errorf("light ANSI critical color: %q", got)
+	}
+	s.SetColorProfile(colorprofile.ANSI256)
+	if got := s.Bad.Render("x"); !strings.Contains(got, "38;5;160m") {
+		t.Errorf("light 256-color critical color: %q", got)
+	}
 }
 
 func TestTruncatesToNothingAtZeroWidth(t *testing.T) {

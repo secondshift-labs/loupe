@@ -173,6 +173,13 @@ func Build(in BuildInput) (Envelope, error) {
 			published := f.Location.Published()
 			loc = &published
 		}
+		// Each field passed the allowlist alone, but one field's list or fence can absorb the next field's lines.
+		if err := markdown.OneDisclosure(render.FindingBlock(rf, r)); err != nil {
+			fault := refusal.New(refusal.Markdown, fmt.Sprintf("%s does not compose into one balanced disclosure: %v", f.ID, err),
+				fmt.Sprintf("loupe edit %s --from -", f.ID))
+			fault.Details = map[string]any{"rule": "html"}
+			return Envelope{}, fault
+		}
 		r.Findings = append(r.Findings, rf)
 		env.Findings = append(env.Findings, EnvelopeFinding{ID: f.ID, Title: f.Title, Body: f.Body, Location: loc, Label: f.Label, Blocking: f.Blocking})
 	}

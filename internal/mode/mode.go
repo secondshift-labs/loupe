@@ -19,6 +19,8 @@ type Mode interface {
 	Refuses(command string, flags []string) error
 	// Ended returns why the run is over for the agent, EndedPublished or EndedReturned, or "" while it is not.
 	Ended(dir string) (string, error)
+	// End is the verb the run ends with once every finding is decided: "publish" or "return".
+	End() string
 	// Feedback is the payload loupe feedback and loupe wait return for the draft d of the run in dir.
 	Feedback(d *draft.Draft, dir string) (map[string]any, error)
 }

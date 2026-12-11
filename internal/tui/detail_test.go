@@ -558,6 +558,20 @@ func TestDetailNoteAbandonedWithEscIsRestored(t *testing.T) {
 	}
 }
 
+// The footer offers ctrl+u as clear, so it empties the whole note wherever the cursor stands, not only what is before
+// the cursor.
+func TestDetailNoteCtrlUClearsTheWholeNote(t *testing.T) {
+	m := modelOf(t, newFixture(t), map[string]string{"NO_COLOR": "1", "LANG": "en_US.UTF-8"}, 100, 30)
+	noteBox(t, m, "f-001", "why this name")
+	for range 4 {
+		m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	}
+	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	if got := m.note.Value(); got != "" {
+		t.Fatalf("ctrl+u left %q in the note", got)
+	}
+}
+
 func TestDetailNoteKeptTextBelongsToItsFinding(t *testing.T) {
 	m := modelOf(t, newFixture(t), map[string]string{"NO_COLOR": "1", "LANG": "en_US.UTF-8"}, 100, 30)
 	noteBox(t, m, "f-001", "about f-001")
@@ -1501,6 +1515,25 @@ func TestSuggestedFixShowsBesideAProposal(t *testing.T) {
 				break
 			}
 			at = i
+		}
+	}
+}
+
+// Whether the head is pinned is measured against the finding's own footer, as the code pane's window is, so opening
+// a note and resizing does not move the threshold.
+func TestDetailPinsTheHeadWhateverFooterIsOpen(t *testing.T) {
+	for height := 10; height <= 60; height++ {
+		for _, width := range []int{60, 80, 100} {
+			m := modelOf(t, newFixture(t), utf8Env, width, height)
+			mustOpenFinding(t, m, "f-001")
+			pinned := m.detailHead != nil
+			m.noting = true
+			if err := m.refreshDetail(); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.detailHead != nil; got != pinned {
+				t.Fatalf("at %dx%d the head is pinned %v without a note and %v with one", width, height, pinned, got)
+			}
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/secondshift-labs/loupe/internal/draft"
 	"github.com/secondshift-labs/loupe/internal/github"
+	"github.com/secondshift-labs/loupe/internal/markdown"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/render"
 	"github.com/secondshift-labs/loupe/internal/run"
@@ -265,6 +266,38 @@ func TestBuildRechecksMarkdown(t *testing.T) {
 	d.Findings[3].Body = "<pre>raw</pre>"
 	if _, err := Build(buildInput(fixtureTarget(), d, "comment", "none", false)); err != nil {
 		t.Fatalf("excluded or withdrawn body was checked: %v", err)
+	}
+}
+
+// Each field below passes the allowlist alone. Composed, the impact's list absorbs the body's fence, which then
+// closes early and leaves the body's last line to open a fence that hides the finding's </details>.
+func TestBuildRefusesAFindingThatComposesUnbalanced(t *testing.T) {
+	d := readyDraft()
+	d.Findings[1].Impact = "Lists one case.\n\n- a"
+	d.Findings[1].Body = "  ```\nx\n```"
+	for _, field := range []string{d.Findings[1].Impact, d.Findings[1].Body} {
+		if err := markdown.Check(field, markdown.Body, ""); err != nil {
+			t.Fatalf("a field fails the allowlist alone: %v", err)
+		}
+	}
+	_, err := Build(buildInput(fixtureTarget(), d, "comment", "none", false))
+	r, ok := refusal.As(err)
+	if !ok || r.Code != refusal.Markdown || r.Fix != "loupe edit f-002 --from -" || r.Details["rule"] != "html" ||
+		!strings.Contains(r.Message, "f-002") {
+		t.Fatalf("Build = %#v, want a markdown refusal of f-002", err)
+	}
+}
+
+// CommonMark ends a line at a lone carriage return, as Check reads it, so the composed check reads it the same way and
+// a fence that Check saw closed stays closed.
+func TestBuildReadsALoneCarriageReturnAsALineEnd(t *testing.T) {
+	d := readyDraft()
+	d.Findings[1].Body = "~~~\rx\r~~~"
+	if err := markdown.Check(d.Findings[1].Body, markdown.Body, ""); err != nil {
+		t.Fatalf("the body fails the allowlist: %v", err)
+	}
+	if _, err := Build(buildInput(fixtureTarget(), d, "comment", "none", false)); err != nil {
+		t.Fatalf("Build = %v, want the body that Check accepted to compose", err)
 	}
 }
 

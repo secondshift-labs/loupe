@@ -37,7 +37,7 @@ func TestAddAndEditCarryLensesThroughShow(t *testing.T) {
 		t.Fatalf("show --json lenses %#v", shown)
 	}
 
-	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1", "LANG": "en_US.UTF-8"})
 	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
 		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
 	}
@@ -51,6 +51,30 @@ func TestAddAndEditCarryLensesThroughShow(t *testing.T) {
 	}
 	if d, err = draft.Load(dir); err != nil || d.Findings[2].Lenses != nil {
 		t.Fatalf("lenses after clearing %#v, err %v", d.Findings[2].Lenses, err)
+	}
+}
+
+// The lenses join with the glyph set's separator, so a terminal that draws ASCII never gets a middle dot.
+func TestShowJoinsLensesWithTheTiersSeparator(t *testing.T) {
+	home, _ := sendBackRun(t)
+	if code, env, s := execIn(t, home, `{"title": "Lensed", "body": "Evidence.", "general": true, "lenses": ["security", "correctness"]}`, "add", "--from", "-"); code != 0 {
+		t.Fatalf("add: exit %d envelope %v stderr %q", code, env, s.stderr.String())
+	}
+	if code, env, s := execIn(t, home, `{"summary": "A look.", "lenses": ["api", "tests"]}`, "summary", "--from", "-", "--expect-findings", "3"); code != 0 {
+		t.Fatalf("summary: exit %d envelope %v stderr %q", code, env, s.stderr.String())
+	}
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1", "LC_ALL": "C"})
+	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
+		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
+	}
+	got := st.stdout.String()
+	for _, want := range []string{"lenses api - tests", "lenses security - correctness"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("show text lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "·") {
+		t.Errorf("show text holds a middle dot under LC_ALL=C:\n%s", got)
 	}
 }
 

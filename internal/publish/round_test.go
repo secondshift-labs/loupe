@@ -76,6 +76,19 @@ func TestUnattendedRoundCountsBotLoupeReviews(t *testing.T) {
 	}
 }
 
+// A bot review that only quotes loupe's marker, in a fence or in a code span, is not a loupe review, so it raises no
+// round, as render.IsLoupe reads it.
+func TestUnattendedRoundSkipsAQuotedMarker(t *testing.T) {
+	gh, client := newFake(t)
+	gh.AddReview("acme", "widgets", 42, github.Review{User: "other-bot[bot]", CommitID: headSHA, State: "COMMENTED",
+		Body: "loupe writes this line:\n\n```\n" + metaMarker(1) + "\n```\n"})
+	gh.AddReview("acme", "widgets", 42, github.Review{User: "other-bot[bot]", CommitID: headSHA, State: "COMMENTED",
+		Body: "see `" + metaMarker(1) + "` at the end"})
+	if got := listedRound(t, client); got != 1 {
+		t.Fatalf("unattendedRound = %d, want 1", got)
+	}
+}
+
 func TestUnattendedRoundOfNoBotReviewsIsOne(t *testing.T) {
 	gh, client := newFake(t)
 	gh.AddReview("acme", "widgets", 42, github.Review{User: "reviewer", CommitID: headSHA, State: "COMMENTED", Body: metaMarker(1)})
@@ -142,8 +155,8 @@ func TestPublishedRoundRefusesWhenARoundCannotBeRead(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err := publishedRound(root, target)
-			if !errors.Is(err, syscall.ELOOP) || !strings.Contains(err.Error(), "stat "+path) {
-				t.Fatalf("got %v, want ELOOP from stat %s", err, path)
+			if r, ok := refusal.As(err); !ok || r.Code != refusal.Record || !strings.Contains(r.Message, "stat "+path) {
+				t.Fatalf("got %v, want a record refusal from stat %s", err, path)
 			}
 		})
 	}

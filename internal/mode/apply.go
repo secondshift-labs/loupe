@@ -15,6 +15,8 @@ type apply struct {
 
 func (apply) Kind() string { return run.KindLocal }
 
+func (apply) End() string { return "return" }
+
 func (a apply) Rules() draft.Rules {
 	return draft.Rules{AllowProposal: true, GeneralOnly: a.target.Local != nil && a.target.Local.Capture == "no-files"}
 }

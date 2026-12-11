@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
+	"github.com/secondshift-labs/loupe/internal/draft"
 	"github.com/secondshift-labs/loupe/internal/github"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/testutil/fakegh"
@@ -207,6 +208,57 @@ func TestPublishFlowShowsRefusalAndReturnsToList(t *testing.T) {
 	tm.Type("q")
 	finalView(t, tm)
 	if gh.CreateCount() != 0 {
+		t.Fatalf("CreateCount %d", gh.CreateCount())
+	}
+}
+
+// The window publishes with the same draft check that loupe publish runs, so it refuses what the command refuses.
+func TestPublishFlowRunsTheDraftCheck(t *testing.T) {
+	gh := newPublishFake(t)
+	refused := refusal.New(refusal.PreviousMoved, "the previous round moved while assess read it", "loupe assess again")
+	tm := startPublishAppCfg(t, readyFixture(t, "reviewer", "author"), gh, func(c *Config) {
+		c.CheckDraft = func(*draft.Draft) error { return refused }
+	})
+	waitFor(t, tm, "3/3 decided")
+	tm.Type("p")
+	waitFor(t, tm, "> comment")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "> none")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "the previous round moved while assess read it")
+	tm.Type("q")
+	finalView(t, tm)
+	if gh.CreateCount() != 0 {
+		t.Fatalf("CreateCount %d", gh.CreateCount())
+	}
+}
+
+// A run that another publish already sent replays its receipt, and the window says so rather than claim a new review.
+func TestPublishFlowSaysAReplayWasAlreadyPublished(t *testing.T) {
+	gh := newPublishFake(t)
+	dir := readyFixture(t, "reviewer", "author")
+	tm := startPublishApp(t, dir, gh)
+	waitFor(t, tm, "3/3 decided")
+	reachConfirmation(t, tm)
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEsc})
+	tm.Type("y")
+	waitFor(t, tm, "Published")
+	tm.Type("q")
+	finalView(t, tm)
+
+	again := startPublishApp(t, dir, gh)
+	again.Type("p")
+	waitFor(t, again, "> comment")
+	again.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, again, "> none")
+	again.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, again, "already published", "nothing was sent")
+	again.Type("q")
+	finalView(t, again)
+	if m, ok := again.FinalModel(t).(*Model); !ok || !m.Replayed() {
+		t.Error("the final model does not say the publish was a replay, which loupe review prints once the window closes")
+	}
+	if gh.CreateCount() != 1 {
 		t.Fatalf("CreateCount %d", gh.CreateCount())
 	}
 }

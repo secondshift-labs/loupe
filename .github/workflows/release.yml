@@ -65,7 +65,7 @@ jobs:
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: v2.19.0
           args: release --snapshot --clean
         env:
           GORELEASER_CURRENT_TAG: v${{ steps.next.outputs.version }}
@@ -96,11 +96,13 @@ jobs:
     environment: release
     outputs:
       archives: ${{ steps.sums.outputs.archives }}
+    # Every action in this job is pinned by commit: a step before the signing step can write GITHUB_ENV or GITHUB_PATH
+    # for it.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       - run: mise run check
       # goreleaser creates and publishes a release of its own when it finds no draft by this name, which an immutable
       # release would make permanent.
@@ -126,9 +128,9 @@ jobs:
           for name in MACOS_SIGN_P12 MACOS_SIGN_PASSWORD MACOS_NOTARY_ISSUER_ID MACOS_NOTARY_KEY_ID MACOS_NOTARY_KEY; do
             [ -n "${!name}" ] || { echo "::error::$name is empty, so this release would not ship signed and notarized"; exit 1; }
           done
-      # The action is pinned by commit, unlike the other actions here, and goreleaser by exact version: this step holds the
-      # signing and notary keys, which outlive the run. Dependabot bumps the action. Nothing bumps the goreleaser version,
-      # so move it deliberately and rerun a snapshot build first.
+      # This step holds the signing and notary keys, which outlive the run. Dependabot bumps the action. goreleaser's
+      # version is the one mise.toml pins, which a test holds every goreleaser step to. Nothing bumps it, so move it
+      # deliberately and rerun a snapshot build first.
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser

@@ -75,6 +75,7 @@ func newConfirmation(preview publish.Preview, title ConfirmHeading, message stri
 	input.DynamicHeight, input.MinHeight = true, minMessageRows
 	input.SetStyles(textarea.Styles{})
 	input.SetVirtualCursor(false)
+	dropPasteKey(&input)
 
 	c := confirmation{preview: preview, shown: preview, title: title, scroll: viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)), message: input}
 	// Only publish.Run builds a preview and it always carries a closure; a fixture without one gets no input.
@@ -229,13 +230,24 @@ func (c *confirmation) blur() {
 	c.message.Blur()
 }
 
+// isClearKey reports ctrl+u, which a composer's footer offers as clear.
+func isClearKey(msg tea.Msg) bool {
+	k, ok := msg.(tea.KeyPressMsg)
+	return ok && k.String() == "ctrl+u"
+}
+
 // typeMessage routes a keystroke into the input and rebuilds the review around what it now says, so the payload and
 // any refusal on screen are the ones publication would produce.
 func (c *confirmation) typeMessage(msg tea.Msg) tea.Cmd {
 	msg, _ = normalizeInput(msg, "\n")
 	before := c.value()
 	var cmd tea.Cmd
-	c.message, cmd = c.message.Update(msg)
+	if isClearKey(msg) {
+		// The footer offers ctrl+u as clear, where the input's own binding deletes only what is before the cursor.
+		c.message.Reset()
+	} else {
+		c.message, cmd = c.message.Update(msg)
+	}
 	if c.value() != before {
 		c.follow = true
 		c.recompose()
@@ -757,7 +769,9 @@ type previewMsg struct{ preview publish.Preview }
 
 type publishDone struct {
 	receipt publish.Receipt
-	err     error
+	// replayed says that the run already held a receipt, so nothing was sent.
+	replayed bool
+	err      error
 }
 
 func (s *publishSession) wait() tea.Msg {
@@ -779,12 +793,14 @@ func (m *Model) startPublish() tea.Cmd {
 			s.previews <- p
 			return <-s.answers, nil
 		},
-		Now: m.cfg.Now, Getenv: m.cfg.Getenv,
+		Now: m.cfg.Now, Getenv: m.cfg.Getenv, CheckDraft: m.cfg.CheckDraft,
+		// The screen is the window's, so what publish would print goes nowhere, and the outcome shows as the notice.
+		Stderr: io.Discard,
 	}
 	return func() tea.Msg {
 		go func() {
-			receipt, _, err := publish.Run(context.Background(), opts)
-			s.result = publishDone{receipt, err}
+			receipt, replayed, err := publish.Run(context.Background(), opts)
+			s.result = publishDone{receipt, replayed, err}
 			s.done <- s.result
 			close(s.finished)
 		}()
@@ -833,7 +849,10 @@ func (m *Model) publishFinished(done publishDone) tea.Cmd {
 	case done.err == nil:
 		// The review it opened is posted, so the words have been spent; a later round starts empty.
 		m.message, m.notice = "", ""
-		m.view, m.published = viewPublished, done.receipt.ReviewURL
+		m.view, m.published, m.replayed = viewPublished, done.receipt.ReviewURL, done.replayed
+		if done.replayed {
+			m.say(style.Dim, fmt.Sprintf("already published on %s; nothing was sent", done.receipt.PostedAt.UTC().Format("2006-01-02 at 15:04 UTC")))
+		}
 		return m.startCountdown()
 	case errors.Is(done.err, publish.ErrDeclined):
 		m.say(style.Dim, strings.TrimSpace(m.glyphs.Canceled+" publish canceled; nothing was sent"))

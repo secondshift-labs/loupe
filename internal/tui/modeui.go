@@ -235,6 +235,11 @@ func (applyUI) settleKeys() string { return "atxcsurd" }
 func (applyUI) helpSections(g GlyphSet) map[view]helpSection {
 	upDown, leftRight := g.Up+"/"+g.Down, g.Left+"/"+g.Right
 	return map[view]helpSection{
+		viewStart: {"Start", "start", []helpKey{
+			{"enter", "start with the first pending finding", ""},
+			{"l", "the finding list", ""},
+			{"ctrl+r", "reload the draft from disk", ""},
+		}},
 		viewList: {"Finding list", "list", []helpKey{
 			{upDown, "move", "k/j"},
 			{"enter", "open the finding", ""},

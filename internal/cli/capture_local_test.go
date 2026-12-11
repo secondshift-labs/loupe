@@ -42,6 +42,8 @@ func TestCaptureFormRules(t *testing.T) {
 		{"--no-files", "--title", "x", "--applier", strings.Repeat("a", 65)},
 		{"https://github.com/o/r/pull/1", "--title", "x"},
 		{"--no-files", "--title", "x", "--repo", "."},
+		{"--changed=false"},
+		{"--no-files=false", "--title", "x"},
 	} {
 		code, s, _ := localCapture(t, dir, nil, append(args, "--json")...)
 		if code == 0 {

@@ -14,6 +14,9 @@ import (
 // PublishedURL is the review this program sent, empty when it sent none.
 func (m *Model) PublishedURL() string { return m.published }
 
+// Replayed says that PublishedURL is a review another publish had already sent, so this program sent nothing.
+func (m *Model) Replayed() bool { return m.replayed }
+
 // browserMsg is the opener's result. The opener runs outside Update since xdg-open can wait on the browser it starts.
 // id and from name the request, so a late result is matched to the view that asked.
 type browserMsg struct {
@@ -95,7 +98,7 @@ func (m *Model) browserDone(msg browserMsg) tea.Cmd {
 	}
 	// A list or detail request never quits, and its answer reaches only the review it came from: an editor or the
 	// publish flow the human has moved on to keeps its own notice line.
-	if (m.view != viewList && m.view != viewDetail) || m.noting || m.editing {
+	if (m.view != viewList && m.view != viewDetail) || m.inputOpen() {
 		return nil
 	}
 	if msg.err == nil {

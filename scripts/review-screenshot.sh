@@ -22,7 +22,7 @@ body_args=(body)
 name=review
 if [[ -n ${LOUPE_SCREENSHOT_STICKY:-} ]]; then
 	body_args=(body --sticky)
-	name=review-sticky
+	name="review-sticky"
 fi
 
 # A recapture posts nothing: the review already holds its pill URLs, so it needs neither a pushed commit nor the body.

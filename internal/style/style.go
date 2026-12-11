@@ -278,7 +278,7 @@ func (s *Style) SetDarkBackground(dark bool) {
 	s.Accent = s.NewStyle().Foreground(s.catppuccin(swatch{"#89b3fa", 12, 111}, swatch{"#1e66f5", 12, 27}))
 	s.Good = s.NewStyle().Foreground(s.catppuccin(swatch{"#a6e3a1", 10, 151}, swatch{"#40a02b", 2, 70}))
 	s.Warn = s.NewStyle().Foreground(s.catppuccin(swatch{"#f9e2af", 11, 223}, swatch{"#df8e1d", 9, 172}))
-	s.Bad = s.NewStyle().Foreground(s.catppuccin(swatch{"#f38ba8", 13, 211}, swatch{"#d20f38", 0, 232}))
+	s.Bad = s.NewStyle().Foreground(s.catppuccin(swatch{"#f38ba8", 13, 211}, swatch{"#d20f38", 1, 160}))
 	s.Caution = s.NewStyle().Foreground(s.catppuccin(swatch{"#fab387", 9, 216}, swatch{"#fe640b", 9, 202}))
 	s.Note = s.Warn
 	s.Head = s.Bold
@@ -541,8 +541,13 @@ func (s Style) Counts(accepted, pending, excluded, withdrawn, openNotes, width i
 
 // Readiness is the concise publication state: ready to publish, or what remains.
 func (s Style) Readiness(ready bool, pending, openNotes int) string {
+	return s.ReadyTo("publish", ready, pending, openNotes)
+}
+
+// ReadyTo is Readiness for a run that ends with end, such as "return" for a local run.
+func (s Style) ReadyTo(end string, ready bool, pending, openNotes int) string {
 	if ready {
-		return s.Good.Render("ready to publish")
+		return s.Good.Render("ready to " + end)
 	}
 	var parts []string
 	if pending > 0 {

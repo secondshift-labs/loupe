@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/secondshift-labs/loupe/internal/draft"
+	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/style"
 )
 
@@ -50,8 +51,13 @@ func newRewriteInput(newlines bool) textarea.Model {
 	input.SetVirtualCursor(false)
 	input.SetPromptFunc(0, func(textarea.PromptInfo) string { return "" })
 	input.KeyMap.InsertNewline.SetEnabled(newlines)
+	dropPasteKey(&input)
 	return input
 }
+
+// dropPasteKey turns off ctrl+v: review drops the clipboard's answer to it, so the key would only delete the
+// selection. A paste from the terminal still arrives as text.
+func dropPasteKey(input *textarea.Model) { input.KeyMap.Paste.SetEnabled(false) }
 
 // openRewrite opens the editor on f as it stands, with each field kept for f in place of its own.
 func (m *Model) openRewrite(f draft.Finding) tea.Cmd {
@@ -216,8 +222,8 @@ func (m *Model) saveRewrite() tea.Cmd {
 		return m.fail(err)
 	}
 	if !recorded {
-		if rest, stale := strings.CutPrefix(m.notice, staleNotice); stale {
-			m.notice = fmt.Sprintf("the agent changed %s since it was displayed; nothing was saved and your text is kept", id) + rest
+		if m.refused == refusal.Version {
+			m.notice = joinNotice(fmt.Sprintf("the agent changed %s since it was displayed; nothing was saved and your text is kept", id), m.refusedElsewhere)
 		}
 		err := m.refreshDetail()
 		if f, i := m.openedFinding(); i >= 0 {

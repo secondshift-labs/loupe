@@ -15,10 +15,17 @@ import (
 
 // The update's files at the data root, beside update-check.json.
 const (
-	stateFile   = "update.json"
-	stateLock   = "update.lock"
-	installLock = "update-install.lock"
-	logFile     = "update.log"
+	stateFile = "update.json"
+	stateLock = "update.lock"
+	logFile   = "update.log"
+)
+
+// installLock sits beside the binary, as attestedFile does: one binary can serve several data roots, and two updates
+// that swap it MUST NOT run at once whatever root each resolves. rootInstallLock sits at the data root, the only lock
+// an older loupe takes, so an update holds both and never runs beside an older one.
+const (
+	installLock     = "loupe.lock"
+	rootInstallLock = "update-install.lock"
 )
 
 // stateWait is how long an update waits for the state lock, which a command holds for one read and one write. A
@@ -86,13 +93,26 @@ func lock(path string, wait time.Duration) (func(), error) {
 // InstallWait is how long an update waits for another to end.
 const InstallWait = time.Minute
 
-// LockInstall takes the lock that keeps two installs apart, waiting up to wait for another to end. It refuses lock
-// when the other one is still at work.
-func LockInstall(root string, wait time.Duration) (func(), error) {
-	if err := os.MkdirAll(root, 0o755); err != nil {
+// LockInstall takes the locks that keep two installs into dir apart, the one beside the binary and then the one at
+// root, waiting up to wait for each. It refuses lock when another update is still at work.
+func LockInstall(dir, root string, wait time.Duration) (func(), error) {
+	releaseDir, err := lockInstall(filepath.Join(dir, installLock), wait)
+	if err != nil {
 		return nil, err
 	}
-	release, err := lock(filepath.Join(root, installLock), wait)
+	releaseRoot, err := lockInstall(filepath.Join(root, rootInstallLock), wait)
+	if err != nil {
+		releaseDir()
+		return nil, err
+	}
+	return func() {
+		releaseRoot()
+		releaseDir()
+	}, nil
+}
+
+func lockInstall(path string, wait time.Duration) (func(), error) {
+	release, err := lock(path, wait)
 	if errors.Is(err, run.ErrHeld) {
 		return nil, refusal.New(refusal.Lock, fmt.Sprintf("another loupe update is running, and this one waited %s for it", wait), "run loupe update again once it has ended")
 	}

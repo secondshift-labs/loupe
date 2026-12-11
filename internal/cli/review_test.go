@@ -16,7 +16,6 @@ import (
 	"github.com/secondshift-labs/loupe/internal/github"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
-	"github.com/secondshift-labs/loupe/internal/testutil/refusaltest"
 	"github.com/secondshift-labs/loupe/internal/testutil/screen"
 	"github.com/secondshift-labs/loupe/internal/tui"
 )
@@ -500,15 +499,28 @@ func TestReviewRefusesWithTTYBeforeABadLOUPE_CLOSE_SECONDS(t *testing.T) {
 	}
 }
 
-// The window shows only a refusal's message and fix, so a carry that failed after its fetch names the cleanup there.
-func TestWithCleanupNamesTheRefsInTheFix(t *testing.T) {
-	r := refusal.New(refusal.HeadMoved, "the pull request changed during capture", "publish again, which checks the new head")
-	err := withCleanup(&cleanupError{err: r, cleanup: []string{"git -C /repo update-ref -d refs/loupe/o/r/7/2/base"}})
-	got := refusaltest.Want(t, err, refusal.HeadMoved)
-	if want := "remove the refs the failed capture fetched: git -C /repo update-ref -d refs/loupe/o/r/7/2/base; then publish again, which checks the new head"; got.Fix != want {
-		t.Errorf("fix %q; want %q", got.Fix, want)
+// The window's own session is open on the round it carries from, so its probe answers for other reviews only and
+// leaves its session held (specs/067-review-carry-prompt).
+func TestHeldRoundProbeSeesOnlyOtherReviews(t *testing.T) {
+	_, dir := pendingRun(t)
+	session, err := run.HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if r.Fix != "publish again, which checks the new head" {
-		t.Errorf("the original refusal's fix changed to %q", r.Fix)
+	h := &heldRound{dir: dir, session: session}
+	t.Cleanup(func() { _ = h.release() })
+	if open, err := h.probe(dir); err != nil || open {
+		t.Errorf("probe with only this review: %v, %v; want closed", open, err)
+	}
+	if open, err := run.SessionOpen(dir); err != nil || !open {
+		t.Errorf("session after the probe: %v, %v; want still held", open, err)
+	}
+	other, err := run.HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Release() }()
+	if open, err := h.probe(dir); err != nil || !open {
+		t.Errorf("probe with another review: %v, %v; want open", open, err)
 	}
 }

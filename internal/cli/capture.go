@@ -256,6 +256,9 @@ type captureRequest struct {
 	// refuses when the newest round or the pull request's head is another, since the human agreed to these.
 	from int
 	head string
+	// sessionOpen probes the source round for an open review. The window replaces it, since its own session is open
+	// there; nil is run.SessionOpen.
+	sessionOpen func(dir string) (bool, error)
 }
 
 // captured is the round a capture created and what its result reports.
@@ -386,7 +389,11 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 				fmt.Sprintf("round %d was decided as %q, not %q, so its decisions cannot be carried", newest, newestTarget.Viewer, viewer),
 				"sign in as "+newestTarget.Viewer+" and run loupe capture "+canonical+" --carry again, or loupe capture "+canonical+" to review afresh")
 		}
-		dir, sourceRelease, err := carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv)
+		sessionOpen := req.sessionOpen
+		if sessionOpen == nil {
+			sessionOpen = run.SessionOpen
+		}
+		dir, sourceRelease, err := carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv, sessionOpen)
 		if err != nil {
 			return captured{}, err
 		}
@@ -570,7 +577,7 @@ func carryNext(ref run.Ref, d *draft.Draft) []string {
 // show --previous, and an unknown attempt or an open review could still change what its draft holds. A review that
 // opens on the round during the carry is not held off: claiming its session would make handoff read capture as a
 // review, and the review picks its round before it would wait (specs/065-carry-decisions).
-func carrySource(root string, pr run.Ref, newest int, prURL string, getenv func(string) string) (dir string, release func() error, err error) {
+func carrySource(root string, pr run.Ref, newest int, prURL string, getenv func(string) string, sessionOpen func(string) (bool, error)) (dir string, release func() error, err error) {
 	if newest == 0 {
 		return "", nil, refusal.New(refusal.NotFound, fmt.Sprintf("%s has no earlier round to carry decisions from", pr), "loupe capture "+prURL)
 	}
@@ -581,13 +588,13 @@ func carrySource(root string, pr run.Ref, newest int, prURL string, getenv func(
 	if err != nil {
 		return "", nil, err
 	}
-	if err := carryable(dir, ref, prURL); err != nil {
+	if err := carryable(dir, ref, prURL, sessionOpen); err != nil {
 		return "", nil, errors.Join(err, held.Unlock())
 	}
 	return dir, held.Unlock, nil
 }
 
-func carryable(dir string, ref run.Ref, prURL string) error {
+func carryable(dir string, ref run.Ref, prURL string, sessionOpen func(string) (bool, error)) error {
 	// Loading, not only finding, the receipt refuses a damaged one with its own fix before calling the round published.
 	_, published, err := publish.LoadReceipt(dir)
 	if err != nil {
@@ -608,7 +615,7 @@ func carryable(dir string, ref run.Ref, prURL string) error {
 			fmt.Sprintf("run loupe publish %s --action comment, which looks for the review on GitHub; if it finds none, check %s yourself, and only when no review from this round is there, delete %s and run loupe capture %s --carry again",
 				ref, prURL, filepath.Join(dir, "attempt.json"), prURL))
 	}
-	open, err := run.SessionOpen(dir)
+	open, err := sessionOpen(dir)
 	if err != nil {
 		return err
 	}

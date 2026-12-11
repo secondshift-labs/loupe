@@ -464,6 +464,31 @@ func TestReviewCarriesARewrittenHeadFromThePublishRefusal(t *testing.T) {
 			t.Errorf("session open on %s: %v, %v; want %v", dir, open, err, want)
 		}
 	}
+	if n := f.gh.CreateCount(); n != 0 {
+		t.Fatalf("the carry sent %d reviews; want none until the human publishes", n)
+	}
+	sc.Press("p")
+	sc.WaitFor("> comment")
+	sc.Press("enter")
+	sc.WaitFor("> none")
+	sc.Press("enter")
+	sc.WaitFor("esc done")
+	sc.Press("esc")
+	sc.WaitFor("y/p publish")
+	sc.Press("y")
+	sc.WaitFor("Published")
+	var commits []any
+	for _, r := range f.gh.Requests() {
+		if r.Method == "POST" && strings.HasSuffix(r.Path, "/reviews") {
+			commits = append(commits, r.Body.(map[string]any)["commit_id"])
+		}
+	}
+	if len(commits) != 1 || commits[0] != f.repo.HeadSHA() {
+		t.Errorf("reviews sent at %v; want one at the new head %s", commits, f.repo.HeadSHA())
+	}
+	if _, published, err := publish.LoadReceipt(second); err != nil || !published {
+		t.Errorf("round 2 receipt: %v, %v; want the published review recorded there", published, err)
+	}
 	sc.Press("q")
 	stdout, stderr, code := sc.Wait()
 	if code != 0 {

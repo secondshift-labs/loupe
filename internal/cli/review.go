@@ -132,25 +132,13 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	return reviewDone(cmd, deps, held.dir, jsonMode, interactiveOutput(deps, jsonMode), published, replayed, returned)
 }
 
-// withCleanup puts the commands that remove the refs a failed capture fetched into its refusal's fix, since the
-// window shows a refusal's message and fix and nothing else.
-func withCleanup(err error) error {
-	var ce *cleanupError
-	r, ok := refusal.As(err)
-	if !ok || !errors.As(err, &ce) || len(ce.cleanup) == 0 {
-		return err
-	}
-	out := *r
-	// A retry fetches into the same refs, so their removal comes first.
-	out.Fix = "remove the refs the failed capture fetched: " + strings.Join(ce.cleanup, "; ") + "; then " + r.Fix
-	return &out
-}
-
 // heldRound is the round a review is on and its session there. A carry from the window moves both to the new round.
 type heldRound struct {
 	dir     string
 	ref     run.Ref
 	session *run.Session
+	// holdErr is why the probe could not hold the session again, which ends review.
+	holdErr error
 }
 
 func (h *heldRound) release() error {
@@ -162,9 +150,11 @@ func (h *heldRound) release() error {
 	return err
 }
 
-// carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). The carry refuses review-open
-// while any session is open on the round, so it first does what quitting review does: record the hand-back and
-// release the session. Then it holds the session on whichever round the human is on.
+// carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). It first records the hand-back, as
+// quitting review does. The carry refuses review-open while any session is open on the round, so its probe lets go of
+// this review's own session for the instant of the probe, under the round's run lock, and the review keeps its session
+// on the old round until it holds one on the new, so handoff always sees the human in review. A failed fetch leaves
+// private refs that the next capture of that round updates in place, so the window names no cleanup for them.
 func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried, error) {
 	return func(ctx context.Context, head string) (tui.Carried, error) {
 		target, err := run.LoadTarget(h.dir)
@@ -174,30 +164,41 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 		if _, err := draft.RecordHandBack(h.dir, deps.Getenv); err != nil {
 			return tui.Carried{}, err
 		}
-		if err := h.release(); err != nil {
+		url := fmt.Sprintf("https://github.com/%s/%s/pull/%d", target.Owner, target.Repo, target.Number)
+		c, err := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath, from: target.Round, head: head,
+			sessionOpen: h.probe})
+		if h.session == nil {
+			// Not a refusal, so review ends rather than going on without a session that handoff and capture see.
+			return tui.Carried{}, fmt.Errorf("hold the review session on %s again after the probe: %w", h.dir, errors.Join(err, h.holdErr))
+		}
+		if err != nil {
 			return tui.Carried{}, err
 		}
-		url := fmt.Sprintf("https://github.com/%s/%s/pull/%d", target.Owner, target.Repo, target.Number)
-		c, carryErr := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath, from: target.Round, head: head})
-		on := h.dir
-		if carryErr == nil {
-			on = c.dir
-		}
-		session, err := run.HoldSession(on)
+		session, err := run.HoldSession(c.dir)
 		if err != nil {
-			// Not a refusal, so review ends rather than going on without a session that handoff and capture see.
-			if carryErr != nil {
-				return tui.Carried{}, fmt.Errorf("hold the review session on %s again after the carry failed (%v): %w", on, carryErr, err)
-			}
-			return tui.Carried{}, fmt.Errorf("hold the review session on %s after the carry: %w", on, err)
+			return tui.Carried{}, fmt.Errorf("hold the review session on %s after the carry: %w", c.dir, err)
 		}
-		h.session = session
-		if carryErr != nil {
-			return tui.Carried{}, withCleanup(carryErr)
+		if err := h.release(); err != nil {
+			_ = session.Release()
+			return tui.Carried{}, err
 		}
-		h.dir, h.ref = c.dir, c.ref
+		h.dir, h.ref, h.session = c.dir, c.ref, session
 		return tui.Carried{Dir: c.dir, Carried: c.carry}, nil
 	}
+}
+
+// probe reports whether a review other than this one is open on dir. A shared flock cannot be counted, so it lets go
+// of this review's session, probes, and holds the session again.
+func (h *heldRound) probe(dir string) (bool, error) {
+	if err := h.release(); err != nil {
+		return false, err
+	}
+	open, err := run.SessionOpen(dir)
+	h.session, h.holdErr = run.HoldSession(h.dir)
+	if h.holdErr != nil {
+		return false, h.holdErr
+	}
+	return open, err
 }
 
 const (

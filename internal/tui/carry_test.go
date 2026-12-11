@@ -291,7 +291,7 @@ func TestCtrlCCancelsARunningCarry(t *testing.T) {
 	gh.SetHead("acme", "widgets", 42, rewrittenHead)
 	stalled := func(ctx context.Context, _ string) (Carried, error) {
 		<-ctx.Done()
-		return Carried{}, ctx.Err()
+		return Carried{}, fmt.Errorf("carry canceled: %w", ctx.Err())
 	}
 	tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = stalled })
 	reachOffer(t, tm)

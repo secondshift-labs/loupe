@@ -183,7 +183,7 @@ The summary orients the human while they sort findings, and is the opening prose
 | `--verdict` on a local run | `wrong-mode` | `loupe summary --verdict applies only to pull request runs` | `run loupe summary without --verdict` |
 | `"verdict"` on a local run | `input` | `input field "verdict" does not apply to local runs` | `drop "verdict" from the input` |
 
-`"lenses"` and `"risk"` in the input are the review's context (`specs/060-review-metadata`, part 2): `{"summary": "...", "lenses": ["security", "correctness"], "risk": {"tier": "high", "reasons": ["Changes how code is deployed"]}}`. `lenses` follows the `add` rules for a finding's lenses. `risk.tier` is `high`, `medium`, `low` or `unknown` (`specs/066-risk-tiers`), and `risk.reasons` is optional, at most 10 entries, each non-empty, on one line, at most 200 characters, passing the Markdown allowlist of a withdrawal reason and free of finding ids; an empty list is stored as absent. An unknown key inside `risk` refuses with `input`. Like the verdict, each agent call sets them, so a call without them clears the stored ones. Unlike the verdict, a `--by human` call MAY set them: it changes only the keys it names, where a value replaces the stored one, `null` clears it and an absent key keeps it, so the human can correct text that publishes under their name. Unlike the verdict, a local run takes them. They have no flag. Each refusal leaves the draft unchanged:
+`"lenses"` and `"risk"` in the input are the review's context (`specs/060-review-metadata`, part 2): `{"summary": "...", "lenses": ["security", "correctness"], "risk": {"tier": "high", "reasons": ["Changes how code is deployed"]}}`. `lenses` follows the `add` rules for a finding's lenses. `risk.tier` is `high`, `medium`, `low` or `unknown` (`specs/066-risk-tiers`), and `risk.reasons` is optional, at most 10 entries, each non-empty, on one line, at most 200 characters, passing the Markdown allowlist of a withdrawal reason and free of finding ids; an empty list is stored as absent. An unknown key inside `risk` refuses with `input`. Like the verdict, each agent call sets them, so a call without them clears the stored ones. The exception is a risk that holds the reason the human wrote in `loupe review`: an agent call keeps that risk, whatever risk it sends, still refuses a risk that breaks the rules below, and sets everything else (amended on 2026-12-11 by `specs/064-risk-editor`). The human hands the risk back by clearing it, or emptying their reason, in review. Unlike the verdict, a `--by human` call MAY set them: it changes only the keys it names, where a value replaces the stored one, `null` clears it and an absent key keeps it, so the human can correct text that publishes under their name. Unlike the verdict, a local run takes them. They have no flag. Each refusal leaves the draft unchanged:
 
 | Case | Code | Message | Fix |
 | :--- | :--- | :--- | :--- |
@@ -193,7 +193,7 @@ The summary orients the human while they sort findings, and is the opening prose
 | A reason outside the allowlist, or naming a finding id | `markdown` | names `risk.reasons` | the same |
 | A bad lens | `input` | `lenses[N] "<value>" must match ^[a-z0-9][a-z0-9-]{0,39}$`, or the count | the same |
 
-Result payload: `version`, `includedCount`.
+Result payload: `version`, `includedCount`, `riskKept` (boolean, `true` when the call kept the human's risk as above, amended on 2026-12-11 by `specs/064-risk-editor`).
 
 ### `loupe assess [<ref>...] [--status open|addressed] [--from <path>|-] [--expect-version n] [--json]`
 

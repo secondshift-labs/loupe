@@ -12,7 +12,7 @@
 
 - **Subject**: a risk editor on the overview of `loupe review`. `r` opens it. The human picks a tier or clears the risk, and writes one reason of their own, which a changed tier MUST have.
 - **Shape**: the human's reason goes first among the risk's reasons, and the draft records which reason is the human's in a new top-level `humanRiskReason` field, draft schema 11. The review window and `loupe show` mark that reason. The published review does not.
-- **Contracts**: the `loupe summary` and `loupe show --json` contracts, `docs/comment-format.md` and the goldens under `testdata/golden/cli` do not change.
+- **Contracts**: the `loupe show --json` contract, `docs/comment-format.md` and the goldens under `testdata/golden/cli` do not change. The 2026-12-11 amendment adds `riskKept` to the `loupe summary` result, because an agent call now keeps the risk the human set.
 - **Size**: one draft field, one editor in `internal/tui`, one mark in `loupe show`. No new command, flag, refusal code or dependency.
 - **Open**: nothing blocks. Each of the issue's four open questions has a pick below, with the options it rejected, so the owner can overturn it.
 
@@ -20,7 +20,7 @@
 
 - It adds the overview's risk editor to the review window. `specs/060-review-metadata` FR-025 drew the context read-only. This spec keeps that drawing and adds a mark on the human's reason.
 - It adds `humanRiskReason` to the draft, which bumps the draft `schema` from 10 to 11 under `docs/versioning.md`. The bump only adds a field, so no reader migrates.
-- `loupe summary` keeps its input, its result and its rules (`specs/060-review-metadata` FR-016). An agent call and a `--by human` call keep the human's mark only while its text stays among the reasons (FR-007).
+- `loupe summary` keeps its input. An agent call keeps a risk that holds the human's reason, and its result gains `riskKept` (the 2026-12-11 amendment below). That narrows `specs/060-review-metadata` FR-016, under which every agent call set the risk. A `--by human` call keeps the human's mark only while its text stays among the reasons (FR-007).
 - `loupe show --json` does not change. The mark stays out of it, so an agent that sends back the risk from `show` sends back exactly what `summary` accepts today.
 - The published review does not change (open question 1). The digest does not change, because the mark does not publish.
 - It amends `docs/tui-design.md` with the editor, and the summary pane in `specs/038-review-visual-design/contracts/layout.md` with the mark.
@@ -92,7 +92,7 @@ After the human's edit, gadfly runs `loupe summary` again and sends back the ris
 **Acceptance Scenarios**:
 
 1. **Given** a human tier and reason, **When** an agent `summary` call sends back the risk that `loupe show --json` printed, **Then** the tier, the reasons and the mark all stay.
-2. **Given** a human reason, **When** an agent `summary` call sends a risk without that text among its reasons, or no risk, **Then** the mark clears.
+2. **Given** a human reason, **When** an agent `summary` call sends another risk, or no risk, **Then** the tier, the reasons and the mark all stay, and the result says `riskKept: true` (amended 2026-12-11). **When** a `--by human` call sends a risk without that text among its reasons, or `null`, **Then** the mark clears.
 3. **Given** a human reason, **When** `loupe show --json` prints the risk, **Then** the risk holds the human's reason as a plain reason, and the result has no other new key.
 
 ---
@@ -122,13 +122,14 @@ After the human's edit, gadfly runs `loupe summary` again and sends back the ris
 - **FR-004**: `tab` and `shift+tab` MUST move between the tier and the reason. On the tier, `left`, `right`, `h` and `l` MUST move the pick. `enter` MUST save from either field. `esc` MUST close the editor and write nothing. The pane's top right MUST name the field with the keys, so focus reads without color.
 - **FR-005**: Saving with a tier MUST store that tier, and reasons that are the human's reason, when not empty, then the agent's reasons in their order. The agent's reasons are the stored reasons less the stored human reason. A human reason equal to an agent's reason MUST be stored once, first. The result MUST pass the checks of a `summary` risk (`specs/060-review-metadata` FR-015). Saving a tier other than the stored one, or a tier where no risk is stored, MUST refuse when the reason is empty, and say that a new tier needs the human's reason. Saving the stored tier needs no reason. Saving `none` MUST clear the risk and the mark, and MUST refuse when the reason is not empty. The summary, the verdict and the lenses MUST NOT change.
 - **FR-006**: The draft MUST gain an optional `humanRiskReason` string, and the draft `schema` MUST go from 10 to 11 under `docs/versioning.md`. A save MUST set it to the human's reason, or clear it when the reason is empty. No command MAY set it.
-- **FR-007**: Every `summary` call, by agent or by human, MUST keep `humanRiskReason` only when the risk it leaves holds that text among its reasons, and MUST clear it otherwise.
+- **FR-007**: An agent `summary` call MUST keep a risk that holds the human's reason, as FR-014 says. Every other `summary` call, by agent or by human, MUST keep `humanRiskReason` only when the risk it leaves holds that text among its reasons, and MUST clear it otherwise (amended 2026-12-11).
 - **FR-008**: A save MUST refuse, write nothing and say so, naming the stored tier, when the stored risk or mark differs from the one the editor opened on. A small window gives the notice the summary's rows, so the notice is where the human sees the new tier. A change elsewhere in the draft MUST NOT refuse it. On any refusal the editor MUST stay open with the human's pick and text, and the overview MUST show the draft as it now is.
 - **FR-009**: The summary pane MUST mark the human's reason with `you` in the context's label column, drawn as a note thread draws the human's author chip. `loupe show` without `--json` MUST start that reason's line with `human:` in place of the `- ` bullet. Each mark MUST sit where no reason's text can reach, so an agent cannot write a reason that reads as the human's. Neither the published review, `loupe show --json` nor the digest MAY carry the mark.
 - **FR-010**: The overview's help MUST list `r` in both modes. From 80 columns up, the overview's footer MUST also name `r risk` in its move group, so the human learns of the editor without opening help (owner, 2026-12-10, picked over a hint in the summary pane's border). Below 80 columns the footer MUST NOT name it, because it would add a row the 60 by 12 window cannot spare. The editor's footer MUST list its keys.
 - **FR-011**: The editor MUST meet the width tiers, `NO_COLOR` and monochrome rules of `docs/tui-design.md` and `specs/038-review-visual-design/contracts/layout.md`, and MUST work by keyboard alone.
 - **FR-012**: `docs/tui-design.md`, the summary pane of `specs/038-review-visual-design/contracts/layout.md` and the draft row of `docs/versioning.md` MUST describe the change.
 - **FR-013**: Tests MUST use local Git repositories, the fake GitHub and injected terminal input (Principle VII).
+- **FR-014**: While the risk holds the human's reason, an agent `summary` call MUST leave the risk and the mark as they are, whatever risk it sends, and MUST still refuse a risk that fails the checks of FR-005. It MUST set the summary, the verdict and the lenses as before. Its result MUST carry `riskKept: true`, and every other `summary` result MUST carry `riskKept: false`. A `--by human` call MUST NOT keep it (amended 2026-12-11).
 
 ### Key Entities
 
@@ -156,7 +157,7 @@ Each step is test-first.
 - II (nothing posts unread): the tier and reasons publish under the human's name on an attended review. The human now changes them where they read them, and the mark claims the human's words only through the review window, which no agent can drive. The published review shows only the final tier, as it shows every other edit the human makes. Pass, and stronger than before.
 - III (local files): no new file, service or network call. Pass.
 - IV (never touch the checkout): no Git change. Pass.
-- V (machine contract first): no command's help, input or result changes. The draft gains one field under the versioning rule. Pass.
+- V (machine contract first): no command's input changes. The 2026-12-11 amendment adds `riskKept` to the `loupe summary` result and its help, and `specs/001-loupe-v1/contracts/cli.md` records it. The draft gains one field under the versioning rule. Pass.
 - VI (simplicity): one field, one editor that reuses the label editor's picker and the rewrite editor's input. No new package or dependency. Pass.
 - VII (verified means ran): tests use local repositories, the fake GitHub and injected keys. Pass.
 
@@ -165,3 +166,27 @@ Each step is test-first.
 | Departure | Reason |
 | :--- | :--- |
 | The save checks only the risk and the mark for a write in between, where issue #178 named `--expect-version` | gadfly's echo moves the draft's version on every `summary` call, and every other write in review is scoped to what it changes. See Clarifications |
+
+## Amendment: an agent call keeps the human's risk
+
+Amended on 2026-12-11. The first version let an agent's next `summary` call replace the tier the human picked in review. The agent's call restored its own tier with no refusal. When that call repeated the human's reason text, the reason kept its human mark under a tier the human did not pick. Now that a new tier needs the human's reason, such a call also drops words the human was made to write.
+
+### Relationship to earlier specifications
+
+- It narrows `specs/060-review-metadata` FR-016: an agent call sets the risk only while the risk holds no human reason.
+- It adds `riskKept` to the `loupe summary` result in `specs/001-loupe-v1/contracts/cli.md`, `loupe summary --help` and the `human-review` skill. It removes and renames nothing.
+- The draft, its schema, `loupe show --json`, the published review and the review window do not change.
+
+### Clarifications
+
+- Q: Which risk does an agent call keep? → A: A risk that holds the human's reason, which is the risk the human saved in review. A new tier needs that reason (FR-005), so every tier the human picked holds it. A reason the human wrote under the agent's tier counts as well, because a human who saves a tier with their own reason has decided it. Rejected: a separate draft flag for a picked tier. It needs a schema bump, and it leaves a reason the human wrote free to stand under the agent's next tier, the fault this amendment removes.
+- Q: What does the agent call do with the risk it sends? → A: It checks it as before and then drops it. The call does not refuse, because the summary, the verdict and the lenses still land, and gadfly sends a risk on every call. Rejected: refusing the call, because the agent would have to drop its risk and call again to set a summary.
+- Q: How does the agent learn of it? → A: The result carries `riskKept`, `true` when the call kept the human's risk and `false` otherwise, and the text output ends `the human's risk stays`. `loupe show --json` still carries no mark, so the agent learns of the human's risk from the call it makes, not from a key it could send back.
+- Q: How does the human hand the risk back? → A: In review, by picking `none`, which clears the risk, or by emptying their reason. Either leaves no human reason, so the agent's next call sets the risk. These are the editor's existing saves, so the editor gains no key. A `--by human` call replaces the risk as before, since it is the human's own correction.
+
+### Acceptance Scenarios
+
+1. **Given** a risk the human set in review, **When** an agent `summary` call sends another risk and new lenses, **Then** the risk and the mark stay, the summary and the lenses change, and the result has `riskKept: true`.
+2. **Given** a risk the agent set and no human reason, **When** an agent `summary` call sends a risk, **Then** the risk is replaced and the result has `riskKept: false`.
+3. **Given** a risk the human set, **When** the human clears it or empties their reason in review, and then an agent `summary` call sends a risk, **Then** the risk is the agent's and the result has `riskKept: false`.
+4. **Given** a risk the human set, **When** an agent `summary` call sends a risk that fails the checks, **Then** the call refuses as before and the draft is unchanged.

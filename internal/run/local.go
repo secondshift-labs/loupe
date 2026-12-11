@@ -37,7 +37,7 @@ func NextLocal(root, cmd string, getenv func(string) string, target Target, diff
 	// A counter lost while runs remain starts again at 1. Refused before the counter moves, so every call says the
 	// same.
 	if _, err := os.Lstat(LocalDir(root, n)); err == nil {
-		return "", Ref{}, RecordRefusal(filepath.Join(localRoot, "next"), fmt.Errorf("it names local run %d, which already exists", n))
+		return "", Ref{}, counterBehind(root, n)
 	}
 	if err := writeLocalNext(localRoot, n+1); err != nil {
 		return "", Ref{}, err
@@ -51,6 +51,17 @@ func NextLocal(root, cmd string, getenv func(string) string, target Target, diff
 
 	prefix := target.Local.Prefix
 	return dir, Ref{Local: n, Prefix: prefix}, nil
+}
+
+// counterBehind names the number after the last run in its fix, since a lost counter leaves no file to inspect.
+func counterBehind(root string, n int) error {
+	next := filepath.Join(LocalRoot(root), "next")
+	free := n + 1
+	if runs, err := WalkLocal(root); err == nil && len(runs) > 0 {
+		free = max(free, runs[len(runs)-1].N+1)
+	}
+	return refusal.New(refusal.Record, fmt.Sprintf("cannot read %s: it names local run %d, which already exists", next, n),
+		fmt.Sprintf("set the counter past the last run with: echo %d > %s", free, next))
 }
 
 func readLocalNext(localRoot string) (int, error) {

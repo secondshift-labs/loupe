@@ -114,10 +114,13 @@ func TestNextLocalRefusesUnparsableNext(t *testing.T) {
 }
 
 // A counter lost while local runs remain names a run that exists. Each call refuses it the same way.
+// The fix names the number after the last run, since a lost counter leaves no file to inspect.
 func TestNextLocalRefusesACounterBehindTheRuns(t *testing.T) {
 	root := t.TempDir()
-	if _, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if _, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	next := filepath.Join(LocalRoot(root), "next")
 	if err := os.Remove(next); err != nil {
@@ -125,9 +128,19 @@ func TestNextLocalRefusesACounterBehindTheRuns(t *testing.T) {
 	}
 	for range 2 {
 		_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
-		if r, ok := refusal.As(err); !ok || r.Code != refusal.Record || !strings.Contains(r.Message, next) {
+		r, ok := refusal.As(err)
+		if !ok || r.Code != refusal.Record || !strings.Contains(r.Message, next) {
 			t.Fatalf("got %v, want a record refusal naming %s", err, next)
 		}
+		if want := "echo 3 > " + next; !strings.HasSuffix(r.Fix, want) {
+			t.Fatalf("fix %q, want it to end %q", r.Fix, want)
+		}
+	}
+	if err := os.WriteFile(next, []byte("3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ref, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil || ref.Local != 3 {
+		t.Fatalf("after the fix got run %d, %v; want run 3", ref.Local, err)
 	}
 }
 

@@ -373,9 +373,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// inputOpen is true while the human is writing or choosing in an input that holds the notice line: the note, the
+// options picker, the edit row, the rewrite editor or the risk editor.
+func (m *Model) inputOpen() bool {
+	return m.noting || m.picking || m.editing || m.rewriting || m.riskEditing
+}
+
 // pollHeld is true while redrawing would move something the human is writing or confirming.
 func (m *Model) pollHeld() bool {
-	return m.noting || m.picking || m.editing || m.rewriting || m.riskEditing || m.sending || (m.view != viewList && m.view != viewDetail && m.view != viewStart)
+	return m.inputOpen() || m.sending || (m.view != viewList && m.view != viewDetail && m.view != viewStart)
 }
 
 func (m *Model) schedulePoll() tea.Cmd {

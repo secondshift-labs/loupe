@@ -95,7 +95,7 @@ func (m *Model) browserDone(msg browserMsg) tea.Cmd {
 	}
 	// A list or detail request never quits, and its answer reaches only the review it came from: an editor or the
 	// publish flow the human has moved on to keeps its own notice line.
-	if (m.view != viewList && m.view != viewDetail) || m.noting || m.editing {
+	if (m.view != viewList && m.view != viewDetail) || m.inputOpen() {
 		return nil
 	}
 	if msg.err == nil {

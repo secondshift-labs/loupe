@@ -412,3 +412,26 @@ func TestThePublishedScreenClosesWithNoKey(t *testing.T) {
 		t.Fatalf("published %q", m.PublishedURL())
 	}
 }
+
+// A late answer from the browser keeps off every open input's notice line, not only the note and the edit row's.
+func TestLateBrowserAnswerLeavesAnOpenInputAlone(t *testing.T) {
+	for name, open := range map[string]func(m *Model){
+		"note":    func(m *Model) { m.noting = true },
+		"picker":  func(m *Model) { m.picking = true },
+		"edit":    func(m *Model) { m.editing = true },
+		"rewrite": func(m *Model) { m.rewriting = true },
+		"risk":    func(m *Model) { m.openRisk() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newModel(t, newFixture(t))
+			mustOpenFinding(t, m, "f-001")
+			m.browseID, m.browsing = 1, true
+			open(m)
+			m.notice = "kept"
+			m.Update(browserMsg{id: 1, from: viewDetail, err: errors.New("no browser")})
+			if m.notice != "kept" {
+				t.Errorf("the answer replaced the open input's notice with %q", m.notice)
+			}
+		})
+	}
+}

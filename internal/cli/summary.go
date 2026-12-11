@@ -58,10 +58,10 @@ at most 10 entries, each one line of at most 200 characters that passes the Mark
 and names no finding id. loupe gives neither a meaning. Like the verdict, each agent call sets
 them, so a call without them clears the ones before. A risk the human set in loupe review is the
 exception: an agent call keeps it, still checks the risk it sends, and reports riskKept true.
-The human hands the risk back by clearing it, or emptying their reason, in review. A --by human
-call changes only the keys it names: a value replaces the agent's, null clears it, and an absent
-key keeps it, so the human can correct what publishes under their name. They have no flag, and
-a local run takes them too.
+The human hands the risk back in review by emptying their reason and saving, with the tier kept
+or set to none. A --by human call changes only the keys it names: a value replaces the agent's,
+null clears it, and an absent key keeps it, so the human can correct what publishes under their
+name. They have no flag, and a local run takes them too.
 
 Result (--json):
   {"loupe": 1, "ok": true, "command": "summary", "run": "owner/repo#123@1",

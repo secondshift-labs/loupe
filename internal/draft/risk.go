@@ -83,7 +83,7 @@ type Context struct {
 }
 
 // KeepsRisk reports whether a summary call from by leaves the risk as it is. A risk that holds the human's reason is
-// one they set in review, and it stays their decision until they clear it or empty their reason there.
+// one they set in review, and it stays their decision until they empty their reason there.
 func KeepsRisk(d *Draft, by string) bool {
 	return by != ByHuman && HumanReason(d) != ""
 }

@@ -298,7 +298,7 @@ func TestSetContextSetsTheRiskWhenTheHumanSetNone(t *testing.T) {
 	}
 }
 
-// Clearing the risk in review, or emptying the human's reason, hands the risk back to the agent.
+// Emptying the human's reason in review, with the tier kept or cleared, hands the risk back to the agent.
 func TestSetContextSetsTheRiskOnceTheHumanHandsItBack(t *testing.T) {
 	for _, tier := range []string{"", RiskLow} {
 		d := NewEmpty()

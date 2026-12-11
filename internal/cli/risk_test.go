@@ -184,7 +184,7 @@ func TestAgentSummaryKeepsTheRiskTheHumanSet(t *testing.T) {
 	}
 }
 
-// Clearing the risk in review hands it back, so the agent's next call sets it again.
+// Emptying the reason and clearing the risk in review hands it back, so the agent's next call sets it again.
 func TestAgentSummarySetsTheRiskTheHumanHandedBack(t *testing.T) {
 	home, dir := sendBackRun(t)
 	if code, env, _ := execIn(t, home, contextInput, "summary", "--expect-findings", "2", "--from", "-"); code != 0 || env["riskKept"] != false {

@@ -116,7 +116,14 @@ func Build(in BuildInput) (Envelope, error) {
 	if err != nil {
 		return Envelope{}, err
 	}
-	risk, err := draft.CheckRisk(d.Risk, "loupe summary --from -")
+	riskFix := "loupe summary --from -"
+	if draft.KeepsRisk(d, draft.ByAgent) {
+		// An agent call would keep this risk. A --by human call skips --expect-findings, so it names the run to
+		// write nowhere else.
+		ref := run.Ref{Owner: in.Target.Owner, Repo: in.Target.Repo, Number: in.Target.Number, Round: in.Target.Round}
+		riskFix = "loupe summary --run " + ref.String() + " --by human --from -"
+	}
+	risk, err := draft.CheckRisk(d.Risk, riskFix)
 	if err != nil {
 		return Envelope{}, err
 	}

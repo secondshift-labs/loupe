@@ -235,8 +235,7 @@ func TestSetHumanRiskRefuses(t *testing.T) {
 	}
 }
 
-// gadfly sends back the risk from loupe show --json on every later summary, so the human's reason survives as long as
-// its text is still among the reasons, and the mark goes with it when it is not.
+// A human call that replaces the risk keeps the mark only while the human's reason is still among the reasons.
 func TestSetContextKeepsTheMarkOnlyWhileItsReasonStays(t *testing.T) {
 	d := NewEmpty()
 	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskLow, Reasons: []string{"mine", "agent"}}, "mine"
@@ -247,12 +246,76 @@ func TestSetContextKeepsTheMarkOnlyWhileItsReasonStays(t *testing.T) {
 	if err := SetContext(d, Context{}, ByHuman); err != nil || d.HumanRiskReason != "mine" {
 		t.Fatalf("a human call naming no risk dropped the mark: err %v mark %q", err, d.HumanRiskReason)
 	}
-	if err := SetContext(d, Context{Risk: &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}}, ByAgent); err != nil || d.HumanRiskReason != "" {
+	if err := SetContext(d, Context{SetRisk: true, Risk: &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}}, ByHuman); err != nil || d.HumanRiskReason != "" {
 		t.Fatalf("a risk without the reason kept the mark: err %v mark %q", err, d.HumanRiskReason)
 	}
 	d.Risk, d.HumanRiskReason = &Risk{Tier: RiskLow, Reasons: []string{"mine"}}, "mine"
-	if err := SetContext(d, Context{}, ByAgent); err != nil || d.HumanRiskReason != "" {
+	if err := SetContext(d, Context{SetRisk: true}, ByHuman); err != nil || d.HumanRiskReason != "" {
 		t.Fatalf("clearing the risk kept the mark: err %v mark %q", err, d.HumanRiskReason)
+	}
+}
+
+// A risk the human set in review is their decision, so an agent call keeps it whatever risk it sends, and still sets
+// the lenses.
+func TestSetContextKeepsTheHumansRiskFromTheAgent(t *testing.T) {
+	d := NewEmpty()
+	d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}
+	if err := SetHumanRisk(d, RiskLow, "mine", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	want := &Risk{Tier: RiskLow, Reasons: []string{"mine", "agent"}}
+	for _, c := range []Context{
+		{Lenses: []string{"security"}, Risk: &Risk{Tier: RiskHigh, Reasons: []string{"other"}}},
+		{Lenses: []string{"security"}},
+	} {
+		if !KeepsRisk(d, ByAgent) {
+			t.Fatal("KeepsRisk is false for an agent call over the human's risk")
+		}
+		if err := SetContext(d, c, ByAgent); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(d.Risk, want) || HumanReason(d) != "mine" || !reflect.DeepEqual(d.Lenses, []string{"security"}) {
+			t.Fatalf("risk %#v mark %q lenses %#v", d.Risk, d.HumanRiskReason, d.Lenses)
+		}
+	}
+	r := refusaltest.Want(t, SetContext(d, Context{Risk: &Risk{Tier: "severe"}}, ByAgent), refusal.Input)
+	if !strings.Contains(r.Message, "risk.tier") {
+		t.Fatalf("a bad agent risk over the human's: message %q", r.Message)
+	}
+	if KeepsRisk(d, ByHuman) {
+		t.Fatal("KeepsRisk is true for a human call")
+	}
+}
+
+func TestSetContextSetsTheRiskWhenTheHumanSetNone(t *testing.T) {
+	d := NewEmpty()
+	d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}
+	if KeepsRisk(d, ByAgent) {
+		t.Fatal("KeepsRisk is true over the agent's own risk")
+	}
+	if err := SetContext(d, Context{Risk: &Risk{Tier: RiskMedium}}, ByAgent); err != nil || d.Risk.Tier != RiskMedium {
+		t.Fatalf("err %v risk %#v", err, d.Risk)
+	}
+}
+
+// Emptying the human's reason in review, with the tier kept or cleared, hands the risk back to the agent.
+func TestSetContextSetsTheRiskOnceTheHumanHandsItBack(t *testing.T) {
+	for _, tier := range []string{"", RiskLow} {
+		d := NewEmpty()
+		d.Risk = &Risk{Tier: RiskHigh, Reasons: []string{"agent"}}
+		if err := SetHumanRisk(d, RiskLow, "mine", "fix"); err != nil {
+			t.Fatal(err)
+		}
+		if err := SetHumanRisk(d, tier, "", "fix"); err != nil {
+			t.Fatal(err)
+		}
+		if KeepsRisk(d, ByAgent) {
+			t.Fatalf("tier %q: KeepsRisk is true after the human handed the risk back", tier)
+		}
+		want := &Risk{Tier: RiskMedium, Reasons: []string{"new"}}
+		if err := SetContext(d, Context{Risk: want}, ByAgent); err != nil || !reflect.DeepEqual(d.Risk, want) || d.HumanRiskReason != "" {
+			t.Fatalf("tier %q: err %v risk %#v mark %q", tier, err, d.Risk, d.HumanRiskReason)
+		}
 	}
 }
 

@@ -152,6 +152,62 @@ func TestAgentEchoOfShowKeepsTheHumansRiskReason(t *testing.T) {
 	}
 }
 
+// setHumanRisk saves a tier and reason as the review window's risk editor does.
+func setHumanRisk(t *testing.T, dir, tier, reason string) {
+	t.Helper()
+	if _, err := draft.Mutate(dir, "review", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+		return draft.SetHumanRisk(d, tier, reason, "fix")
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The tier the human set in review is their decision, so an agent call keeps it and says so, and sets the rest.
+func TestAgentSummaryKeepsTheRiskTheHumanSet(t *testing.T) {
+	home, dir := sendBackRun(t)
+	setHumanRisk(t, dir, draft.RiskLow, "Only the docs build changes")
+	code, env, s := execIn(t, home, contextInput, "summary", "--expect-findings", "2", "--from", "-")
+	if code != 0 || env["riskKept"] != true {
+		t.Fatalf("exit %d riskKept %v stderr %q", code, env["riskKept"], s.stderr.String())
+	}
+	d, err := draft.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &draft.Risk{Tier: draft.RiskLow, Reasons: []string{"Only the docs build changes"}}
+	if !reflect.DeepEqual(d.Risk, want) || draft.HumanReason(d) != "Only the docs build changes" {
+		t.Fatalf("the agent replaced the human's risk: risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+	if d.Summary != "Two findings." || !reflect.DeepEqual(d.Lenses, []string{"security", "correctness"}) {
+		t.Fatalf("the rest of the call did not land: summary %q lenses %#v", d.Summary, d.Lenses)
+	}
+	code, s = runWithStdin(t, home, "", "summary", "--run", "o/r#1", "--expect-findings", "2", "--body", "Again.")
+	if code != 0 || !strings.Contains(s.stdout.String(), "the human's risk stays") {
+		t.Fatalf("exit %d stdout %q", code, s.stdout.String())
+	}
+}
+
+// Emptying the reason and clearing the risk in review hands it back, so the agent's next call sets it again.
+func TestAgentSummarySetsTheRiskTheHumanHandedBack(t *testing.T) {
+	home, dir := sendBackRun(t)
+	if code, env, _ := execIn(t, home, contextInput, "summary", "--expect-findings", "2", "--from", "-"); code != 0 || env["riskKept"] != false {
+		t.Fatalf("over no human risk: exit %d riskKept %v", code, env["riskKept"])
+	}
+	setHumanRisk(t, dir, draft.RiskLow, "Only the docs build changes")
+	setHumanRisk(t, dir, "", "")
+	code, env, s := execIn(t, home, contextInput, "summary", "--expect-findings", "2", "--from", "-")
+	if code != 0 || env["riskKept"] != false {
+		t.Fatalf("exit %d riskKept %v stderr %q", code, env["riskKept"], s.stderr.String())
+	}
+	d, err := draft.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Risk == nil || d.Risk.Tier != draft.RiskHigh || d.HumanRiskReason != "" {
+		t.Fatalf("risk %#v mark %q", d.Risk, d.HumanRiskReason)
+	}
+}
+
 // A clipped summary pane sends the human to show, so show marks the reason the human wrote, as the pane does.
 func TestShowMarksTheHumansRiskReason(t *testing.T) {
 	home, dir := sendBackRun(t)

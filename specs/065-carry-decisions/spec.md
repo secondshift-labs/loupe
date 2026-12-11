@@ -69,10 +69,11 @@ The same-code test, compared:
 
 ## How
 
-- `internal/diff`: `(*Diff).Shift(old *Diff, path, side string, line int) (offset int, ok bool)` finds the hunk in `old` that holds `line`, then the one hunk in `d` with the same lines. `(*Diff).SameChanges(old *Diff) bool` compares the two diffs positions aside.
-- `internal/draft`: `Carry(source *Draft, oldDiff, newDiff *diff.Diff) (*Draft, Carried)` applies rules 5 to 10 to a copy and returns the lists.
-- `internal/cli/capture.go`: `--carry` checks rule 3 under the capture lock, before the fetch. After the new diff parses, it loads the source draft and diff, calls `draft.Carry`, writes the carried draft in place of the empty one, and copies `handback.json` through the optional files. The result and the human output gain `carried`.
-- `internal/publish`: `leftHistory` names `RecaptureCommand(target) + " --carry"`.
+- `internal/diff`: `(*Diff).Shift(old *Diff, path, side string, line int) (offset int, ok bool)` finds the hunk in `old` that holds `line`, unique in its file, then the one alike hunk in `d` under the same rename source and modes. `(*Diff).SameChanges(old *Diff) bool` compares the two diffs positions aside. Hunks are alike when their lines, final newline and section match.
+- `internal/draft`: `Carry(d *Draft, oldDiff, newDiff *diff.Diff) Carried` applies rules 5 to 10 to `d` in place, the draft capture just loaded from the source round, and returns the lists.
+- `internal/cli/capture.go`: `--carry` checks rule 3 before the fetch, under the capture lock and the source round's run lock, and holds that run lock until the new round exists, releasing it with the capture lock before anything prints. After the new diff parses, capture loads the source draft and diff, calls `draft.Carry`, refuses rule 10's `previous-unreadable` case, writes the carried draft in place of the empty one, and copies `handback.json` through the optional files. The result and the human output gain `carried`.
+- `internal/gitx`: the captured diff pins `--submodule=short`, `--ignore-submodules=none` and `--full-index`, so user config cannot hide a gitlink change or vary blob id length.
+- `internal/publish`: `leftHistory` names `carryCommand(target)`: `loupe capture <url> --carry` without `--source`, or `RecaptureCommand(target)` for a run an installation token captured.
 
 ### Constitution Check
 

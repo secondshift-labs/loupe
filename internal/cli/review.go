@@ -150,10 +150,9 @@ func (h *heldRound) release() error {
 
 // carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). It first records the hand-back, as
 // quitting review does. The carry refuses review-open while any session is open on the round, so its probe asks
-// whether a review other than this one holds it. The new round's session is held as the round is created, under the
-// capture lock, and the old one released after, so a handoff, which probes its own round and then the newest first,
-// finds one of them held. Holding the old round longer would send a handoff of it to wait on a round that is never
-// published.
+// whether a review other than this one holds it. The new round's session is taken on its files before they appear as
+// the round, and the old one released after, so a handoff finds one of them held whenever it probes. Holding the old
+// round longer would send a handoff of it to wait on a round that is never published.
 func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried, error) {
 	return func(ctx context.Context, head string) (tui.Carried, error) {
 		target, err := run.LoadTarget(h.dir)
@@ -172,7 +171,7 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 			return nil
 		}
 		c, err := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath, from: target.Round, head: head,
-			sessionOpen: h.probe, created: hold})
+			sessionOpen: h.probe, staged: hold})
 		if err != nil {
 			if session != nil {
 				_ = session.Release()

@@ -256,9 +256,9 @@ type captureRequest struct {
 	// refuses when the newest round or the pull request's head is another, since the human agreed to these.
 	from int
 	head string
-	// created runs once the new round exists, before capture lets go of its locks, so the window holds its session
-	// there before anything else can find the round.
-	created func(dir string) error
+	// staged runs on the new round's files before they appear as the round, so the window's session is held there
+	// from the moment anything can find the round.
+	staged func(dir string) error
 	// sessionOpen probes the source round for an open review. The window replaces it, since its own session is open
 	// there; nil is run.SessionOpen.
 	sessionOpen func(dir string) (bool, error)
@@ -542,13 +542,8 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		return captured{}, leftRefs(fmt.Errorf("encode draft: %w", err))
 	}
 	dir := run.RunDir(root, owner, repo, number, ref.Round)
-	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again); err != nil {
+	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again, req.staged); err != nil {
 		return captured{}, leftRefs(err)
-	}
-	if req.created != nil {
-		if err := req.created(dir); err != nil {
-			return captured{}, err
-		}
 	}
 	unlockErr := errors.Join(release(), held.Unlock())
 	release, held = func() error { return nil }, nil
@@ -740,8 +735,8 @@ func githubReadRefusal(err error, prURL string) error {
 
 // createRound reports a lost race for the round directory as lock. The capture lock should already rule that out;
 // this keeps the outcome a refusal if two captures still reach the same round.
-func createRound(dir string, target run.Target, diffBytes, draftJSON []byte, optional map[string][]byte, prURL string) error {
-	err := run.CreateRun(dir, target, diffBytes, draftJSON, optional)
+func createRound(dir string, target run.Target, diffBytes, draftJSON []byte, optional map[string][]byte, prURL string, staged func(string) error) error {
+	err := run.CreateRunStaged(dir, target, diffBytes, draftJSON, optional, staged)
 	if r, ok := refusal.As(err); ok && r.Code == refusal.Internal {
 		if _, statErr := os.Lstat(dir); statErr == nil {
 			pr := run.Ref{Owner: target.Owner, Repo: target.Repo, Number: target.Number}

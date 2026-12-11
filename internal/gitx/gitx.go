@@ -211,7 +211,8 @@ func Toplevel(dir string) (string, error) {
 // CommonDir returns the repository directory that every worktree of dir shares. Git prints it relative to dir, and
 // --path-format=absolute needs Git 2.31.
 func CommonDir(dir string) (string, error) {
-	out, err := git(dir, "rev-parse", "--git-common-dir")
+	// In the C locale, so a caller can read git's "not a git repository" whatever language the user's git speaks.
+	out, err := run(dir, append(cleanEnv(), "LC_ALL=C"), nil, "rev-parse", "--git-common-dir")
 	if err != nil {
 		return "", err
 	}

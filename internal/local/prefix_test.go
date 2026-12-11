@@ -100,6 +100,9 @@ func TestLocateASubmodule(t *testing.T) {
 
 func TestLocateOutsideGit(t *testing.T) {
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(t.TempDir()))
+	// Locate reads git's own words, so a git that speaks the user's language MUST still say them in English.
+	t.Setenv("LC_ALL", "fr_FR.UTF-8")
+	t.Setenv("LANGUAGE", "fr")
 	dir := t.TempDir()
 	got, err := Locate(dir)
 	if err != nil {

@@ -27,7 +27,7 @@ const content = '\x00'
 // It parses with goldmark, not GitHub's cmark-gfm, so where the two disagree it reads the text as goldmark does.
 func OneDisclosure(src string) error {
 	var stream strings.Builder
-	for _, p := range rawHTML([]byte(src)) {
+	for _, p := range rawHTML([]byte(lineEnds.Replace(src))) {
 		stream.WriteString(p.text)
 	}
 	return balanced(stream.String())

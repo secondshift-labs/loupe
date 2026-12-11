@@ -288,6 +288,19 @@ func TestBuildRefusesAFindingThatComposesUnbalanced(t *testing.T) {
 	}
 }
 
+// CommonMark ends a line at a lone carriage return, as Check reads it, so the composed check reads it the same way and
+// a fence that Check saw closed stays closed.
+func TestBuildReadsALoneCarriageReturnAsALineEnd(t *testing.T) {
+	d := readyDraft()
+	d.Findings[1].Body = "~~~\rx\r~~~"
+	if err := markdown.Check(d.Findings[1].Body, markdown.Body, ""); err != nil {
+		t.Fatalf("the body fails the allowlist: %v", err)
+	}
+	if _, err := Build(buildInput(fixtureTarget(), d, "comment", "none", false)); err != nil {
+		t.Fatalf("Build = %v, want the body that Check accepted to compose", err)
+	}
+}
+
 func TestBuildCarriesSource(t *testing.T) {
 	target := fixtureTarget()
 	target.Source = "gadfly-review-pr@2.2.0"

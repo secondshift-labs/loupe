@@ -23,6 +23,8 @@ var hiddenFromTheScanner = []struct {
 	{"fence left open where the scanner closes it", "- a\n\n  ```\nx\n```", "fence", 5},
 	{"pre block behind a hidden fence", "\u00a0```\n<pre>\n```", "html", 2},
 	{"details left open behind a hidden fence", "\u00a0```\n<details>\n<summary>x</summary>\n```", "depth", 2},
+	{"details with an attribute behind a hidden fence", "\u00a0```\n<details class=x>\n<summary>x</summary>\n\nb\n\n</details>\n```", "html", 2},
+	{"summary with an attribute behind a hidden fence", "\u00a0```\n<details>\n<summary title=x>x</summary>\n\nb\n\n</details>\n```", "html", 3},
 }
 
 func TestCheckRefusesHTMLThatGoldmarkReads(t *testing.T) {

@@ -41,6 +41,9 @@ const (
 
 const maxBytes = 64 * 1024
 
+// lineEnds reads a line end as CommonMark does, at \n, \r\n or a lone \r. goldmark splits at \n alone.
+var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 // The renderer wraps a finding body in one more <details> than a summary, so a body gets one level less.
 const (
 	maxDepthBody    = 15
@@ -66,7 +69,7 @@ func Check(text string, kind Kind, fix string) error {
 		return s.refuse(ruleLimit, 1, fmt.Sprintf("it is %d bytes; at most %d bytes (64 KiB) are allowed", len(text), maxBytes))
 	}
 	// CommonMark ends a line at \n, \r\n or a lone \r; splitting on \n alone would hide a fence opened after a lone \r.
-	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
+	text = lineEnds.Replace(text)
 	for i, line := range strings.Split(text, "\n") {
 		if err := s.line(i+1, line); err != nil {
 			return err

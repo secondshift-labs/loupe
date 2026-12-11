@@ -42,6 +42,9 @@ func (s *scanner) parsed(text string) error {
 			rest, at := p.text[i:], p.offset+i
 			tag := detailsTag.FindString(rest)
 			switch {
+			case (tag != "" || summaryTag.MatchString(rest)) && !allowedTag(rest):
+				reason, _ := htmlAt(rest)
+				return s.refuse(ruleHTML, lineOf(at, 0), reason)
 			case tag != "" && rest[1] != '/':
 				openers = append(openers, at)
 			case tag != "" && len(openers) > 1 && at == closeAt:
@@ -70,4 +73,17 @@ func (s *scanner) parsed(text string) error {
 		}
 	}
 	return s.refuse(ruleFence, line, "the fence opened here is never closed as GitHub reads it, so it hides the rest of the review")
+}
+
+// allowedTag reports that the tag text opens with is one of the five the allowlist names, with no attribute.
+func allowedTag(text string) bool {
+	end := strings.IndexByte(text, '>')
+	if end < 0 {
+		return false
+	}
+	switch text[:end+1] {
+	case "<details>", "<details open>", "</details>", "<summary>", "</summary>":
+		return true
+	}
+	return false
 }

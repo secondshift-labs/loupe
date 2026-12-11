@@ -45,11 +45,13 @@ func (m *Model) updateCarry(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "y":
 		done, result := make(chan struct{}), &carryDone{}
-		m.carrying, m.carryEnded, m.carryResult, m.view = true, done, result, viewPublishing
+		ctx, cancel := context.WithCancel(context.Background())
+		m.carrying, m.carryEnded, m.carryResult, m.carryCancel, m.carryCanceled, m.view = true, done, result, cancel, false, viewPublishing
 		m.say(style.Dim, "carrying the draft to "+render.ShortSHA(m.carryHead)+"...")
 		carry, head := m.cfg.Carry, m.carryHead
 		return func() tea.Msg {
-			result.carried, result.err = carry(context.Background(), head)
+			defer cancel()
+			result.carried, result.err = carry(ctx, head)
 			close(done)
 			return *result
 		}
@@ -60,9 +62,26 @@ func (m *Model) updateCarry(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// cancelCarry ends a carry stalled on the network. A carry that already created its round still ends as carried.
+func (m *Model) cancelCarry() {
+	if m.carryCancel != nil && !m.carryCanceled {
+		m.carryCancel()
+		m.carryCanceled = true
+		m.say(style.Dim, "canceling the carry...")
+	}
+}
+
 // carryFinished shows the carried round, or the refusal over the round review was on.
 func (m *Model) carryFinished(msg carryDone) tea.Cmd {
 	m.carrying, m.view = false, viewList
+	if msg.err != nil && m.carryCanceled {
+		m.say(style.Dim, strings.TrimSpace(m.glyphs.Canceled+" carry canceled; nothing changed"))
+		changed, err := m.reload()
+		if changed != "" {
+			m.notice += "; " + changed
+		}
+		return m.fail(err)
+	}
 	if msg.err != nil {
 		var r *refusal.Error
 		if !errors.As(msg.err, &r) {
@@ -147,14 +166,17 @@ func (m *Model) carryView() string {
 		{m.styles.Text().Render, fmt.Sprintf("y carries this draft to %s as the next round. A decision stays where the code under it is the same, and moves with it. An accepted finding whose code changed, and any finding whose lines left the diff, comes back to decide again. Nothing is sent until you publish again.", to)},
 		{m.styles.Secondary().Render, fmt.Sprintf("n keeps round %d as it is.", round)},
 	}
-	// A short window keeps what y does and drops the n line, which the footer also names.
+	// A short window drops the n line first, which the footer also names, then the blank rows, then shortens the rest.
 	short := []carryPara{
 		{m.styles.Warn.Render, fmt.Sprintf("Head moved from %s to %s. Round %d cannot be published.", from, to, round)},
-		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s and sends nothing. Decisions on unchanged code stay. Accepted findings on changed code, and any whose lines left, come back.", to)},
+		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s as a new round and sends nothing. Decisions on unchanged code stay. Accepted findings on changed code, and any whose lines left, come back.", to)},
 	}
 	lines := m.carryLines(full, inner, true)
 	if len(lines) > rows {
-		lines = m.carryLines(full, inner, false)
+		lines = m.carryLines(full[:2], inner, true)
+	}
+	if len(lines) > rows {
+		lines = m.carryLines(full[:2], inner, false)
 	}
 	if len(lines) > rows {
 		lines = m.carryLines(short, inner, false)

@@ -221,7 +221,7 @@ func TestCarryOfferFitsTheSmallestWindow(t *testing.T) {
 	m := modelOf(t, readyFixture(t, "reviewer", "author"), testEnv, 60, 12)
 	m.carryHead, m.view = rewrittenHead, viewCarry
 	view := ansi.Strip(m.View().Content)
-	for _, want := range []string{"Head moved", "1111111", "9999999", "y carries", "nothing", "unchanged", "whose lines left", "y carry"} {
+	for _, want := range []string{"Head moved", "1111111", "9999999", "y carries", "round", "Nothing", "the same", "left the diff", "y carry"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("60x12 offer lacks %q:\n%s", want, view)
 		}
@@ -281,5 +281,30 @@ func TestWaitForSendReportsACarryThatFailed(t *testing.T) {
 	<-waited
 	if m.Err() == nil || m.Err().Error() != "git fetch failed" {
 		t.Errorf("Err() = %v; want the carry's error", m.Err())
+	}
+}
+
+// ctrl+c ends a carry that waits on the network, and nothing changes.
+func TestCtrlCCancelsARunningCarry(t *testing.T) {
+	dir := readyFixture(t, "reviewer", "author")
+	gh := newPublishFake(t)
+	gh.SetHead("acme", "widgets", 42, rewrittenHead)
+	stalled := func(ctx context.Context, _ string) (Carried, error) {
+		<-ctx.Done()
+		return Carried{}, ctx.Err()
+	}
+	tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = stalled })
+	reachOffer(t, tm)
+	tm.Type("y")
+	waitFor(t, tm, "ctrl+c cancel")
+	tm.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	waitFor(t, tm, "carry canceled; nothing changed")
+	tm.Type("q")
+	m, ok := tm.FinalModel(t).(*Model)
+	if !ok {
+		t.Fatal("final model is not *Model")
+	}
+	if m.Err() != nil || m.cfg.Dir != dir || m.target.Round != 1 {
+		t.Errorf("err %v on %s round %d; want round 1 with no error", m.Err(), m.cfg.Dir, m.target.Round)
 	}
 }

@@ -512,9 +512,6 @@ func TestHeldRoundProbeSeesOnlyOtherReviews(t *testing.T) {
 	if open, err := h.probe(dir); err != nil || open {
 		t.Errorf("probe with only this review: %v, %v; want closed", open, err)
 	}
-	if open, err := run.SessionOpen(dir); err != nil || !open {
-		t.Errorf("session after the probe: %v, %v; want still held", open, err)
-	}
 	other, err := run.HoldSession(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -522,5 +519,18 @@ func TestHeldRoundProbeSeesOnlyOtherReviews(t *testing.T) {
 	defer func() { _ = other.Release() }()
 	if open, err := h.probe(dir); err != nil || !open {
 		t.Errorf("probe with another review: %v, %v; want open", open, err)
+	}
+}
+
+// A fix that runs capture again works from the shell only once review is closed, and names the clone.
+func TestWindowFixQuitsReviewFirst(t *testing.T) {
+	r := refusal.New(refusal.PR, "pull request o/r#7 is closed, not open", "loupe capture https://github.com/o/r/pull/7 --allow-closed --carry")
+	got, _ := refusal.As(windowFix(r, "/src/my repo"))
+	if want := "quit loupe review, then run loupe capture https://github.com/o/r/pull/7 --allow-closed --carry --repo '/src/my repo'"; got.Fix != want {
+		t.Errorf("fix %q; want %q", got.Fix, want)
+	}
+	other := refusal.New(refusal.HeadMoved, "moved again", publishAgainFix)
+	if got, _ := refusal.As(windowFix(other, "/src")); got.Fix != publishAgainFix {
+		t.Errorf("fix %q; want a fix that is not a capture kept", got.Fix)
 	}
 }

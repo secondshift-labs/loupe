@@ -146,6 +146,8 @@ type fixture struct {
 	gh     func(args []string) Ran
 	sign   func(args []string) Ran
 	binary func(path string, args []string) (Ran, bool)
+	// executed lists each program that ran other than gh and codesign.
+	executed []string
 }
 
 // newFixture runs as version from a stand-in binary in a directory of its own, with gh answering that no
@@ -180,6 +182,7 @@ func (f *fixture) run(ctx context.Context, name string, args ...string) Ran {
 	case "codesign":
 		return f.sign(args)
 	}
+	f.executed = append(f.executed, name)
 	if f.binary != nil {
 		if ran, ok := f.binary(name, args); ok {
 			return ran
@@ -677,6 +680,34 @@ func TestInstallChecksTheAttestation(t *testing.T) {
 			}
 			if got := readRatchet(f.target); got.from != c.recorded || got.err != nil {
 				t.Errorf("%s holds %q (%v), want %q", attestedFile, got.from, got.err, c.recorded)
+			}
+		})
+	}
+}
+
+// The new binary is code from the download, so nothing runs it until its signer and its attestation have passed.
+func TestInstallRunsNoBinaryThatAFailedCheckRefused(t *testing.T) {
+	for name, refuse := range map[string]func(t *testing.T, f *fixture){
+		"another signer": func(t *testing.T, f *fixture) { f.signedOnMac(t, signedBy(team), false) },
+		"a failed attestation": func(_ *testing.T, f *fixture) {
+			f.gh = func(args []string) Ran {
+				if args[0] == "api" {
+					return attested
+				}
+				return Ran{Status: 1, Stderr: []byte("verification failed")}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "0.21.0")
+			f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
+			refuse(t, f)
+			_, err := f.install(t, false)
+			wantRefusal(t, err, refusal.ReleaseUnverified, "")
+			for _, ran := range f.executed {
+				if strings.Contains(ran, ".loupe-update-") {
+					t.Errorf("the downloaded binary ran: %s", ran)
+				}
 			}
 		})
 	}

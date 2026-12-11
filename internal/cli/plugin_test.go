@@ -211,6 +211,23 @@ func TestPluginSkillProhibitions(t *testing.T) {
 	}
 }
 
+// human-decide's rules are pinned as whole lines too, so weakening a MUST NOT fails.
+func TestPluginDecideSkillProhibitions(t *testing.T) {
+	lines := strings.Split(skillBody(t, "human-decide"), "\n")
+	for _, want := range []string{
+		"- You MUST NOT run `loupe review` yourself; `loupe handoff` MAY open it for the human, as section 3 describes.",
+		"- You MUST NOT allocate a pseudo-terminal to reach `loupe review`: no `script`, `expect`, `unbuffer`, or `pty` libraries.",
+		"- You MUST NOT send keys or text to, read output from, resize, close, or reuse a pane running `loupe review`.",
+		"- You MUST NOT pipe or script confirmation into any loupe command.",
+		"- You MUST NOT apply any finding's change before the run is returned, and you MUST NOT apply a finding the human excluded.",
+		"- When a command refuses, the result has `\"ok\": false` and an `error` object. You SHOULD read `error.code` and follow `error.fix`, which names the corrective command. You MUST NOT work around a refusal by editing loupe's files.",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("human-decide/SKILL.md lacks the line %q", want)
+		}
+	}
+}
+
 type pluginHookEntry struct {
 	Matcher string `json:"matcher"`
 	Hooks   []struct {

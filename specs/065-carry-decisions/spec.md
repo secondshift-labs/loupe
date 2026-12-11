@@ -13,14 +13,14 @@
 - **Subject**: `loupe capture <pr-url> --carry` starts the new round with the newest round's draft, decisions included, re-anchored to the new head.
 - **Same-code test**: a finding keeps its decision when the diff hunk under it holds the same lines at the new head, in exactly one place. Its lines move by that hunk's offset.
 - **Otherwise**: an accepted finding loses its acceptance and goes back to the human, and capture says which and why. A finding whose lines left the diff becomes a general finding with no decision.
-- **Scope**: one capture flag, one capture result key, and new fix text for `head-moved`. No run file, draft field or published format changes.
+- **Scope**: one capture flag, one capture result key, new fix text for `head-moved`, and one draft field, `recheck`, which takes the draft to schema 13. No other run file and no published format changes.
 - **Open**: none blocking. The picks below are the owner's to overturn.
 
 ## Relationship to earlier specifications
 
 - It amends the `loupe capture` section of `specs/001-loupe-v1/contracts/cli.md` with `--carry` and the `carried` result key, and the fix in the `head-moved` row of its error table.
 - `specs/056-approve-moved-head` does not change. A head that only gained commits still publishes at the captured commit.
-- `docs/comment-format.md`, `draft.json` and every other run file keep their fields and schemas. A carried draft is an ordinary draft.
+- `draft.json` gains `recheck` and moves to schema 13 under `docs/versioning.md`: an added field, so no migration. `docs/comment-format.md` and every other run file keep their fields and schemas.
 
 ## Problem
 
@@ -84,7 +84,7 @@ The same-code test, compared:
 | II. Nothing posts unread under a human's name | Pass | An acceptance carries only where the code under the finding is the same. Any other acceptance is dropped, and the human decides again at the new code. The confirmation and its one request do not change. |
 | III. Local files, no service | Pass | The carry reads two local runs. No network call is added. |
 | IV. Never touch the user's checkout | Pass | Capture fetches into its private refs as today. The carry reads only run files. |
-| V. Machine contract first | Pass | `--carry`, `carried` and the refusals are amendments to `contracts/cli.md`. No run file changes, so no schema bump. |
+| V. Machine contract first | Pass | `--carry`, `carried` and the refusals are amendments to `contracts/cli.md`. The draft's added `recheck` field bumps its schema to 13, and `schema_test.go` pins the new field set. |
 | VI. Simplicity over ceremony | Pass | Two diff helpers and one draft function. No new dependency. |
 | VII. Verified means ran | Pass, with Unverified | Tests use `gitrepo` and `fakegh`. A live force-pushed pull request goes on the Unverified list. |
 

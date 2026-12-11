@@ -417,12 +417,13 @@ func (c *confirmation) summary(m *Model) string {
 	return strings.Join(append(parts, required...), sep)
 }
 
-// closedLine is what the confirmation says of a pull request that merged or closed after capture. Publishing still
-// sends, since a review on a merged pull request is a use loupe supports (specs/039-capture-allow-closed).
+// recheckLine is what the confirmation says of assessments a carry kept across a changed diff (specs/065-carry-decisions).
 func recheckLine(refs []string) string {
 	return strings.Join(refs, ", ") + " were assessed before a rewrite changed the diff and publish as they stand. ctrl+c cancels so the agent can run loupe assess."
 }
 
+// closedLine is what the confirmation says of a pull request that merged or closed after capture. Publishing still
+// sends, since a review on a merged pull request is a use loupe supports (specs/039-capture-allow-closed).
 func closedLine(state string) string {
 	return "This pull request was " + state + " after capture. y still sends the review to it."
 }

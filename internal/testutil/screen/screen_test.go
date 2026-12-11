@@ -3,6 +3,7 @@ package screen
 import (
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -163,4 +164,38 @@ func TestQueriesDoNotWaitForTheProgramToRead(t *testing.T) {
 		t.Fatal("the program blocked writing its queries until it read their replies")
 	}
 	s.Wait()
+}
+
+// fatal records a Fatalf and ends the goroutine that called it, as testing.T does.
+type fatal struct {
+	testing.TB
+	message chan string
+}
+
+func (fatal) Helper() {}
+
+func (f fatal) Fatalf(format string, args ...any) {
+	f.message <- fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+// A program that stops reading leaves a key's write blocked on the pipe, so Press gives up after the guard.
+func TestPressFailsWhenTheProgramStopsReading(t *testing.T) {
+	stop := make(chan struct{})
+	s := Start(t, 40, 10, func(io.Reader, io.Writer, io.Writer) int {
+		<-stop
+		return 0
+	})
+	defer close(stop)
+	f := fatal{TB: t, message: make(chan string, 1)}
+	s.t, s.guard = f, 50*time.Millisecond
+	go s.Press("a")
+	select {
+	case m := <-f.message:
+		if !strings.Contains(m, `sending "a"`) {
+			t.Fatalf("Press failed with %q", m)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Press is still blocked after 5s")
+	}
 }

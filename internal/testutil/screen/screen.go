@@ -17,9 +17,6 @@ import (
 	"github.com/charmbracelet/x/vt"
 )
 
-// guard only turns a hung test into a failure that shows the screen; nothing waits for it to pass.
-const guard = 10 * time.Second
-
 // keys are the named keys Press sends, as a terminal encodes them. Each is written on its own, which is what keeps
 // esc from joining the key after it into one alt-key sequence.
 var keys = map[string]string{
@@ -28,9 +25,10 @@ var keys = map[string]string{
 }
 
 type Screen struct {
-	t  testing.TB
-	in *io.PipeWriter
-	mu sync.Mutex
+	t     testing.TB
+	in    *io.PipeWriter
+	guard time.Duration
+	mu    sync.Mutex
 	// changed is closed and replaced on every write and when the program ends, so a waiter wakes on news.
 	changed        chan struct{}
 	drawn          bytes.Buffer
@@ -49,7 +47,7 @@ type Screen struct {
 func Start(t testing.TB, width, height int, fn func(stdin io.Reader, stdout, stderr io.Writer) int) *Screen {
 	t.Helper()
 	pr, pw := io.Pipe()
-	s := &Screen{t: t, in: pw, changed: make(chan struct{})}
+	s := &Screen{t: t, in: pw, guard: guard, changed: make(chan struct{})}
 	s.initTerminal(width, height)
 	// The emulator answers terminal queries through the same input as keys. It answers while the program's write holds
 	// the screen, so the answers wait in a queue, as a tty's input buffer holds them, rather than in a pipe the program
@@ -213,17 +211,29 @@ func (s *Screen) Press(names ...string) {
 	}
 }
 
+// send writes one key. The pipe holds nothing, so the write waits until the program reads it, and a program that has
+// stopped reading would hold it forever.
 func (s *Screen) send(name, seq string) {
 	s.t.Helper()
-	if _, err := io.WriteString(s.in, seq); err != nil {
-		s.t.Fatalf("screen: sending %q: %v\n%s", name, err, s.tail())
+	written := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(s.in, seq)
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		if err != nil {
+			s.t.Fatalf("screen: sending %q: %v\n%s", name, err, s.tail())
+		}
+	case <-time.After(s.guard):
+		s.t.Fatalf("screen: sending %q: the program has not read it after %s\n%s", name, s.guard, s.tail())
 	}
 }
 
 // WaitFor returns a fresh completed frame that contains every requested string. It fails if the program ends first.
 func (s *Screen) WaitFor(want ...string) string {
 	s.t.Helper()
-	deadline := time.After(guard)
+	deadline := time.After(s.guard)
 	for {
 		s.mu.Lock()
 		fresh, changed, ended := []byte(s.frame), s.changed, s.ended
@@ -240,7 +250,7 @@ func (s *Screen) WaitFor(want ...string) string {
 		select {
 		case <-changed:
 		case <-deadline:
-			s.t.Fatalf("screen: %q not shown after %s\n%s", missing(fresh, want), guard, s.tail())
+			s.t.Fatalf("screen: %q not shown after %s\n%s", missing(fresh, want), s.guard, s.tail())
 			return ""
 		}
 	}
@@ -280,7 +290,7 @@ func (s *Screen) Running() bool {
 // Wait returns once the program ends, with everything it wrote and its exit code.
 func (s *Screen) Wait() (stdout, stderr string, exit int) {
 	s.t.Helper()
-	deadline := time.After(guard)
+	deadline := time.After(s.guard)
 	for {
 		s.mu.Lock()
 		changed, ended := s.changed, s.ended
@@ -292,7 +302,7 @@ func (s *Screen) Wait() (stdout, stderr string, exit int) {
 		select {
 		case <-changed:
 		case <-deadline:
-			s.t.Fatalf("screen: the program is still running after %s\n%s", guard, s.tail())
+			s.t.Fatalf("screen: the program is still running after %s\n%s", s.guard, s.tail())
 		}
 	}
 }

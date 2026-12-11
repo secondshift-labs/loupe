@@ -30,7 +30,8 @@ type Carried struct {
 type Redecide struct {
 	ID  string `json:"id"`
 	Why string `json:"why"`
-	// Was is where a gone finding pointed, since its draft no longer says.
+	// Was is where the finding pointed in the source round: a gone finding's draft no longer says, and a changed
+	// finding keeps that line number although its hunk changed, so the code there may not be what it was about.
 	Was *Location `json:"was,omitempty"`
 }
 
@@ -91,7 +92,12 @@ func Carry(d *Draft, oldDiff, newDiff *diff.Diff) Carried {
 			}
 		case why != "" && disposition(d, *f) == DispositionAccepted:
 			delete(d.Decisions, f.ID)
-			carried.Redecide = append(carried.Redecide, Redecide{ID: f.ID, Why: why})
+			r := Redecide{ID: f.ID, Why: why}
+			if why == WhyChanged {
+				was := loc.Published()
+				r.Was = &was
+			}
+			carried.Redecide = append(carried.Redecide, r)
 		}
 	}
 	d.Schema = schemaVersion

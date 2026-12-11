@@ -151,7 +151,7 @@ func TestCarryAcrossARebase(t *testing.T) {
 	}
 	was := func(line int) *Location { return &Location{Path: "a.go", Side: SideRight, Line: line} }
 	want := []Redecide{
-		{ID: "f-002", Why: WhyChanged}, {ID: "f-003", Why: WhyGone, Was: was(32)}, {ID: "f-004", Why: WhyGone, Was: was(31)},
+		{ID: "f-002", Why: WhyChanged, Was: was(33)}, {ID: "f-003", Why: WhyGone, Was: was(32)}, {ID: "f-004", Why: WhyGone, Was: was(31)},
 		{ID: "f-006", Why: WhyDiffChanged}, {ID: "f-008", Why: WhyGone, Was: was(30)},
 	}
 	if !reflect.DeepEqual(got.Redecide, want) {

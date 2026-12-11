@@ -123,7 +123,7 @@ func TestCaptureCarryPutsChangedCodeBackInFrontOfTheHuman(t *testing.T) {
 	for _, line := range []string{
 		"carried from round 1",
 		"moved to the new head's lines: f-001",
-		"decide again, the code under them changed: f-002",
+		"decide again and check each anchor, since the code under them changed: f-002 (was src/app.go:3)",
 		"decide again, the pull request's changes differ: f-003",
 		"the verdict and risk were cleared",
 	} {

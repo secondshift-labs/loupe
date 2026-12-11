@@ -63,7 +63,8 @@ move with that hunk. An acceptance on code that changed is dropped, so the human
 again; an exclusion stays. A finding whose lines left the diff becomes a general finding,
 with no decision. A general finding keeps its decision only when the whole diff is the same.
 The result's carried lists the moved findings and, under redecide, each finding to decide
-again with why: changed, gone or diff-changed.
+again with why: changed, gone or diff-changed, and for changed and gone, was, where it
+pointed. A changed finding keeps that line number, so check that it still sits on its code.
 
 The clone is --repo, or the working directory.
 
@@ -711,7 +712,7 @@ func carriedLines(c map[string]any) []string {
 		byWhy[r.Why] = append(byWhy[r.Why], id)
 	}
 	for _, why := range []struct{ key, text string }{
-		{draft.WhyChanged, "decide again, the code under them changed"},
+		{draft.WhyChanged, "decide again and check each anchor, since the code under them changed"},
 		{draft.WhyDiffChanged, "decide again, the pull request's changes differ"},
 		{draft.WhyGone, "decide again, their lines left the diff, so they are general now"},
 	} {

@@ -1252,3 +1252,19 @@ func TestShiftArrowsScrollTheFindingsWhileTyping(t *testing.T) {
 		}
 	}
 }
+
+// specs/065-carry-decisions: assessments a carry flagged publish as they stand, so the confirmation names them.
+func TestConfirmViewNamesAssessmentsToRecheck(t *testing.T) {
+	preview := movedPreview()
+	preview.Recheck = []string{"e-1", "e-2"}
+	m := NewConfirmModel(preview, envOf(testEnv), io.Discard, ConfirmTitle("acme/widgets#42", "comment", "blocking", 1))
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
+	if view := m.View().Content; !strings.Contains(view, recheckLine([]string{"e-1", "e-2"})) {
+		t.Errorf("view lacks the recheck line:\n%s", view)
+	}
+	plain := NewConfirmModel(movedPreview(), envOf(testEnv), io.Discard, ConfirmTitle("acme/widgets#42", "comment", "blocking", 1))
+	plain.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
+	if view := plain.View().Content; strings.Contains(view, "recheck") {
+		t.Errorf("a draft with nothing to recheck names one:\n%s", view)
+	}
+}

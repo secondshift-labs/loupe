@@ -80,6 +80,12 @@ func TestCarryMovesFindingsOnTheSameCode(t *testing.T) {
 	if d.Recheck != nil || len(got.Recheck) != 0 {
 		t.Errorf("an unchanged diff flagged %v, carried %v; want no recheck", d.Recheck, got.Recheck)
 	}
+	// A ref an earlier carry flagged stays flagged, and reported, across a carry of the same diff.
+	d.Recheck = []string{"e-1"}
+	if again := Carry(d, parseCarry(t, carryOld), parseCarry(t, carryOld)); !reflect.DeepEqual(again.Recheck, []string{"e-1"}) ||
+		!reflect.DeepEqual(d.Recheck, []string{"e-1"}) {
+		t.Errorf("carried %v, draft %v; want e-1 still flagged", again.Recheck, d.Recheck)
+	}
 	if len(got.Moved) != 0 || len(got.Redecide) != 0 {
 		t.Fatalf("an unchanged diff carried %+v; want nothing moved or to redecide", got)
 	}

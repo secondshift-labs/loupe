@@ -77,6 +77,9 @@ type Preview struct {
 	// Closed is "merged" or "closed" when the pull request is no longer open and was open at capture, which the
 	// confirmation names; publish still sends.
 	Closed string
+	// Recheck is the refs of assessments a carry kept across a changed diff and nobody assessed since; they publish
+	// as they stand, so the confirmation names them (specs/065-carry-decisions).
+	Recheck []string
 	// Edits is the URL of the review whose body this publication replaces, empty when it creates one.
 	Edits string
 	// EditedIn numbers the rounds of that review edited on GitHub since loupe wrote them that body carries as found,
@@ -213,7 +216,7 @@ func publishNew(ctx context.Context, opts Options, retryID string) (Receipt, boo
 		return Receipt{}, false, err
 	}
 	preview := Preview{Body: env.Body, Comments: env.Comments, EnvelopeJSON: envJSON, Version: d.Version, Digest: env.Digest,
-		Dispositions: draft.Dispositions(d), HeadMoved: gated.HeadMoved, Closed: gated.Closed, Compose: compose}
+		Dispositions: draft.Dispositions(d), HeadMoved: gated.HeadMoved, Closed: gated.Closed, Recheck: d.Recheck, Compose: compose}
 	if sticky != nil {
 		preview.Edits = sticky.Review.HTMLURL
 		preview.EditedIn = func(body string) []int { return editedRounds(body, sticky.Earlier) }

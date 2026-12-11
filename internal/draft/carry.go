@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/secondshift-labs/loupe/internal/diff"
+	"github.com/secondshift-labs/loupe/internal/findingid"
 )
 
 // Why a carried finding needs the human again (specs/065-carry-decisions).
@@ -46,12 +47,14 @@ func Carry(d *Draft, oldDiff, newDiff *diff.Diff) Carried {
 		// An assessment can still hold, so it stays, flagged, for the agent to check that the rewrite kept its fix.
 		d.Verdict, d.Risk, d.HumanRiskReason = "", nil, ""
 		for _, a := range d.Assessments {
-			carried.Recheck = append(carried.Recheck, a.Ref)
+			if !slices.Contains(d.Recheck, a.Ref) {
+				d.Recheck = append(d.Recheck, a.Ref)
+			}
 		}
-		if len(carried.Recheck) > 0 {
-			d.Recheck = slices.Clone(carried.Recheck)
-		}
+		slices.SortFunc(d.Recheck, findingid.Compare)
 	}
+	// A ref an earlier carry flagged and no assessment has cleared since is still to recheck.
+	carried.Recheck = append(carried.Recheck, d.Recheck...)
 	for i := range d.Findings {
 		f := &d.Findings[i]
 		why := ""

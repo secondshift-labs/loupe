@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -26,15 +25,16 @@ func TestCheckLocalRunReturnsLoadErrors(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// A path below a file makes the return.json stat fail with something other than not-exist.
+	// A path below a file makes the return.json stat fail with something other than not-exist, which the contract
+	// reads as an unreadable run file.
 	err = checkLocalRun(&cobra.Command{Use: "review"}, ref, filepath.Join(file, "run"))
-	if _, ok := refusal.As(err); ok || !errors.Is(err, syscall.ENOTDIR) {
-		t.Errorf("checkLocalRun = %#v, want the ENOTDIR of the return.json stat", err)
+	if r, ok := refusal.As(err); !ok || r.Code != refusal.Record || !strings.Contains(r.Message, "return.json: stat") {
+		t.Errorf("checkLocalRun = %#v, want a record refusal naming the return.json stat", err)
 	}
 }
 
-// Every command that reads a run file refuses a damaged one as a record refusal naming the file, or, when the file
-// cannot even be examined, reports the stat error. A link to itself makes stat fail with a loop error.
+// Every command that reads a run file refuses a damaged one as a record refusal naming the file, also when the file
+// cannot even be examined. A link to itself makes stat fail with a loop error.
 func TestCommandsRefuseADamagedRunFile(t *testing.T) {
 	pr := func(t *testing.T) (string, string) { return sendBackRun(t) }
 	local := func(t *testing.T) (string, string) { return localRun(t, "changed", localFinding("f-001")) }
@@ -73,9 +73,9 @@ func TestCommandsRefuseADamagedRunFile(t *testing.T) {
 		{"publish, target.json", pr, "target.json", "{", []string{"publish", "o/r#1", "--action", "comment"}, refusal.Record, false},
 		{"wait, target.json", pr, "target.json", "{", []string{"wait", "--run", "o/r#1"}, refusal.Record, false},
 		{"wait, draft.json", pr, "draft.json", "{", []string{"wait", "--run", "o/r#1"}, refusal.Record, false},
-		{"wait, receipt.json", pr, "receipt.json", loop, []string{"wait", "--run", "o/r#1"}, refusal.Internal, false},
-		{"list, receipt.json", pr, "receipt.json", loop, []string{"list"}, refusal.Internal, false},
-		{"show, return.json", local, "return.json", loop, []string{"show", "--run", "local#1"}, refusal.Internal, true},
+		{"wait, receipt.json", pr, "receipt.json", loop, []string{"wait", "--run", "o/r#1"}, refusal.Record, false},
+		{"list, receipt.json", pr, "receipt.json", loop, []string{"list"}, refusal.Record, false},
+		{"show, return.json", local, "return.json", loop, []string{"show", "--run", "local#1"}, refusal.Record, true},
 		{"feedback, return.json", local, "return.json", "{", []string{"feedback", "--run", "local#1"}, refusal.Record, false},
 		{"show --previous, target.json", previous, "target.json", "{", []string{"show", "--previous", "--run", "o/r#1@2"}, refusal.Record, false},
 		{"show --previous, previous.json", readBack, "previous.json", "{", []string{"show", "--previous", "--run", "o/r#1@2"}, refusal.Record, false},
@@ -98,7 +98,7 @@ func TestCommandsRefuseADamagedRunFile(t *testing.T) {
 			}
 			if c.human {
 				deps, s := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
-				if code := Execute(deps, c.args); code != 1 || !strings.HasPrefix(s.stderr.String(), "internal error: ") || !strings.Contains(s.stderr.String(), c.file) {
+				if code := Execute(deps, c.args); code != 1 || !strings.HasPrefix(s.stderr.String(), "error: ") || !strings.Contains(s.stderr.String(), c.file) {
 					t.Fatalf("exit %d stderr %q", code, s.stderr.String())
 				}
 				return

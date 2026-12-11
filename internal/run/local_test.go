@@ -113,6 +113,25 @@ func TestNextLocalRefusesUnparsableNext(t *testing.T) {
 	}
 }
 
+// A counter lost while local runs remain names a run that exists. Each call refuses it the same way, rather than fail
+// once as a defect in loupe and then pass on the number it moved the counter to.
+func TestNextLocalRefusesACounterBehindTheRuns(t *testing.T) {
+	root := t.TempDir()
+	if _, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil {
+		t.Fatal(err)
+	}
+	next := filepath.Join(LocalRoot(root), "next")
+	if err := os.Remove(next); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
+		if r, ok := refusal.As(err); !ok || r.Code != refusal.Record || !strings.Contains(r.Message, next) {
+			t.Fatalf("got %v, want a record refusal naming %s", err, next)
+		}
+	}
+}
+
 // patientLock waits the longest the lock allows, because five run creations queue behind one lock and a slow
 // filesystem can take longer than the default for them.
 func patientLock(key string) string {
@@ -283,8 +302,8 @@ func TestNextLocalFailsWhenTheRunDirectoryCannotBeCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
-	if r := refusaltest.Want(t, err, refusal.Internal); !strings.HasSuffix(r.Message, "local/1 already exists") {
-		t.Fatalf("message %q, want local/1 already exists", r.Message)
+	if r := refusaltest.Want(t, err, refusal.Record); !strings.HasSuffix(r.Message, "local run 1, which already exists") {
+		t.Fatalf("message %q, want local run 1, which already exists", r.Message)
 	}
 }
 

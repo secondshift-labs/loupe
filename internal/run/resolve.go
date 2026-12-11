@@ -97,7 +97,7 @@ func exists(path string) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("stat %s: %w", path, err)
+		return false, RecordRefusal(path, err)
 	}
 	return true, nil
 }

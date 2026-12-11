@@ -142,8 +142,8 @@ func TestPublishedRoundRefusesWhenARoundCannotBeRead(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err := publishedRound(root, target)
-			if !errors.Is(err, syscall.ELOOP) || !strings.Contains(err.Error(), "stat "+path) {
-				t.Fatalf("got %v, want ELOOP from stat %s", err, path)
+			if r, ok := refusal.As(err); !ok || r.Code != refusal.Record || !strings.Contains(r.Message, "stat "+path) {
+				t.Fatalf("got %v, want a record refusal from stat %s", err, path)
 			}
 		})
 	}

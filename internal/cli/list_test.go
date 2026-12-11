@@ -60,7 +60,7 @@ func TestListRefusesAnUnreadableLocalRun(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		{"return.json cannot be examined", refusal.Internal, "return.json: too many levels of symbolic links", func(t *testing.T, home, dir string) {
+		{"return.json cannot be examined", refusal.Record, "return.json: too many levels of symbolic links", func(t *testing.T, home, dir string) {
 			// A link to itself makes stat fail with a loop error rather than a missing file.
 			if err := os.Symlink("return.json", filepath.Join(dir, "return.json")); err != nil {
 				t.Fatal(err)

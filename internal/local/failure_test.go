@@ -56,6 +56,8 @@ func TestChangedRefusesWhenItCannotMakeATemporaryIndex(t *testing.T) {
 
 func TestLocateReturnsAGitFailure(t *testing.T) {
 	for _, tc := range []struct{ name, pattern string }{
+		// Only "not a git repository" means outside Git: a missing git or a safe.directory refusal keeps its message.
+		{"find the repository", "--git-common-dir"},
 		{"read the origin", "remote.origin.url"},
 		{"read the branch", "symbolic-ref"},
 	} {

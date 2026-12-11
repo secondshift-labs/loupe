@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"strconv"
@@ -183,6 +184,15 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 				// Not a refusal and not a cancel, so review ends rather than going on without the session handoff sees.
 				return tui.Carried{}, fmt.Errorf("the review session on %s may be lost: %w", h.dir, h.probeErr)
 			case ctx.Err() != nil:
+				// A cancel that came after the round was renamed into place, as its directory synced, changed things.
+				root, rootErr := run.DataRoot(deps.Getenv)
+				if rootErr != nil {
+					return tui.Carried{}, errors.Join(err, rootErr)
+				}
+				next := run.RunDir(root, target.Owner, target.Repo, target.Number, target.Round+1)
+				if _, statErr := os.Lstat(next); !errors.Is(statErr, fs.ErrNotExist) {
+					return tui.Carried{}, fmt.Errorf("the carry was canceled as %s was created: %w", next, errors.Join(err, statErr))
+				}
 				return tui.Carried{}, fmt.Errorf("carry canceled: %w", ctx.Err())
 			}
 			return tui.Carried{}, windowFix(err, target.ClonePath)

@@ -585,6 +585,13 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.opening && msg.String() != "ctrl+c" {
 			return m, nil
 		}
+		// A carry takes no key but ctrl+c, read before a small window would turn q into it.
+		if m.carrying {
+			if msg.String() == "ctrl+c" {
+				m.cancelCarry()
+			}
+			return m, nil
+		}
 		// The label picker behind e takes no text, so it folds like any other screen.
 		if !m.noting && !m.rewriting && !m.riskTyping() && !m.confirmTyping() {
 			msg = foldLetter(msg)
@@ -599,11 +606,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.view == viewConfirm {
 			return m, m.updateConfirm(msg)
 		}
-		if m.carrying && msg.String() == "ctrl+c" {
-			m.cancelCarry()
-			return m, nil
-		}
-		if m.sending || m.carrying {
+		if m.sending {
 			return m, nil
 		}
 		if msg.String() == "ctrl+c" {

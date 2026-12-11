@@ -723,6 +723,24 @@ func TestConfirmHeaderKeepsTheClosedState(t *testing.T) {
 	}
 }
 
+// The recheck count, like the state, never gives way, since the confirmation opens scrolled past its block.
+func TestConfirmHeaderKeepsTheRecheckCount(t *testing.T) {
+	preview := movedPreview()
+	preview.Recheck = []string{"e-1", "e-2"}
+	preview.Body = strings.Repeat("A line of the review body.\n\n", 80)
+	for _, width := range []int{60, 80, 99} {
+		m := NewConfirmModel(preview, envOf(testEnv), io.Discard, ConfirmTitle("my-organization/my-repository#1234", "request-changes", "blocking", 1))
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		for range 150 {
+			m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		header := strings.Split(m.View().Content, "\n")[bodyTop(24)]
+		if !strings.Contains(header, "recheck 2") || style.Width(header) != width {
+			t.Errorf("width %d: header lost the recheck count: %q", width, header)
+		}
+	}
+}
+
 // y and p publish, n, q and ctrl+c cancel, and caps lock changes none of them.
 func TestConfirmAnswers(t *testing.T) {
 	cases := []struct {

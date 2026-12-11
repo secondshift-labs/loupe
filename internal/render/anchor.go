@@ -267,7 +267,7 @@ func demote(top anchor, shown []string, digest string, moved bool) (Round, error
 	// The marker stays outside the quote, where reconciliation reads it, so an interrupted publish of this round still
 	// reconciles after a later round edited over it.
 	block := fmt.Sprintf("<details>\n<summary>Round %d · reviewed <code>%s</code> · %s</summary>\n\n%s\n\n%s\n\n</details>",
-		top.n, shortSHA(top.commit), chips.pills(), quoteLines(content), digest)
+		top.n, ShortSHA(top.commit), chips.pills(), quoteLines(content), digest)
 	fields := fmt.Sprintf("v=1 n=%d commit=%s", top.n, top.commit)
 	return Round{N: top.n, Commit: top.commit, Anchor: sealAnchor(fields, block), Block: block, Edited: edited}, nil
 }

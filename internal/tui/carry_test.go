@@ -1,0 +1,209 @@
+package tui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/exp/teatest/v2"
+
+	"github.com/secondshift-labs/loupe/internal/diff"
+	"github.com/secondshift-labs/loupe/internal/draft"
+	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/run"
+)
+
+// rewrittenHead is the head a force-push left the pull request at; the captured 1111111 is no longer in its history.
+const rewrittenHead = "9999999999999999999999999999999999999999"
+
+// shiftedDiff is the multi-hunk diff with every hunk two lines lower on the new side, as a rebase onto a base that
+// gained two lines above them leaves it.
+func shiftedDiff(t *testing.T) []byte {
+	t.Helper()
+	s := string(multiHunkDiff(t))
+	for _, r := range [][2]string{{"+1,6 @@", "+3,6 @@"}, {"+18,7 @@", "+20,7 @@"}, {"+34,7 @@", "+36,7 @@"}} {
+		s = strings.Replace(s, r[0], r[1], 1)
+	}
+	return []byte(s)
+}
+
+// droppedDiff is the multi-hunk diff without its second hunk, as a rewrite that took the insertion out leaves it.
+func droppedDiff(t *testing.T) []byte {
+	t.Helper()
+	s := string(multiHunkDiff(t))
+	start := strings.Index(s, "@@ -18,6")
+	end := strings.Index(s, "@@ -33,7")
+	return []byte(s[:start] + strings.Replace(s[end:], "+34,7 @@", "+33,7 @@", 1))
+}
+
+// carryTo stands in for loupe capture --carry: it writes round 2 of the pull request at rewrittenHead over newDiff,
+// with the draft draft.Carry makes of round 1's, and counts its calls.
+func carryTo(t *testing.T, from string, newDiff []byte, calls *atomic.Int32) func(context.Context) (Carried, error) {
+	t.Helper()
+	return func(context.Context) (Carried, error) {
+		calls.Add(1)
+		target, err := run.LoadTarget(from)
+		if err != nil {
+			return Carried{}, err
+		}
+		oldDiff, err := run.LoadDiff(from, target)
+		if err != nil {
+			return Carried{}, err
+		}
+		d, err := draft.Load(from)
+		if err != nil {
+			return Carried{}, err
+		}
+		parsed, err := diff.Parse(newDiff)
+		if err != nil {
+			return Carried{}, err
+		}
+		carried := draft.Carry(d, oldDiff, parsed)
+		target.Round, target.PreviousRound, target.HeadSHA, target.DiffSHA256 = 2, 1, rewrittenHead, run.DiffSHA256(newDiff)
+		dir := filepath.Join(filepath.Dir(from), "2")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return Carried{}, err
+		}
+		for name, v := range map[string]any{"target.json": target, "draft.json": d} {
+			if err := run.WriteJSONAtomic(filepath.Join(dir, name), v); err != nil {
+				return Carried{}, err
+			}
+		}
+		if err := run.WriteFileAtomic(filepath.Join(dir, "pr.diff"), newDiff); err != nil {
+			return Carried{}, err
+		}
+		return Carried{Dir: dir, Carried: carried}, nil
+	}
+}
+
+// reachOffer publishes and waits for the refusal's offer.
+func reachOffer(t *testing.T, tm *teatest.TestModel) {
+	t.Helper()
+	waitFor(t, tm, "3/3 decided")
+	tm.Type("p")
+	waitFor(t, tm, "> comment")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "> none")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "Head moved", "1111111", "9999999", "y carries")
+}
+
+func finalModel(t *testing.T, tm *teatest.TestModel) *Model {
+	t.Helper()
+	tm.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	m, ok := tm.FinalModel(t).(*Model)
+	if !ok {
+		t.Fatal("final model is not *Model")
+	}
+	return m
+}
+
+func TestCarryOfferKeepsTheRoundOnNo(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{runes("n"), {Code: tea.KeyEscape}} {
+		t.Run(key.String(), func(t *testing.T) {
+			var calls atomic.Int32
+			dir := readyFixture(t, "reviewer", "author")
+			gh := newPublishFake(t)
+			gh.SetHead("acme", "widgets", 42, rewrittenHead)
+			tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = carryTo(t, dir, shiftedDiff(t), &calls) })
+			reachOffer(t, tm)
+			tm.Send(key)
+			waitFor(t, tm, "carry canceled; nothing changed")
+			m := finalModel(t, tm)
+			if calls.Load() != 0 {
+				t.Errorf("carry ran %d times", calls.Load())
+			}
+			if m.cfg.Dir != dir {
+				t.Errorf("review moved to %s", m.cfg.Dir)
+			}
+			if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "2")); !os.IsNotExist(err) {
+				t.Errorf("round 2 exists: %v", err)
+			}
+		})
+	}
+}
+
+func TestCarryMovesTheDecisionsAndReturnsToTheDraft(t *testing.T) {
+	var calls atomic.Int32
+	dir := readyFixture(t, "reviewer", "author")
+	gh := newPublishFake(t)
+	gh.SetHead("acme", "widgets", 42, rewrittenHead)
+	tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = carryTo(t, dir, shiftedDiff(t), &calls) })
+	reachOffer(t, tm)
+	tm.Type("y")
+	waitFor(t, tm, "carried to round 2 at 9999999", "2 moved", "3/3 decided")
+	m := finalModel(t, tm)
+	if calls.Load() != 1 {
+		t.Errorf("carry ran %d times; want once", calls.Load())
+	}
+	if want := filepath.Join(filepath.Dir(dir), "2"); m.cfg.Dir != want || m.target.Round != 2 || m.target.HeadSHA != rewrittenHead {
+		t.Errorf("review is on %s round %d at %s; want %s round 2 at %s", m.cfg.Dir, m.target.Round, m.target.HeadSHA, want, rewrittenHead)
+	}
+	if m.view != viewList {
+		t.Errorf("view %v; want the list, since nothing is sent until the human publishes again", m.view)
+	}
+	if got := m.draft.Findings[0].Location.Line; got != 5 {
+		t.Errorf("f-001 at line %d; want 5, moved with its hunk", got)
+	}
+}
+
+func TestCarryBringsADroppedFindingBackToDecide(t *testing.T) {
+	var calls atomic.Int32
+	dir := readyFixture(t, "reviewer", "author")
+	gh := newPublishFake(t)
+	gh.SetHead("acme", "widgets", 42, rewrittenHead)
+	tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = carryTo(t, dir, droppedDiff(t), &calls) })
+	reachOffer(t, tm)
+	tm.Type("y")
+	// The general f-003 loses its acceptance too, since the pull request's changes are no longer the ones reviewed.
+	waitFor(t, tm, "carried to round 2 at 9999999", "2 to decide again", "verdict and risk cleared", "1/3 decided")
+	// The finding the carry could not place is pending, so publish refuses before anything is composed.
+	tm.Type("p")
+	waitFor(t, tm, "the draft is not ready: pending findings f-002, f-003")
+	m := finalModel(t, tm)
+	if f := m.draft.Findings[1]; !f.General || f.Rev != 2 {
+		t.Errorf("f-002 general %v at rev %d; want a general finding at rev 2", f.General, f.Rev)
+	}
+	if _, decided := m.draft.Decisions["f-002"]; decided {
+		t.Error("f-002 kept its decision although its lines left the diff")
+	}
+}
+
+func TestCarryRefusedStaysOnTheRound(t *testing.T) {
+	dir := readyFixture(t, "reviewer", "author")
+	gh := newPublishFake(t)
+	gh.SetHead("acme", "widgets", 42, rewrittenHead)
+	refuse := func(context.Context) (Carried, error) {
+		return Carried{}, refusal.New(refusal.ReviewOpen, "loupe review is open for acme/widgets#42@1, so decisions made there could be left behind",
+			"finish or quit loupe review of acme/widgets#42@1, then run loupe capture https://github.com/acme/widgets/pull/42 --carry again")
+	}
+	tm := startPublishAppCfg(t, dir, gh, func(c *Config) { c.Carry = refuse })
+	reachOffer(t, tm)
+	tm.Type("y")
+	waitFor(t, tm, "loupe review is open for acme/widgets#42@1")
+	m := finalModel(t, tm)
+	if m.cfg.Dir != dir || m.target.Round != 1 || m.view != viewList {
+		t.Errorf("review on %s round %d view %v; want round 1's list", m.cfg.Dir, m.target.Round, m.view)
+	}
+}
+
+func TestNoCarryOfferWithoutACarry(t *testing.T) {
+	dir := readyFixture(t, "reviewer", "author")
+	gh := newPublishFake(t)
+	gh.SetHead("acme", "widgets", 42, rewrittenHead)
+	tm := startPublishAppCfg(t, dir, gh, func(*Config) {})
+	waitFor(t, tm, "3/3 decided")
+	tm.Type("p")
+	waitFor(t, tm, "> comment")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "> none")
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	waitFor(t, tm, "no longer in the pull request's history", "--carry")
+	if view := viewOf(t, tm); strings.Contains(view, "Head moved") {
+		t.Errorf("offer shown without a carry:\n%s", view)
+	}
+}

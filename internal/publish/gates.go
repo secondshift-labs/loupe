@@ -178,10 +178,10 @@ func checkHead(ctx context.Context, client github.Client, target run.Target, pr 
 	// base took in is missing although the head only gained commits. Only compare can tell that from a rewrite.
 	case at < 0:
 		cmp, err = compareHeads(ctx, client, target, pr, func(httpErr *github.HTTPError) error {
-			return refusal.New(refusal.HeadMoved,
+			return withHeads(refusal.New(refusal.HeadMoved,
 				fmt.Sprintf("the pull request head moved from %s to %s and the captured commit is not among the pull request's commits; GitHub refused to compare them (HTTP 403: %s), so loupe cannot tell a rewritten history from a base branch that took the commit in",
 					target.HeadSHA, pr.HeadSHA, httpErr.Message),
-				carryCommand(target)+", or grant the token contents: read so loupe can compare")
+				carryCommand(target)+", or grant the token contents: read so loupe can compare"), target, pr)
 		})
 	}
 	if err != nil {
@@ -254,9 +254,27 @@ func contentsRefusal(target run.Target, pr github.PullRequest, why string) func(
 // leftHistory sends the human to a new round that carries this one's decisions, since a rewritten head often holds the
 // same code (specs/065-carry-decisions).
 func leftHistory(target run.Target, pr github.PullRequest) error {
-	return refusal.New(refusal.HeadMoved,
+	return withHeads(refusal.New(refusal.HeadMoved,
 		fmt.Sprintf("the pull request head moved from %s to %s and the captured commit is no longer in the pull request's history", target.HeadSHA, pr.HeadSHA),
-		carryCommand(target))
+		carryCommand(target)), target, pr)
+}
+
+// withHeads names both heads in a refusal whose fix is a carry, so the review window can offer one without parsing
+// the message (specs/067-review-carry-prompt).
+func withHeads(r *refusal.Error, target run.Target, pr github.PullRequest) *refusal.Error {
+	r.Details = map[string]any{"captured": target.HeadSHA, "head": pr.HeadSHA}
+	return r
+}
+
+// CarryHead is the head a carry of target's round would move to, when err is publish's refusal for a captured commit
+// that left the history and the round holds a human's decisions to carry.
+func CarryHead(target run.Target, err error) (string, bool) {
+	r, ok := refusal.As(err)
+	if !ok || r.Code != refusal.HeadMoved || target.Viewer == "" {
+		return "", false
+	}
+	head, ok := r.Details["head"].(string)
+	return head, ok && head != ""
 }
 
 // carryCommand starts the next round. --carry takes the source from the round it copies, which may not be this one, and

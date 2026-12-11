@@ -21,6 +21,7 @@
 - It amends the `loupe capture` section of `specs/001-loupe-v1/contracts/cli.md` with `--carry` and the `carried` result key, and the fix in the `head-moved` row of its error table.
 - `specs/056-approve-moved-head` does not change. A head that only gained commits still publishes at the captured commit.
 - It amends `docs/tui-design.md`, a contract, with the publish confirmation's top-border tags, which it had not described, and adds `recheck N` to them.
+- `specs/067-review-carry-prompt` lets `loupe review` run this carry when publish refuses, and changes none of these rules.
 - `draft.json` gains `recheck` and moves to schema 13 under `docs/versioning.md`: an added field, so no migration. `docs/comment-format.md` and every other run file keep their fields and schemas.
 
 ## Problem

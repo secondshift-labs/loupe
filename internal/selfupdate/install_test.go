@@ -972,24 +972,46 @@ func TestInstallSaysWhenTheArchiveCannotBeWritten(t *testing.T) {
 }
 
 func TestLockInstall(t *testing.T) {
-	root := t.TempDir()
-	release, err := LockInstall(root, 0)
+	dir, root := t.TempDir(), t.TempDir()
+	release, err := LockInstall(dir, root, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = LockInstall(root, 50*time.Millisecond)
+	// Another data root that the same binary serves still waits for this install.
+	_, err = LockInstall(dir, t.TempDir(), 50*time.Millisecond)
 	wantRefusal(t, err, refusal.Lock, "another loupe update is running")
 	release()
-	again, err := LockInstall(root, 0)
+	again, err := LockInstall(dir, root, 0)
 	if err != nil {
-		t.Fatalf("the lock stayed held after its release: %v", err)
+		t.Fatalf("the locks stayed held after their release: %v", err)
 	}
 	again()
 
 	file := filepath.Join(t.TempDir(), "file")
 	writeFile(t, file, "", 0o644)
-	if _, err := LockInstall(filepath.Join(file, "root"), 0); err == nil {
+	if _, err := LockInstall(filepath.Join(file, "dir"), root, 0); err == nil {
 		t.Error("took a lock under a file")
+	}
+	if _, err := LockInstall(dir, filepath.Join(file, "root"), 0); err == nil {
+		t.Error("took a lock under a file")
+	}
+}
+
+// A loupe from before the lock beside the binary takes only the one at the data root, so an update holds that one too
+// and never runs beside an older one.
+func TestLockInstallWaitsForAnOlderUpdate(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	older, err := lock(filepath.Join(root, "update-install.lock"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer older()
+	_, err = LockInstall(dir, root, 50*time.Millisecond)
+	wantRefusal(t, err, refusal.Lock, "another loupe update is running")
+	if again, err := LockInstall(dir, t.TempDir(), 0); err != nil {
+		t.Fatalf("the refusal left the lock beside the binary held: %v", err)
+	} else {
+		again()
 	}
 }
 

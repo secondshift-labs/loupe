@@ -836,8 +836,9 @@ func TestUpdateLocksBesideTheBinary(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.dir, "loupe.lock")); err != nil {
 		t.Errorf("no install lock beside the binary: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(f.deps.Getenv("LOUPE_HOME"), "update-install.lock")); err == nil {
-		t.Error("the install lock is in the data root")
+	// An older loupe takes only the lock at the data root, so an update takes that one too.
+	if _, err := os.Stat(filepath.Join(f.deps.Getenv("LOUPE_HOME"), "update-install.lock")); err != nil {
+		t.Errorf("no install lock in the data root: %v", err)
 	}
 }
 

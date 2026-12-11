@@ -176,3 +176,20 @@ func TestFlock(t *testing.T) {
 		t.Errorf("err = %v, want the open to fail", err)
 	}
 }
+
+// A flock needs no write access, so a lock file that another account created, and that this one cannot write, still
+// serves: two accounts can update one shared install.
+func TestFlockTakesALockFileItCannotWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	if err := os.WriteFile(path, nil, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	held, err := Flock(path, 0, nil)
+	if err != nil {
+		t.Fatalf("Flock on a read-only lock file: %v", err)
+	}
+	defer func() { _ = held.Close() }()
+	if _, err := Flock(path, 0, nil); !errors.Is(err, ErrHeld) {
+		t.Errorf("err = %v, want ErrHeld while the read-only lock is held", err)
+	}
+}

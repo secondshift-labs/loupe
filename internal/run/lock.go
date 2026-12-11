@@ -3,6 +3,7 @@ package run
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,6 +32,10 @@ var ErrHeld = errors.New("another process holds the lock")
 // time the lock is found held, so a test can order a race on the lock instead of sleeping.
 func Flock(path string, wait time.Duration, busy func()) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	if errors.Is(err, fs.ErrPermission) {
+		// A flock needs no write access, so a lock file another account created still serves this one.
+		f, err = os.Open(path)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("open lock %s: %w", path, err)
 	}

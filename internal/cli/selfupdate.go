@@ -157,7 +157,7 @@ func installSteps(ctx context.Context, deps Deps, env selfupdate.Env, dir string
 	if err := os.MkdirAll(env.Root, 0o755); err != nil {
 		return selfupdate.Done{}, selfupdate.Failed, err
 	}
-	release, err := selfupdate.LockInstall(dir, selfupdate.InstallWait)
+	release, err := selfupdate.LockInstall(dir, env.Root, selfupdate.InstallWait)
 	if err != nil {
 		return selfupdate.Done{}, selfupdate.Failed, err
 	}

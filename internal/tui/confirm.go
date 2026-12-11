@@ -229,13 +229,24 @@ func (c *confirmation) blur() {
 	c.message.Blur()
 }
 
+// isClearKey reports ctrl+u, which a composer's footer offers as clear.
+func isClearKey(msg tea.Msg) bool {
+	k, ok := msg.(tea.KeyPressMsg)
+	return ok && k.String() == "ctrl+u"
+}
+
 // typeMessage routes a keystroke into the input and rebuilds the review around what it now says, so the payload and
 // any refusal on screen are the ones publication would produce.
 func (c *confirmation) typeMessage(msg tea.Msg) tea.Cmd {
 	msg, _ = normalizeInput(msg, "\n")
 	before := c.value()
 	var cmd tea.Cmd
-	c.message, cmd = c.message.Update(msg)
+	if isClearKey(msg) {
+		// The footer offers ctrl+u as clear, where the input's own binding deletes only what is before the cursor.
+		c.message.Reset()
+	} else {
+		c.message, cmd = c.message.Update(msg)
+	}
 	if c.value() != before {
 		c.follow = true
 		c.recompose()

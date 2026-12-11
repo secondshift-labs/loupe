@@ -848,6 +848,12 @@ func (m *Model) decideWithNote(kind noteKind, text string) tea.Cmd {
 }
 
 func (m *Model) typeNote(msg tea.Msg) tea.Cmd {
+	// The footer offers ctrl+u as clear, where the input's own binding deletes only what is before the cursor.
+	if isClearKey(msg) {
+		m.note.Reset()
+		m.sizeNote(0)
+		return nil
+	}
 	msg, count := normalizeInput(msg, " ")
 	m.sizeNote(count + 1)
 	var cmd tea.Cmd

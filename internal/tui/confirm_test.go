@@ -544,6 +544,19 @@ func TestConfirmReadsTheFindingsWhileTyping(t *testing.T) {
 	}
 }
 
+// The footer offers ctrl+u as clear, so it empties the whole message, every line of it.
+func TestConfirmCtrlUClearsTheWholeMessage(t *testing.T) {
+	m := NewConfirmModel(confirmPreview(), envOf(testEnv), io.Discard, ConfirmTitle("acme/widgets#42", "comment", "blocking", 1))
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	typeInto(m, "First line.")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	typeInto(m, "Second line.")
+	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	if got := m.Message(); got != "" {
+		t.Fatalf("ctrl+u left %q in the message", got)
+	}
+}
+
 // typeInto sends text to the confirmation one keystroke at a time, as a human types it.
 func typeInto(m *ConfirmModel, text string) {
 	for _, r := range text {

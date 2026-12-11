@@ -109,3 +109,31 @@ func TestReadableReviewReadsQuotedRounds(t *testing.T) {
 		}
 	}
 }
+
+// A quoted line that wraps keeps its bar on every row, as GitHub draws one bar down the whole quote.
+func TestReadableQuoteKeepsItsBarOnEveryRow(t *testing.T) {
+	m := modelOf(t, newFixture(t), utf8Env, 60, 30)
+	rows := strings.Split(ansi.Strip(m.readable("> "+strings.Repeat("word ", 30), 40)), "\n")
+	if len(rows) < 2 {
+		t.Fatalf("the quote did not wrap: %q", rows)
+	}
+	for _, row := range rows {
+		if !strings.HasPrefix(row, m.glyphs.Quote+" ") {
+			t.Errorf("a quoted row lacks its bar: %q", row)
+		}
+	}
+}
+
+// A heading is one to six # and then a space or the line's end, as CommonMark reads it, so #42 starts a sentence.
+func TestReadableHeadingNeedsASpaceAfterItsMarks(t *testing.T) {
+	m := modelOf(t, newFixture(t), utf8Env, 60, 30)
+	for body, want := range map[string]string{"#42 fixed this": "#42 fixed this", "# Plan": "# Plan", "####### seven": "####### seven"} {
+		if got := ansi.Strip(m.readable(body, 40)); got != want {
+			t.Errorf("readable(%q) = %q, want %q", body, got, want)
+		}
+	}
+	m.styles.SetColorProfile(colorprofile.TrueColor)
+	if plain, heading := m.readable("#42 fixed this", 40), m.readable("# 42 fixed this", 40); plain == heading {
+		t.Errorf("#42 draws as the heading # 42 does: %q", plain)
+	}
+}

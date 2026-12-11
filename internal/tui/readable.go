@@ -16,6 +16,8 @@ var (
 	readableCode    = regexp.MustCompile("`([^`]+)`")
 	readableTag     = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
 	readableComment = regexp.MustCompile(`^<!--\s*(.*?)\s*-->$`)
+	// CommonMark's ATX heading: one to six marks, then a space or the end of the line.
+	readableHeading = regexp.MustCompile(`^#{1,6}(\s|$)`)
 )
 
 // readable is a review body as the human reads it rather than as Markdown: a section heading in the accent, a
@@ -52,7 +54,7 @@ func (m *Model) readableLines(lines []string, width int) []string {
 		switch {
 		case trimmed == "---":
 			out = append(out, m.styles.Dim.Render(strings.Repeat(m.glyphs.HRule, width)))
-		case strings.HasPrefix(trimmed, "#"):
+		case readableHeading.MatchString(trimmed):
 			text := m.readableInline(strings.TrimSpace(strings.TrimLeft(trimmed, "#")))
 			// Without color the accent and bold are gone, so the heading keeps its marker to read as one.
 			if !m.styles.Color {
@@ -77,7 +79,8 @@ func (m *Model) readableLines(lines []string, width int) []string {
 				out = append(out, bar+l)
 			}
 		default:
-			out = append(out, m.styles.Wrap(m.readableInline(line), width, ""))
+			// One entry a row, so a quote that reads these lines puts its bar on each.
+			out = append(out, strings.Split(m.styles.Wrap(m.readableInline(line), width, ""), "\n")...)
 		}
 	}
 	return out

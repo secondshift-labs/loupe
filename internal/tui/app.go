@@ -837,6 +837,22 @@ var everywhere = helpSection{"Everywhere", "", []helpKey{
 	{"ctrl+c", "quit", ""},
 }}
 
+// everywhereFor is everywhere, saying where q does not quit: the publish steps keep their keys, and esc there goes
+// back. A run without them, a local one, says nothing of them.
+func everywhereFor(sections map[view]helpSection) helpSection {
+	if _, ok := sections[viewAction]; !ok {
+		return everywhere
+	}
+	e := everywhere
+	e.keys = slices.Clone(everywhere.keys)
+	for i := range e.keys {
+		if e.keys[i].Keys == "q" {
+			e.keys[i].Verb = "quit, except in the publish steps; decisions are saved"
+		}
+	}
+	return e
+}
+
 // helpCurrentView is the view whose keys help leads with; both publish steps share one section.
 func (m *Model) helpCurrentView() view {
 	if m.view == viewInline {
@@ -855,7 +871,7 @@ func (m *Model) helpCurrent() helpSection { return m.helpSections()[m.helpCurren
 func (m *Model) helpLines() []string {
 	sections := m.helpSections()
 	current := m.helpCurrentView()
-	rest := []helpSection{everywhere}
+	rest := []helpSection{everywhereFor(sections)}
 	for _, v := range []view{viewList, viewDetail, viewFileDiff} {
 		if v != current {
 			rest = append(rest, sections[v])

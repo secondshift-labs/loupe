@@ -35,6 +35,13 @@ func (m *Model) openedFinding() (draft.Finding, int) {
 	return m.order[i], i
 }
 
+// findingRows is the detail pane's inner height under the finding's own footer. A composer or a notice comes and goes
+// without a refresh, so the pinned head and the code pane's window are both measured without one, and keep their size.
+func (m *Model) findingRows() int {
+	_, rows := style.PaneInner(0, m.bodyRows(len(m.keys(groupHints(m.detailHints())...))))
+	return rows
+}
+
 // refreshDetail rebuilds the finding's document from the current draft, so a reload shows the finding as it now is.
 // The title and metadata are pinned above one viewport holding the rest: the nested location pane, the body, the fix,
 // the notes. A window too short to spare them puts them back at the top of the viewport.
@@ -54,7 +61,7 @@ func (m *Model) refreshDetail() error {
 	}
 	head = append(head, m.metaLines(f, width)...)
 	m.detailHead = head
-	if _, rows := style.PaneInner(0, m.bodyRows(len(m.detailFooter()))); len(head) > rows/3 {
+	if len(head) > m.findingRows()/3 {
 		doc, m.detailHead = head, nil
 	}
 	sections, err := m.findingSections(f, width)
@@ -170,10 +177,7 @@ func (m *Model) codePane(location, heading string, lines []diff.ViewLine, width 
 	pane := style.Pane{Width: width, Titles: style.PaneTitles{TopLeft: title, TopRight: stat}}
 	// A tall location would push the proposed change off screen, so the pane shows a window of its code opened on the
 	// finding's first line, under the whole heading, and the whole-file view shows the rest.
-	// Measured against the finding's own footer, without a composer or notice, which come and go without a refresh,
-	// so the window keeps its size.
-	_, shown := style.PaneInner(0, m.bodyRows(len(m.keys(groupHints(m.detailHints())...))))
-	if limit := max(8, (shown-len(m.detailHead))/3); len(rows) > limit {
+	if limit := max(8, (m.findingRows()-len(m.detailHead))/3); len(rows) > limit {
 		anchor := 0
 		for i, l := range lines {
 			if l.Anchored {

@@ -1518,3 +1518,22 @@ func TestSuggestedFixShowsBesideAProposal(t *testing.T) {
 		}
 	}
 }
+
+// Whether the head is pinned is measured against the finding's own footer, as the code pane's window is, so opening
+// a note and resizing does not move the threshold.
+func TestDetailPinsTheHeadWhateverFooterIsOpen(t *testing.T) {
+	for height := 10; height <= 60; height++ {
+		for _, width := range []int{60, 80, 100} {
+			m := modelOf(t, newFixture(t), utf8Env, width, height)
+			mustOpenFinding(t, m, "f-001")
+			pinned := m.detailHead != nil
+			m.noting = true
+			if err := m.refreshDetail(); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.detailHead != nil; got != pinned {
+				t.Fatalf("at %dx%d the head is pinned %v without a note and %v with one", width, height, pinned, got)
+			}
+		}
+	}
+}

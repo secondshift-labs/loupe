@@ -15,7 +15,7 @@ var contractResultKeys = map[string][]string{
 	"capture":  {"target", "refs", "cleanup", "next", "headings"},
 	"add":      {"findings", "version"},
 	"edit":     {"finding", "version", "clearedDecision"},
-	"summary":  {"version", "includedCount"},
+	"summary":  {"version", "includedCount", "riskKept"},
 	"assess":   {"version", "earlier", "open", "addressed", "unassessed", "dropped"},
 	"handoff":  {"host", "paneId", "direction"},
 	"wait":     {"reason", "awaiting", "readiness", "notes", "findings"},

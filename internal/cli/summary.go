@@ -56,14 +56,17 @@ repeats dropped and order kept. risk is the reviewer's verdict on the whole chan
 high, medium, low or unknown, and not-high, which low replaced, is refused. reasons holds
 at most 10 entries, each one line of at most 200 characters that passes the Markdown allowlist
 and names no finding id. loupe gives neither a meaning. Like the verdict, each agent call sets
-them, so a call without them clears the ones before. A --by human call changes only the keys it
-names: a value replaces the agent's, null clears it, and an absent key keeps it, so the human
-can correct what publishes under their name. They have no flag, and a local run takes them too.
+them, so a call without them clears the ones before. A risk the human set in loupe review is the
+exception: an agent call keeps it, still checks the risk it sends, and reports riskKept true.
+The human hands the risk back by clearing it, or emptying their reason, in review. A --by human
+call changes only the keys it names: a value replaces the agent's, null clears it, and an absent
+key keeps it, so the human can correct what publishes under their name. They have no flag, and
+a local run takes them too.
 
 Result (--json):
   {"loupe": 1, "ok": true, "command": "summary", "run": "owner/repo#123@1",
    "dir": "/path/to/run", "version": 5,
-   "includedCount": 2}`
+   "includedCount": 2, "riskKept": false}`
 
 func newSummaryCmd(deps Deps) *cobra.Command {
 	cmd := &cobra.Command{
@@ -180,7 +183,9 @@ func runSummary(cmd *cobra.Command, deps Deps) error {
 			return err
 		}
 	}
+	var riskKept bool
 	d, err := draft.Mutate(dir, "summary", expectVersion, deps.Getenv, func(d *draft.Draft) error {
+		riskKept = draft.KeepsRisk(d, by)
 		if err := draft.SetContext(d, context, by); err != nil {
 			return err
 		}
@@ -191,10 +196,14 @@ func runSummary(cmd *cobra.Command, deps Deps) error {
 	}
 	included := draft.IncludedCount(d)
 	if wantJSON(cmd) {
-		return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), &d.Version, map[string]any{"includedCount": included})
+		return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), &d.Version, map[string]any{"includedCount": included, "riskKept": riskKept})
+	}
+	keptText := ""
+	if riskKept {
+		keptText = "; the human's risk stays"
 	}
 	s := deps.outStyle()
-	return printDone(deps, fmt.Sprintf("Summary set on %s with %d included %s", s.Accent.Render(ref.String()), included, plural(included, "finding")), d.Version)
+	return printDone(deps, fmt.Sprintf("Summary set on %s with %d included %s%s", s.Accent.Render(ref.String()), included, plural(included, "finding"), keptText), d.Version)
 }
 
 func checkInputVerdict(dir, verdict, by string) error {

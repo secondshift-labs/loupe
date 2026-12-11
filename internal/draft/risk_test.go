@@ -1,6 +1,7 @@
 package draft
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -389,7 +390,7 @@ func TestLoadReadsAnOlderNotHighAsLow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `"tier": "low"`) || !strings.Contains(string(data), `"schema": 12`) {
-		t.Fatalf("the next write did not keep low at schema 12: %s", data)
+	if !strings.Contains(string(data), `"tier": "low"`) || !strings.Contains(string(data), fmt.Sprintf(`"schema": %d`, SchemaVersion)) {
+		t.Fatalf("the next write did not keep low at schema %d: %s", SchemaVersion, data)
 	}
 }

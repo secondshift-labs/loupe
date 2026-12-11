@@ -7,7 +7,7 @@ import (
 )
 
 // Bump on any field change, so an older loupe refuses the file instead of dropping fields (docs/versioning.md).
-const SchemaVersion = 12
+const SchemaVersion = 13
 
 // Rules configures which fields and input forms a mutator accepts. The zero value is today's PR behavior.
 type Rules struct {
@@ -72,6 +72,9 @@ type Draft struct {
 	// AssessedAgainst is the previous round the assessments were read from. Their refs name only that round's earlier
 	// list, so publish refuses once a lower round publishes and becomes the previous one.
 	AssessedAgainst *AssessedAgainst `json:"assessedAgainst,omitempty"`
+	// Recheck is the refs of assessments a carry kept across a changed diff, where a rewrite could have dropped the fix
+	// an addressed one relied on. loupe assess takes a ref off as it records it (specs/065-carry-decisions).
+	Recheck []string `json:"recheck,omitempty"`
 	// ChangedIn maps each finding id to the draft version of the last mutation that changed the finding, its
 	// decision, its notes or the human's replies to them, so loupe edit --expect-version refuses only when the edited
 	// finding moved. Mutate keeps it.

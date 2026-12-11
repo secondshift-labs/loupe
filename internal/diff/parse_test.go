@@ -100,8 +100,8 @@ func TestNoNewlineMarkerIsNotALine(t *testing.T) {
 	lines := onlyFile(t, parseFixture(t, "no-newline.diff")).Hunks[0].Lines
 	want := []Line{
 		{Kind: Context, OldNum: 1, NewNum: 1, Text: "keep"},
-		{Kind: Delete, OldNum: 2, Text: "last"},
-		{Kind: Add, NewNum: 2, Text: "last changed"},
+		{Kind: Delete, OldNum: 2, Text: "last", NoNewline: true},
+		{Kind: Add, NewNum: 2, Text: "last changed", NoNewline: true},
 	}
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("got %+v", lines)

@@ -4,6 +4,7 @@ package diff
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
@@ -31,7 +32,13 @@ type File struct {
 	IsNew    bool
 	IsDelete bool
 	IsBinary bool
-	Hunks    []*Hunk
+	// OldMode and NewMode are zero when the diff names no mode.
+	OldMode os.FileMode
+	NewMode os.FileMode
+	// OldOID and NewOID are the abbreviated blob ids of the index line, empty when the diff has none.
+	OldOID string
+	NewOID string
+	Hunks  []*Hunk
 
 	right map[int]lineRef
 	left  map[int]lineRef
@@ -42,7 +49,9 @@ type Hunk struct {
 	OldLines int
 	NewStart int
 	NewLines int
-	Lines    []Line
+	// Section is the text git prints after the hunk header, often the enclosing function.
+	Section string
+	Lines   []Line
 }
 
 // Line numbers are zero on the side where the line does not exist: OldNum for Add, NewNum for Delete.
@@ -51,6 +60,8 @@ type Line struct {
 	OldNum int
 	NewNum int
 	Text   string
+	// NoNewline marks the file's last line when it ends without a newline.
+	NoNewline bool
 }
 
 type lineRef struct {
@@ -71,6 +82,10 @@ func Parse(data []byte) (*Diff, error) {
 			IsNew:    gf.IsNew,
 			IsDelete: gf.IsDelete,
 			IsBinary: gf.IsBinary,
+			OldMode:  gf.OldMode,
+			NewMode:  gf.NewMode,
+			OldOID:   gf.OldOIDPrefix,
+			NewOID:   gf.NewOIDPrefix,
 			Hunks:    make([]*Hunk, 0, len(gf.TextFragments)),
 		}
 		for _, frag := range gf.TextFragments {
@@ -87,11 +102,12 @@ func convertHunk(frag *gitdiff.TextFragment) *Hunk {
 		OldLines: int(frag.OldLines),
 		NewStart: int(frag.NewPosition),
 		NewLines: int(frag.NewLines),
+		Section:  frag.Comment,
 		Lines:    make([]Line, 0, len(frag.Lines)),
 	}
 	oldNum, newNum := h.OldStart, h.NewStart
 	for _, gl := range frag.Lines {
-		l := Line{Text: strings.TrimSuffix(gl.Line, "\n")}
+		l := Line{Text: strings.TrimSuffix(gl.Line, "\n"), NoNewline: !strings.HasSuffix(gl.Line, "\n")}
 		switch gl.Op {
 		case gitdiff.OpContext:
 			l.Kind, l.OldNum, l.NewNum = Context, oldNum, newNum

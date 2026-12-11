@@ -404,6 +404,9 @@ func (c *confirmation) summary(m *Model) string {
 	if moved := c.preview.HeadMoved; moved != nil {
 		required = append(required, m.styles.WarnTitle(fmt.Sprintf("head moved +%d", moved.AheadBy), false))
 	}
+	if n := len(c.preview.Recheck); n > 0 {
+		required = append(required, m.styles.WarnTitle(fmt.Sprintf("recheck %d", n), false))
+	}
 	if c.preview.Edits != "" {
 		required = append(required, m.styles.WarnTitle(editsHeader, false))
 	}
@@ -412,6 +415,11 @@ func (c *confirmation) summary(m *Model) string {
 		return with
 	}
 	return strings.Join(append(parts, required...), sep)
+}
+
+// recheckLine is what the confirmation says of assessments a carry kept across a changed diff (specs/065-carry-decisions).
+func recheckLine(refs []string) string {
+	return strings.Join(refs, ", ") + " were assessed before a rewrite changed the diff and publish as they stand. ctrl+c cancels so the agent can run loupe assess."
 }
 
 // closedLine is what the confirmation says of a pull request that merged or closed after capture. Publishing still
@@ -490,6 +498,10 @@ func (c *confirmation) content(m *Model) string {
 		return m.styles.Wrap(render.ForDisplay(markdown), width, "")
 	}
 	var parts []string
+	if len(c.preview.Recheck) > 0 {
+		parts = append(parts, m.styles.Rule(width, "assessments to recheck", ""),
+			m.styles.Warn.Render(m.styles.Wrap(recheckLine(c.preview.Recheck), width, "")), "")
+	}
 	if c.preview.Closed != "" {
 		parts = append(parts, m.styles.Rule(width, "pull request "+c.preview.Closed, ""),
 			m.styles.Warn.Render(m.styles.Wrap(closedLine(c.preview.Closed), width, "")), "")

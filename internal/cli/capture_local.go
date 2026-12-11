@@ -27,7 +27,7 @@ const (
 var (
 	localCaptureFlags = []string{"changed", "files", "no-files"}
 	localOnlyFlags    = []string{"base", "title", "applier"}
-	prOnlyFlags       = []string{"repo", "allow-closed"}
+	prOnlyFlags       = []string{"repo", "allow-closed", "carry"}
 )
 
 // captureForm returns the local form the flags name, or "" for a pull request URL, after the form rules.

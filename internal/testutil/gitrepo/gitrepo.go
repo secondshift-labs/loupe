@@ -163,6 +163,18 @@ func (r *Repo) PushBase(files map[string]string) string {
 	return r.base
 }
 
+// RebaseHead replays the pull request's commits onto the current base and force-moves the head there, as an author's
+// rebase does, so the earlier head leaves the pull request's history.
+func (r *Repo) RebaseHead() string {
+	r.t.Helper()
+	fork := r.git(r.t, r.workDir, "merge-base", r.base, r.head)
+	r.git(r.t, r.workDir, "checkout", "--quiet", "--detach", r.head)
+	r.git(r.t, r.workDir, "rebase", "--quiet", "--onto", r.base, fork)
+	r.head = r.git(r.t, r.workDir, "rev-parse", "HEAD")
+	r.git(r.t, r.workDir, "push", "--quiet", "--force", r.RemoteDir, r.head+":"+r.pullRef())
+	return r.head
+}
+
 // AddPull publishes the current head as another pull request's head, for tests with several pull requests.
 func (r *Repo) AddPull(number int) {
 	r.t.Helper()

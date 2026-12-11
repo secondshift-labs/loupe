@@ -1,0 +1,428 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/secondshift-labs/loupe/internal/draft"
+	"github.com/secondshift-labs/loupe/internal/github"
+	"github.com/secondshift-labs/loupe/internal/publish"
+	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/run"
+)
+
+// appAt is src/app.go as the pull request writes it, after a base that replaced line 20 with three lines.
+func appAt(line3 string) string {
+	var b strings.Builder
+	for i := 1; i <= 40; i++ {
+		switch i {
+		case 3:
+			b.WriteString(line3)
+		case 20:
+			b.WriteString("app line 20\nbase a\nbase b")
+		case 35:
+			b.WriteString("app line 35 changed")
+		default:
+			fmt.Fprintf(&b, "app line %d", i)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// decidedRound captures round 1, files a finding on each of src/app.go's two hunks and a general one, and accepts all
+// three, as a human finishing a review does.
+func decidedRound(t *testing.T, f *prFixture) string {
+	t.Helper()
+	if code, s := f.capture(t, nil, "--json"); code != 0 {
+		t.Fatalf("capture exit %d: %s", code, s.stdout.String())
+	}
+	for _, input := range []string{
+		`{"title": "Late", "body": "B", "location": {"path": "src/app.go", "line": 35}}`,
+		`{"title": "Early", "body": "B", "location": {"path": "src/app.go", "line": 3}}`,
+		`{"title": "Whole", "body": "B", "general": true}`,
+	} {
+		if code, s := runWithStdin(t, f.home, input, "add", "--run", "o/r#7@1", "--from", "-", "--json"); code != 0 {
+			t.Fatalf("add exit %d: %s", code, s.stdout.String())
+		}
+	}
+	dir := run.RunDir(f.home, "o", "r", 7, 1)
+	if _, err := draft.Mutate(dir, "review", nil, os.Getenv, func(d *draft.Draft) error {
+		for _, id := range []string{"f-001", "f-002", "f-003"} {
+			if _, err := draft.Accept(d, id, "", time.Now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// rebase moves the base by two lines in src/app.go and replays the pull request onto it, so the captured head leaves
+// the history.
+func rebase(t *testing.T, f *prFixture) {
+	t.Helper()
+	f.repo.PushBase(map[string]string{"src/app.go": strings.Replace(appAt("app line 3"), "app line 35 changed", "app line 35", 1)})
+	f.repo.RebaseHead()
+	f.setHead()
+}
+
+func (f *prFixture) setHead() {
+	f.gh.SetPR("o", "r", github.PullRequest{Number: 7, URL: "https://github.com/o/r/pull/7", Title: "Add widgets", State: "open",
+		Author: "author", BaseRef: "main", BaseSHA: f.repo.BaseSHA(), HeadSHA: f.repo.HeadSHA()})
+}
+
+func TestCaptureCarryKeepsDecisionsAcrossARebase(t *testing.T) {
+	f := newPRFixture(t)
+	decidedRound(t, f)
+	rebase(t, f)
+
+	code, s := f.capture(t, nil, "--carry", "--json")
+	if code != 0 {
+		t.Fatalf("capture --carry exit %d: %s", code, s.stdout.String())
+	}
+	carried, _ := decodeOne(t, s.stdout.Bytes())["carried"].(map[string]any)
+	want := map[string]any{"from": float64(1), "same": true, "recheck": []any{}, "moved": []any{"f-001"}, "redecide": []any{}}
+	if !reflect.DeepEqual(carried, want) {
+		t.Fatalf("carried %v; want %v", carried, want)
+	}
+	if next := decodeOne(t, s.stdout.Bytes())["next"]; !reflect.DeepEqual(next, []any{"the human runs: loupe review o/r#7@2, decides what came back, and publishes with p"}) {
+		t.Errorf("next %v; want only the human's steps", next)
+	}
+	d, err := draft.Load(run.RunDir(f.home, "o", "r", 7, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := d.Findings[0].Location.Line; line != 37 {
+		t.Errorf("f-001 at line %d; want 37, two lines down with the base", line)
+	}
+	if r := draft.ReadinessOf(d); !r.Ready || len(r.Accepted) != 3 || d.Version != 0 {
+		t.Errorf("readiness %+v at version %d; want all three accepted at version 0", r, d.Version)
+	}
+}
+
+func TestCaptureCarryPutsChangedCodeBackInFrontOfTheHuman(t *testing.T) {
+	f := newPRFixture(t)
+	decidedRound(t, f)
+	rebase(t, f)
+	f.repo.PushHead(map[string]string{"src/app.go": appAt("app line 3 rewritten")})
+	f.setHead()
+
+	code, s := f.capture(t, nil, "--carry")
+	if code != 0 {
+		t.Fatalf("capture --carry exit %d: %s", code, s.stdout.String())
+	}
+	for _, line := range []string{
+		"carried from round 1",
+		"moved to the new head's lines: f-001",
+		"decide again and check each anchor, since the code under them changed: f-002 (was src/app.go:3)",
+		"decide again, the pull request's changes differ: f-003",
+		"the verdict and risk were cleared",
+	} {
+		if !strings.Contains(s.stdout.String(), line) {
+			t.Errorf("output lacks %q:\n%s", line, s.stdout.String())
+		}
+	}
+	d, err := draft.Load(run.RunDir(f.home, "o", "r", 7, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := draft.ReadinessOf(d); !reflect.DeepEqual(r.Pending, []string{"f-002", "f-003"}) {
+		t.Errorf("pending %v; want f-002 and f-003", r.Pending)
+	}
+}
+
+func TestCaptureCarryKeepsTheReviewerOfTheFindings(t *testing.T) {
+	f := newPRFixture(t)
+	if code, s := f.capture(t, nil, "--source", "gadfly@4.1.0", "--model", "anthropic/claude-opus-5-5", "--json"); code != 0 {
+		t.Fatalf("capture exit %d: %s", code, s.stdout.String())
+	}
+	rebase(t, f)
+	code, s := f.capture(t, nil, "--carry", "--json")
+	if code != 0 {
+		t.Fatalf("capture --carry exit %d: %s", code, s.stdout.String())
+	}
+	// Round 1 has no findings, so the agent still has the review to file.
+	if next := fmt.Sprint(decodeOne(t, s.stdout.Bytes())["next"]); !strings.Contains(next, "loupe add") {
+		t.Errorf("next %s after carrying an empty round; want the agent's steps", next)
+	}
+	target, err := run.LoadTarget(run.RunDir(f.home, "o", "r", 7, 2))
+	if err != nil || target.Source != "gadfly@4.1.0" || target.Model != "anthropic/claude-opus-5-5" {
+		t.Fatalf("round 2 source %q, model %q, %v; want round 1's", target.Source, target.Model, err)
+	}
+
+	// A flag given empty asks for none, so it is not filled from the round carried.
+	f.repo.PushHead(map[string]string{"README.md": "# widgets, again\n"})
+	f.setHead()
+	if code, s := f.capture(t, nil, "--carry", "--model=", "--json"); code != 0 {
+		t.Fatalf("capture --carry --model= exit %d: %s", code, s.stdout.String())
+	}
+	if target, err := run.LoadTarget(run.RunDir(f.home, "o", "r", 7, 3)); err != nil || target.Model != "" || target.Source != "gadfly@4.1.0" {
+		t.Fatalf("round 3 source %q, model %q, %v; want round 2's source and no model", target.Source, target.Model, err)
+	}
+}
+
+func TestCaptureCarryKeepsTheFlagInItsRetries(t *testing.T) {
+	f := newPRFixture(t)
+	f.gh.SetPR("o", "r", github.PullRequest{Number: 7, URL: "https://github.com/o/r/pull/7", State: "closed",
+		BaseSHA: f.repo.BaseSHA(), HeadSHA: f.repo.HeadSHA()})
+	code, s := f.capture(t, nil, "--carry", "--json")
+	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+	if want := "loupe capture https://github.com/o/r/pull/7 --carry --allow-closed"; code != 1 || errObj["fix"] != want {
+		t.Fatalf("exit %d error %v; want fix %q", code, errObj, want)
+	}
+}
+
+func TestCaptureCarryKeepsTheFlagInTheRepoFix(t *testing.T) {
+	f := newPRFixture(t)
+	decidedRound(t, f)
+	rebase(t, f)
+	other := t.TempDir()
+	f.repo.Git("init", "--quiet", other)
+	f.repo.Git("-C", other, "remote", "add", "origin", "https://github.com/someone/else.git")
+	code, s := f.capture(t, nil, "--carry", "--repo", other, "--json")
+	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+	if code != 1 || errObj["code"] != string(refusal.Origin) || !strings.HasSuffix(fmt.Sprint(errObj["fix"]), " --carry") {
+		t.Fatalf("exit %d error %v; want an origin refusal whose fix keeps --carry", code, errObj)
+	}
+}
+
+func TestCaptureCarryRefusesAnInstallationToken(t *testing.T) {
+	f := newPRFixture(t)
+	f.client = installationGitHub{f.gh.Client(t)}
+	code, s := f.capture(t, nil, "--carry", "--json")
+	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+	if code != 1 || errObj["code"] != string(refusal.Token) || errObj["fix"] != "loupe capture https://github.com/o/r/pull/7" {
+		t.Fatalf("exit %d error %v; want a token refusal with a plain capture fix", code, errObj)
+	}
+}
+
+func TestCaptureCarryKeepsTheFlagInAnInputFix(t *testing.T) {
+	deps, s := testDeps(t, map[string]string{"LOUPE_HOME": t.TempDir()})
+	code := Execute(deps, []string{"capture", "not-a-pull-request", "--carry", "--json"})
+	if errObj := errorOf(decodeOne(t, s.stdout.Bytes())); code != 1 || !strings.HasSuffix(fmt.Sprint(errObj["fix"]), " --carry") {
+		t.Fatalf("exit %d error %v; want a fix that keeps --carry", code, errObj)
+	}
+}
+
+func TestCaptureCarryNeedsThePreviousRoundItsAssessmentsRead(t *testing.T) {
+	f := newPRFixture(t)
+	dir := decidedRound(t, f)
+	if _, err := draft.Mutate(dir, "assess", nil, os.Getenv, func(d *draft.Draft) error {
+		d.Assessments = []draft.Assessment{{Ref: "e-1", Status: draft.StatusAddressed, Finding: draft.EarlierFinding{ID: "f-001", Title: "T"}}}
+		d.AssessedAgainst = &draft.AssessedAgainst{From: "github", Round: 1, ReviewURL: "https://github.com/o/r/pull/7#pullrequestreview-1"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rebase(t, f)
+	code, s := f.capture(t, nil, "--carry", "--json")
+	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+	if code != 1 || errObj["code"] != string(refusal.PreviousUnreadable) || !strings.Contains(fmt.Sprint(errObj["fix"]), "--carry command, with the same flags") {
+		t.Fatalf("exit %d error %v; want previous-unreadable with a fix that reruns the same carry", code, errObj)
+	}
+	if _, err := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(err) {
+		t.Fatalf("round 2 exists after the refusal: %v", err)
+	}
+}
+
+func TestCaptureCarryCopiesTheHandBack(t *testing.T) {
+	f := newPRFixture(t)
+	dir := decidedRound(t, f)
+	if err := os.WriteFile(filepath.Join(dir, draft.HandBackFile), []byte(`{"schema":1,"notes":["n-001"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rebase(t, f)
+	if code, s := f.capture(t, nil, "--carry", "--json"); code != 0 {
+		t.Fatalf("capture --carry exit %d: %s", code, s.stdout.String())
+	}
+	h, err := draft.LoadHandBack(run.RunDir(f.home, "o", "r", 7, 2))
+	if err != nil || !reflect.DeepEqual(h.Notes, []string{"n-001"}) {
+		t.Fatalf("hand-back %+v, %v; want n-001 carried", h, err)
+	}
+}
+
+func TestCaptureCarryRefusals(t *testing.T) {
+	cases := []struct {
+		name    string
+		setup   func(t *testing.T, f *prFixture)
+		code    refusal.Code
+		message string
+	}{
+		{"no earlier round", func(*testing.T, *prFixture) {}, refusal.NotFound, "has no earlier round"},
+		{"a pipeline's round", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			target, err := run.LoadTarget(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target.Viewer = ""
+			if err := run.WriteJSONAtomic(filepath.Join(dir, "target.json"), target); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Viewer, "captured by a pipeline"},
+		{"another account's round", func(t *testing.T, f *prFixture) {
+			decidedRound(t, f)
+			rebase(t, f)
+			f.gh.SetViewer("someone-else")
+		}, refusal.Viewer, `decided as "reviewer", not "someone-else"`},
+		{"a published round", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := publish.SaveReceipt(dir, &publish.Receipt{ReviewID: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}, refusal.NotFound, "was published"},
+		{"a damaged receipt", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := os.WriteFile(filepath.Join(dir, "receipt.json"), []byte("{}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Record, "receipt.json"},
+		{"a source round another command holds", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			held, err := run.Lock(dir, "review", os.Getenv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = held.Unlock() })
+			rebase(t, f)
+			t.Setenv("LOUPE_LOCK_TIMEOUT_MS", "0")
+		}, refusal.Lock, ""},
+		{"an unknown attempt", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := publish.SaveAttempt(dir, &publish.Attempt{State: publish.StateUnknown}); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Attempt, "outcome is unknown"},
+		{"a damaged attempt", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := os.WriteFile(filepath.Join(dir, "attempt.json"), []byte("{"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Record, "attempt.json"},
+		{"an open review", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			session, err := run.HoldSession(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = session.Release() })
+			rebase(t, f)
+		}, refusal.ReviewOpen, "loupe review is open for o/r#7@1"},
+		{"a review session it cannot probe", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := os.Symlink(".review", filepath.Join(dir, ".review")); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Internal, ".review"},
+		{"a damaged draft", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := os.WriteFile(filepath.Join(dir, "draft.json"), []byte("{"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Record, "draft.json"},
+		{"a damaged diff", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := os.WriteFile(filepath.Join(dir, "pr.diff"), []byte("changed"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Record, "pr.diff"},
+		{"an unreadable hand-back", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := os.Mkdir(filepath.Join(dir, draft.HandBackFile), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Record, draft.HandBackFile},
+		{"a damaged hand-back", func(t *testing.T, f *prFixture) {
+			dir := decidedRound(t, f)
+			if err := os.WriteFile(filepath.Join(dir, draft.HandBackFile), []byte("{"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rebase(t, f)
+		}, refusal.Record, draft.HandBackFile},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newPRFixture(t)
+			c.setup(t, f)
+			code, s := f.capture(t, nil, "--carry", "--json")
+			errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+			if code != 1 || errObj["code"] != string(c.code) || !strings.Contains(fmt.Sprint(errObj["message"]), c.message) {
+				t.Fatalf("exit %d error %v; want %s containing %q", code, errObj, c.code, c.message)
+			}
+			if fix := fmt.Sprint(errObj["fix"]); strings.HasPrefix(fix, "loupe capture") && strings.Contains(fix, "--carry") && (c.code == refusal.NotFound || c.code == refusal.Viewer) {
+				t.Fatalf("fix %q repeats the refused --carry", errObj["fix"])
+			}
+		})
+	}
+}
+
+func TestCaptureCarryIsForPullRequestsOnly(t *testing.T) {
+	deps, s := testDeps(t, map[string]string{"LOUPE_HOME": t.TempDir()})
+	code := Execute(deps, []string{"capture", "--no-files", "--title", "T", "--carry", "--json"})
+	if errObj := errorOf(decodeOne(t, s.stdout.Bytes())); code != 2 || !strings.Contains(fmt.Sprint(errObj["message"]), "--carry applies only to a pull request capture") {
+		t.Fatalf("exit %d error %v; want a usage refusal", code, errObj)
+	}
+}
+
+func TestCarriedLinesNameTheAssessmentsToRecheck(t *testing.T) {
+	got := carriedLines(map[string]any{"from": 1, "same": false, "recheck": []string{"e-1", "e-2"}, "moved": []string{}, "redecide": []draft.Redecide{}})
+	if want := "assess again with loupe assess, since the rewrite may have dropped a fix: e-1, e-2"; !slices.Contains(got, want) {
+		t.Fatalf("carriedLines = %q; want a line %q", got, want)
+	}
+}
+
+func TestCarriedLinesNameEachList(t *testing.T) {
+	gone := draft.Redecide{ID: "f-004", Why: draft.WhyGone, Was: &draft.Location{Path: "a.go", Side: draft.SideRight, Line: 31}}
+	got := carriedLines(map[string]any{"from": 2, "same": true, "moved": []string{}, "redecide": []draft.Redecide{gone}})
+	want := []string{"carried from round 2", "decide again, their lines left the diff, so they are general now: f-004 (was a.go:31)"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("carriedLines = %q; want %q", got, want)
+	}
+}
+
+func TestCarryNextNamesWhoActsNext(t *testing.T) {
+	ref := run.Ref{Owner: "o", Repo: "r", Number: 7, Round: 2}
+	filed := &draft.Draft{Summary: "s"}
+	human := "the human runs: loupe review o/r#7@2, decides what came back, and publishes with p"
+	cases := []struct {
+		name string
+		d    *draft.Draft
+		want []string
+	}{
+		{"filed", filed, []string{human}},
+		{"to recheck", &draft.Draft{Summary: "s", Recheck: []string{"e-1", "e-2"}}, []string{
+			"loupe show --previous --run o/r#7@2 --json",
+			"loupe assess e-1 e-2 --status open|addressed --run o/r#7@2 --json",
+			"then " + human,
+		}},
+		{"nothing filed", &draft.Draft{}, []string{
+			"loupe add --run o/r#7@2 --from <file> --json",
+			"loupe summary --run o/r#7@2 --from <file> --expect-findings <n> --json",
+			"then the human runs: loupe review o/r#7@2",
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := carryNext(ref, c.d); !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("carryNext = %q; want %q", got, c.want)
+			}
+		})
+	}
+}

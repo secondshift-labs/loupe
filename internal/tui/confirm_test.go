@@ -723,6 +723,28 @@ func TestConfirmHeaderKeepsTheClosedState(t *testing.T) {
 	}
 }
 
+// The recheck count, like the state, never gives way, since the confirmation opens scrolled past its block.
+func TestConfirmHeaderKeepsTheRecheckCount(t *testing.T) {
+	preview := movedPreview()
+	preview.Recheck = []string{"e-1", "e-2"}
+	preview.Body = strings.Repeat("A line of the review body.\n\n", 80)
+	for _, width := range []int{60, 80, 99} {
+		m := NewConfirmModel(preview, envOf(testEnv), io.Discard, ConfirmTitle("my-organization/my-repository#1234", "request-changes", "blocking", 1))
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		for range 150 {
+			m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		header := strings.Split(m.View().Content, "\n")[bodyTop(24)]
+		if !strings.Contains(header, "recheck 2") || style.Width(header) != width {
+			t.Errorf("width %d: header lost the recheck count: %q", width, header)
+		}
+		// docs/tui-design.md orders the tags: the moved head, then the recheck.
+		if strings.Index(header, "head moved") > strings.Index(header, "recheck 2") {
+			t.Errorf("width %d: recheck comes before the moved head: %q", width, header)
+		}
+	}
+}
+
 // y and p publish, n, q and ctrl+c cancel, and caps lock changes none of them.
 func TestConfirmAnswers(t *testing.T) {
 	cases := []struct {
@@ -1250,5 +1272,21 @@ func TestShiftArrowsScrollTheFindingsWhileTyping(t *testing.T) {
 		if done, _ := m.confirm.key(m, key); done || m.confirm.scroll.YOffset() != c.want {
 			t.Errorf("blurred, %s answered %v and left the view at %d, want %d", key, done, m.confirm.scroll.YOffset(), c.want)
 		}
+	}
+}
+
+// specs/065-carry-decisions: assessments a carry flagged publish as they stand, so the confirmation names them.
+func TestConfirmViewNamesAssessmentsToRecheck(t *testing.T) {
+	preview := movedPreview()
+	preview.Recheck = []string{"e-1", "e-2"}
+	m := NewConfirmModel(preview, envOf(testEnv), io.Discard, ConfirmTitle("acme/widgets#42", "comment", "blocking", 1))
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
+	if view := m.View().Content; !strings.Contains(view, recheckLine([]string{"e-1", "e-2"})) {
+		t.Errorf("view lacks the recheck line:\n%s", view)
+	}
+	plain := NewConfirmModel(movedPreview(), envOf(testEnv), io.Discard, ConfirmTitle("acme/widgets#42", "comment", "blocking", 1))
+	plain.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
+	if view := plain.View().Content; strings.Contains(view, "recheck") {
+		t.Errorf("a draft with nothing to recheck names one:\n%s", view)
 	}
 }

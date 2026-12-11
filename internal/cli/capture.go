@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -39,7 +43,8 @@ receipt from the same publisher wins. Without one, capture reads the publisher's
 loupe review on the pull request back from GitHub, the viewer's own, or with an App token
 a [bot]'s whose source name matches --source, and stores its findings in the run, so loupe
 show --previous answers offline. A review that cannot be read back, or a listing that fails,
-is stored as a reason instead, marked unreadable. That never refuses the capture.
+is stored as a reason instead, marked unreadable. That never refuses the capture, except a
+--carry that keeps assessments of that round's findings.
 
 It also reads everyone else's feedback on the pull request for loupe show --comments:
 submitted reviews, inline review threads and top-level comments, every page of each. It
@@ -50,6 +55,16 @@ listing that fails is stored as a reason, never as empty lists.
 A closed pull request, merged or not, is refused with pr unless --allow-closed is given.
 With it, capture runs as for an open one. target.prState records the state GitHub
 reported, open or closed, so a reader can tell a closed pull request's run apart.
+
+--carry starts the new round with the newest round's draft instead of an empty one, for a
+head the author rewrote, as a rebase does. That round must be unpublished. A finding keeps
+its decision when the diff hunk under it holds the same lines at the new head, and its lines
+move with that hunk. An acceptance on code that changed is dropped, so the human decides
+again; an exclusion stays. A finding whose lines left the diff becomes a general finding,
+with no decision. A general finding keeps its decision only when the whole diff is the same.
+The result's carried lists the moved findings and, under redecide, each finding to decide
+again with why: changed, gone or diff-changed, and for changed and gone, was, where it
+pointed. A changed finding keeps that line number, so check that it still sits on its code.
 
 The clone is --repo, or the working directory.
 
@@ -77,12 +92,17 @@ Result (--json):
                 "reviewUrl": "https://github.com/owner/repo/pull/123#pullrequestreview-123", "findingCount": 2},
    "comments": {"read": true, "reviews": 2, "threads": 1, "comments": 3}}
   target.previousRound is present from round 2 on; target.source only when --source was given, and target.model only
-  when --model was. previous.from is receipt (with round), github (with round, reviewUrl and findingCount) or none
-  (with reason, and unreadable: true when a loupe review exists but cannot be read back, or the reviews could not be
-  listed). previous.head, the commit the previous round reviewed, is present with receipt or github unless it could
-  not be read back. Run loupe show --previous when it is receipt or github. comments is {read: true} with the three
-  counts, or {read: false, reason}. Run loupe show --comments when read is true. warnings, an array of
-  warning codes, appears only when nonempty.
+  when --model was, or when --carry took them from the round it copied. previous.from is receipt (with round),
+  github (with round, reviewUrl and findingCount) or none (with reason, and unreadable: true when a loupe review
+  exists but cannot be read back, or the reviews could not be listed). previous.head, the commit the previous round
+  reviewed, is present with receipt or github unless it could not be read back. Run loupe show --previous when it is
+  receipt or github. comments is {read: true} with the three counts, or {read: false, reason}. Run loupe show
+  --comments when read is true. warnings, an array of warning codes, appears only when nonempty. With --carry,
+  the result adds carried, as
+  {"from": 1, "same": false, "recheck": ["e-1"], "moved": ["f-001"],
+   "redecide": [{"id": "f-002", "why": "changed"}]},
+  and when the carried draft holds findings or a summary, next holds the human's loupe review,
+  after loupe show --previous and loupe assess of the refs when recheck is not empty.
 
 Local work (apply mode) is captured instead into a local run, local#<n>, whose decisions go back
 to the agent rather than to GitHub. It makes no network call, and warns of a newer release only
@@ -118,7 +138,7 @@ func newCaptureCmd(deps Deps) *cobra.Command {
 		Use:     "capture [<pr-url> | --changed | --files <path>... | --no-files --title <title>]",
 		Short:   "Capture a pull request, or local work, into a new run",
 		Long:    captureHelp,
-		Example: "  loupe capture https://github.com/owner/repo/pull/123 --json\n  loupe capture https://github.com/owner/repo/pull/123 --repo ~/src/repo\n  loupe capture https://github.com/owner/repo/pull/123 --allow-closed --json\n  loupe capture --changed --base main --json\n  loupe capture --files docs/plan.md --applier Claude --json",
+		Example: "  loupe capture https://github.com/owner/repo/pull/123 --json\n  loupe capture https://github.com/owner/repo/pull/123 --repo ~/src/repo\n  loupe capture https://github.com/owner/repo/pull/123 --allow-closed --json\n  loupe capture https://github.com/owner/repo/pull/123 --carry --json\n  loupe capture --changed --base main --json\n  loupe capture --files docs/plan.md --applier Claude --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			form, err := captureForm(cmd, args)
@@ -140,6 +160,7 @@ func newCaptureCmd(deps Deps) *cobra.Command {
 	cmd.Flags().String("repo", "", "path to a clone of the pull request's repository (default: the working directory)")
 	cmd.Flags().String("source", "", "the tool filing the findings, as name[@version]; shown in the published review's footer")
 	cmd.Flags().Bool("allow-closed", false, "accept a closed or merged pull request; without it capture refuses one with pr")
+	cmd.Flags().Bool("carry", false, "start the new round with the newest round's draft and decisions, re-anchored to the new head; that round must be unpublished")
 	cmd.Flags().String("model", "", "the model that produces the findings, as you name it, matching "+run.ModelPattern+", at most 64 characters, no --; recorded in the published review's footer and loupe-meta, never required")
 	return cmd
 }
@@ -168,11 +189,25 @@ func parsePRURL(s string) (owner, repo string, number int, err error) {
 }
 
 func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
+	if carry, _ := cmd.Flags().GetBool("carry"); carry {
+		// A capture without --carry after a failed carry starts an empty round, which then is the newest to carry from.
+		defer func() {
+			if r, ok := refusal.As(err); ok && !slices.Contains([]refusal.Code{refusal.NotFound, refusal.Token, refusal.Viewer}, r.Code) && strings.HasPrefix(r.Fix, "loupe capture ") && !strings.Contains(r.Fix, "--carry") {
+				r.Fix += " --carry"
+			}
+		}()
+	}
 	owner, repo, number, err := parsePRURL(rawURL)
 	if err != nil {
 		return err
 	}
 	canonical := fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repo, number)
+	carry, _ := cmd.Flags().GetBool("carry")
+	// again is what a fix tells the human to run again, so a retried carry does not start an empty round instead.
+	again := canonical
+	if carry {
+		again += " --carry"
+	}
 	source, _ := cmd.Flags().GetString("source")
 	if err := run.ValidateSource(source); err != nil {
 		return err
@@ -188,13 +223,13 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	ctx := cmd.Context()
 	pr, err := client.PullRequest(ctx, owner, repo, number)
 	if err != nil {
-		return githubReadRefusal(err, canonical)
+		return githubReadRefusal(err, again)
 	}
 	allowClosed, _ := cmd.Flags().GetBool("allow-closed")
 	if pr.State != "open" && (pr.State != "closed" || !allowClosed) {
 		fix := prURLFix
 		if pr.State == "closed" {
-			fix = "loupe capture " + canonical + " --allow-closed"
+			fix = "loupe capture " + again + " --allow-closed"
 		}
 		return refusal.New(refusal.PR, fmt.Sprintf("pull request %s/%s#%d is %s, not open", owner, repo, number, pr.State), fix)
 	}
@@ -203,8 +238,11 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	if client.TokenKind() != github.Installation {
 		viewer, err = client.Viewer(ctx)
 		if err != nil {
-			return githubReadRefusal(err, canonical)
+			return githubReadRefusal(err, again)
 		}
+	} else if carry {
+		return refusal.New(refusal.Token, "--carry carries a human's decisions, and an installation token publishes with none",
+			"loupe capture "+canonical)
 	}
 
 	root, err := run.DataRoot(deps.Getenv)
@@ -233,12 +271,43 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	if err != nil {
 		return err
 	}
+	var newestTarget run.Target
 	if newest > 0 {
-		if err := refuseSameHead(root, run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest}, pr.HeadSHA); err != nil {
+		if newestTarget, err = refuseSameHead(root, run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest}, pr.HeadSHA); err != nil {
 			return err
 		}
 	}
 	ref := run.Ref{Owner: owner, Repo: repo, Number: number, Round: newest + 1}
+	var carryDir string
+	// release frees the source round's lock. It runs before the result prints once the round exists, and on any
+	// earlier return through the defer, so a failed release never follows a printed success.
+	release := func() error { return nil }
+	defer func() { err = cmp.Or(err, release()) }()
+	if carry {
+		// Each acceptance is the viewer's own, so it cannot pass to another account.
+		if newest > 0 && newestTarget.Viewer == "" {
+			return refusal.New(refusal.Viewer,
+				fmt.Sprintf("round %d was captured by a pipeline, which records no human decisions to carry", newest),
+				"loupe capture "+canonical)
+		}
+		if newest > 0 && newestTarget.Viewer != viewer {
+			return refusal.New(refusal.Viewer,
+				fmt.Sprintf("round %d was decided as %q, not %q, so its decisions cannot be carried", newest, newestTarget.Viewer, viewer),
+				"sign in as "+newestTarget.Viewer+" and run loupe capture "+canonical+" --carry again, or loupe capture "+canonical+" to review afresh")
+		}
+		dir, sourceRelease, err := carrySource(root, run.Ref{Owner: owner, Repo: repo, Number: number}, newest, canonical, deps.Getenv)
+		if err != nil {
+			return err
+		}
+		carryDir, release = dir, sourceRelease
+		// The carried findings came from the source round's reviewer, so the footer keeps crediting it.
+		if !cmd.Flags().Changed("source") {
+			source = newestTarget.Source
+		}
+		if !cmd.Flags().Changed("model") {
+			model = newestTarget.Model
+		}
+	}
 
 	clone, _ := cmd.Flags().GetString("repo")
 	if clone == "" {
@@ -269,7 +338,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		if got != check.want {
 			return leftRefs(refusal.New(refusal.HeadMoved,
 				fmt.Sprintf("%s fetched as %s but GitHub reports %s; the pull request changed during capture", check.ref, got, check.want),
-				"rerun loupe capture "+canonical))
+				"rerun loupe capture "+again))
 		}
 	}
 	mergeBase, err := gitx.MergeBase(clone, baseRef, headRef)
@@ -344,16 +413,30 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		target.PreviousRound = newest
 	}
 	empty := draft.NewEmpty()
+	var carried map[string]any
+	if carryDir != "" {
+		var c draft.Carried
+		if empty, c, err = carryDraft(carryDir, newestTarget, parsed, optional); err != nil {
+			return leftRefs(err)
+		}
+		carried = map[string]any{"from": newest, "same": c.Same, "recheck": c.Recheck, "moved": c.Moved, "redecide": c.Redecide}
+		// Kept assessments name the previous round's findings, which publish and assess read from this capture's copy.
+		if len(empty.Assessments) > 0 && previous["from"] == "none" {
+			return leftRefs(refusal.New(refusal.PreviousUnreadable,
+				fmt.Sprintf("round %d assessed the previous round's findings, but capture could not read that round back: %v", newest, previous["reason"]),
+				"rerun this loupe capture --carry command, with the same flags, once GitHub answers"))
+		}
+	}
 	draftJSON, err := json.MarshalIndent(empty, "", "  ")
 	if err != nil {
-		return leftRefs(fmt.Errorf("encode empty draft: %w", err))
+		return leftRefs(fmt.Errorf("encode draft: %w", err))
 	}
 	dir := run.RunDir(root, owner, repo, number, ref.Round)
-	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, canonical); err != nil {
+	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again); err != nil {
 		return leftRefs(err)
 	}
-	unlockErr := held.Unlock()
-	held = nil
+	unlockErr := errors.Join(release(), held.Unlock())
+	release, held = func() error { return nil }, nil
 	if unlockErr != nil {
 		return unlockErr
 	}
@@ -367,10 +450,9 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
 	}
 
-	next := []string{
-		fmt.Sprintf("loupe add --run %s --from <file> --json", ref),
-		fmt.Sprintf("loupe summary --run %s --from <file> --expect-findings <n> --json", ref),
-		fmt.Sprintf("then the human runs: loupe review %s", ref),
+	next := filingSteps(ref)
+	if carried != nil {
+		next = carryNext(ref, empty)
 	}
 	if wantJSON(cmd) {
 		payload := map[string]any{
@@ -381,12 +463,122 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 			"previous": previous,
 			"comments": comments,
 		}
+		if carried != nil {
+			payload["carried"] = carried
+		}
 		if len(warnings) > 0 {
 			payload["warnings"] = warnings
 		}
 		return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), &empty.Version, payload)
 	}
-	return printCapture(deps, ref, target, cleanup, next, previous, comments)
+	return printCapture(deps, ref, target, cleanup, next, previous, comments, carried)
+}
+
+func filingSteps(ref run.Ref) []string {
+	return []string{
+		fmt.Sprintf("loupe add --run %s --from <file> --json", ref),
+		fmt.Sprintf("loupe summary --run %s --from <file> --expect-findings <n> --json", ref),
+		fmt.Sprintf("then the human runs: loupe review %s", ref),
+	}
+}
+
+// carryNext is what is left after a carry. Findings and a summary came with the draft, so the review is the human's,
+// unless nothing was filed yet. Assessments a carry flagged are the agent's to redo first.
+func carryNext(ref run.Ref, d *draft.Draft) []string {
+	if len(d.Findings) == 0 && d.Summary == "" {
+		return filingSteps(ref)
+	}
+	human := fmt.Sprintf("the human runs: loupe review %s, decides what came back, and publishes with p", ref)
+	if len(d.Recheck) == 0 {
+		return []string{human}
+	}
+	return []string{
+		fmt.Sprintf("loupe show --previous --run %s --json", ref),
+		fmt.Sprintf("loupe assess %s --status open|addressed --run %s --json", strings.Join(d.Recheck, " "), ref),
+		"then " + human,
+	}
+}
+
+// carrySource checks the round --carry reads before anything is fetched, and returns its directory and a release.
+// Until release, capture holds the round's run lock, which every draft write and publication takes, so no decision or
+// publication lands there between the check and the new round. A published round already reaches the next one through
+// show --previous, and an unknown attempt or an open review could still change what its draft holds. A review that
+// opens on the round during the carry is not held off: claiming its session would make handoff read capture as a
+// review, and the review picks its round before it would wait (specs/065-carry-decisions).
+func carrySource(root string, pr run.Ref, newest int, prURL string, getenv func(string) string) (dir string, release func() error, err error) {
+	if newest == 0 {
+		return "", nil, refusal.New(refusal.NotFound, fmt.Sprintf("%s has no earlier round to carry decisions from", pr), "loupe capture "+prURL)
+	}
+	ref := pr
+	ref.Round = newest
+	dir = run.RunDir(root, pr.Owner, pr.Repo, pr.Number, newest)
+	held, err := run.Lock(dir, "capture", getenv)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := carryable(dir, ref, prURL); err != nil {
+		return "", nil, errors.Join(err, held.Unlock())
+	}
+	return dir, held.Unlock, nil
+}
+
+func carryable(dir string, ref run.Ref, prURL string) error {
+	// Loading, not only finding, the receipt refuses a damaged one with its own fix before calling the round published.
+	_, published, err := publish.LoadReceipt(dir)
+	if err != nil {
+		return err
+	}
+	if published {
+		return refusal.New(refusal.NotFound,
+			fmt.Sprintf("%s was published, so its decisions are already on GitHub and loupe show --previous lists its findings; there is nothing to carry", ref),
+			"loupe capture "+prURL)
+	}
+	if _, found, err := publish.LoadAttempt(dir); err != nil || found {
+		if err != nil {
+			return err
+		}
+		// After a rewrite a retry refuses head-moved, so the attempt never clears by publishing. Only the human can tell
+		// that no review went out, since an edited marker also hides one from reconciliation.
+		return refusal.New(refusal.Attempt, fmt.Sprintf("%s has a publication whose outcome is unknown, so its draft cannot be carried yet", ref),
+			fmt.Sprintf("run loupe publish %s --action comment, which looks for the review on GitHub; if it finds none, check %s yourself, and only when no review from this round is there, delete %s and run loupe capture %s --carry again",
+				ref, prURL, filepath.Join(dir, "attempt.json"), prURL))
+	}
+	open, err := run.SessionOpen(dir)
+	if err != nil {
+		return err
+	}
+	if open {
+		r := refusal.New(refusal.ReviewOpen, fmt.Sprintf("loupe review is open for %s, so decisions made there could be left behind", ref),
+			"finish or quit loupe review of "+ref.String()+", then run loupe capture "+prURL+" --carry again")
+		r.Details = map[string]any{"run": ref.String()}
+		return r
+	}
+	return nil
+}
+
+// carryDraft re-anchors the draft in dir to the new diff, and adds the notes that round handed back to optional.
+func carryDraft(dir string, target run.Target, newDiff *diff.Diff, optional map[string][]byte) (*draft.Draft, draft.Carried, error) {
+	oldDiff, err := run.LoadDiff(dir, target)
+	if err != nil {
+		return nil, draft.Carried{}, err
+	}
+	d, err := draft.Load(dir)
+	if err != nil {
+		return nil, draft.Carried{}, err
+	}
+	path := filepath.Join(dir, draft.HandBackFile)
+	handBack, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		optional[draft.HandBackFile] = handBack
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, draft.Carried{}, run.RecordRefusal(path, err)
+	}
+	// Loading too refuses a damaged record here rather than in the new round's first wait or review.
+	if _, err := draft.LoadHandBack(dir); err != nil {
+		return nil, draft.Carried{}, err
+	}
+	return d, draft.Carry(d, oldDiff, newDiff), nil
 }
 
 // cachedUpdate reads the release that the lookup after an earlier command cached (specs/062-auto-update), so that
@@ -433,21 +625,21 @@ func capturePrevious(root string, ref run.Ref, reviews []github.Review, listErr 
 }
 
 // refuseSameHead runs under the capture lock so two captures at an unchanged head cannot both pass it. A published
-// round at the same head may be followed by a new one.
-func refuseSameHead(root string, newest run.Ref, headSHA string) error {
+// round at the same head may be followed by a new one. It returns the newest round's target for --carry.
+func refuseSameHead(root string, newest run.Ref, headSHA string) (run.Target, error) {
 	dir := run.RunDir(root, newest.Owner, newest.Repo, newest.Number, newest.Round)
 	target, err := run.LoadTarget(dir)
 	if err != nil {
-		return err
+		return run.Target{}, err
 	}
 	if target.HeadSHA != headSHA {
-		return nil
+		return target, nil
 	}
 	published, err := run.HasReceipt(dir)
 	if err != nil || published {
-		return err
+		return target, err
 	}
-	return refusal.New(refusal.SameHead,
+	return run.Target{}, refusal.New(refusal.SameHead,
 		fmt.Sprintf("%s is unpublished and already at the pull request's head %s", newest, headSHA),
 		"--run "+newest.String())
 }
@@ -476,7 +668,7 @@ func createRound(dir string, target run.Target, diffBytes, draftJSON []byte, opt
 	return err
 }
 
-func printCapture(deps Deps, ref run.Ref, target run.Target, cleanup, steps []string, previous, comments map[string]any) error {
+func printCapture(deps Deps, ref run.Ref, target run.Target, cleanup, steps []string, previous, comments, carried map[string]any) error {
 	s, width := deps.outStyle(), deps.width()
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s %s  %s\n", s.Emphasis(s.Good).Render(s.Glyphs.Accepted), s.Emphasis(s.Good).Render("captured"),
@@ -490,6 +682,9 @@ func printCapture(deps Deps, ref run.Ref, target run.Target, cleanup, steps []st
 	}
 	fmt.Fprintf(&b, "%s\n", s.Dim.Render("  previous round: "+previousLine(previous)))
 	fmt.Fprintf(&b, "%s\n", s.Dim.Render("  other reviewers: "+commentsLine(comments)))
+	for _, line := range carriedLines(carried) {
+		fmt.Fprintf(&b, "%s\n", s.Dim.Render("  "+line))
+	}
 	fmt.Fprintf(&b, "\n%s  %s\n", s.Heading("cleanup"), s.Dim.Render("remove the refs when done with"))
 	for _, c := range cleanup {
 		fmt.Fprintf(&b, "  %s\n", s.Accent.Render(oneLine(c)))
@@ -511,6 +706,41 @@ func previousLine(p map[string]any) string {
 			plural(p["findingCount"].(int), "finding"))
 	}
 	return "none; " + oneLine(fmt.Sprint(p["reason"]))
+}
+
+// carriedLines says what --carry kept and what the human decides again, one line per list that is not empty.
+func carriedLines(c map[string]any) []string {
+	if c == nil {
+		return nil
+	}
+	lines := []string{fmt.Sprintf("carried from round %v", c["from"])}
+	if c["same"] == false {
+		lines = append(lines, "the pull request's changes differ from the reviewed ones; read the new head; the verdict and risk were cleared")
+	}
+	if recheck, _ := c["recheck"].([]string); len(recheck) > 0 {
+		lines = append(lines, "assess again with loupe assess, since the rewrite may have dropped a fix: "+strings.Join(recheck, ", "))
+	}
+	if moved := c["moved"].([]string); len(moved) > 0 {
+		lines = append(lines, "moved to the new head's lines: "+strings.Join(moved, ", "))
+	}
+	byWhy := map[string][]string{}
+	for _, r := range c["redecide"].([]draft.Redecide) {
+		id := r.ID
+		if r.Was != nil {
+			id += fmt.Sprintf(" (was %s:%d)", r.Was.Path, r.Was.Line)
+		}
+		byWhy[r.Why] = append(byWhy[r.Why], id)
+	}
+	for _, why := range []struct{ key, text string }{
+		{draft.WhyChanged, "decide again and check each anchor, since the code under them changed"},
+		{draft.WhyDiffChanged, "decide again, the pull request's changes differ"},
+		{draft.WhyGone, "decide again, their lines left the diff, so they are general now"},
+	} {
+		if ids := byWhy[why.key]; len(ids) > 0 {
+			lines = append(lines, why.text+": "+strings.Join(ids, ", "))
+		}
+	}
+	return lines
 }
 
 func commentsLine(c map[string]any) string {

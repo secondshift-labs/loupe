@@ -738,6 +738,10 @@ func TestConfirmHeaderKeepsTheRecheckCount(t *testing.T) {
 		if !strings.Contains(header, "recheck 2") || style.Width(header) != width {
 			t.Errorf("width %d: header lost the recheck count: %q", width, header)
 		}
+		// docs/tui-design.md orders the tags: the moved head, then the recheck.
+		if strings.Index(header, "head moved") > strings.Index(header, "recheck 2") {
+			t.Errorf("width %d: recheck comes before the moved head: %q", width, header)
+		}
 	}
 }
 

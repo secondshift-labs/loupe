@@ -78,7 +78,7 @@ func (m *Model) carryFinished(msg carryDone) tea.Cmd {
 	if err := m.enterRound(msg.carried.Dir); err != nil {
 		return m.fail(err)
 	}
-	kind, text := carriedNotice(m.target.Round, m.target.HeadSHA, msg.carried.Carried)
+	kind, text := carriedNotice(fmt.Sprintf("%s@%d", m.ref(), m.target.Round), m.target.HeadSHA, msg.carried.Carried)
 	m.say(kind, text)
 	return nil
 }
@@ -101,8 +101,9 @@ func (m *Model) enterRound(dir string) error {
 	return m.layout()
 }
 
-// carriedNotice names the new round and counts what the human has to look at again. It warns while anything does.
-func carriedNotice(round int, head string, c draft.Carried) (style.Kind, string) {
+// carriedNotice names the new round by the reference a waiting agent needs, and counts what the human has to look at
+// again. It warns while anything does.
+func carriedNotice(ref, head string, c draft.Carried) (style.Kind, string) {
 	var counts []string
 	if n := len(c.Redecide); n > 0 {
 		counts = append(counts, fmt.Sprintf("%d to decide again", n))
@@ -116,7 +117,7 @@ func carriedNotice(round int, head string, c draft.Carried) (style.Kind, string)
 	if n := len(c.Recheck); n > 0 {
 		counts = append(counts, fmt.Sprintf("%d %s to recheck: loupe assess", n, plural(n, "assessment")))
 	}
-	text := fmt.Sprintf("carried to round %d at %s", round, render.ShortSHA(head))
+	text := fmt.Sprintf("carried to %s at %s", ref, render.ShortSHA(head))
 	if len(counts) > 0 {
 		text += ": " + strings.Join(counts, ", ")
 	}
@@ -148,8 +149,8 @@ func (m *Model) carryView() string {
 	}
 	// A short window keeps what y does and drops the n line, which the footer also names.
 	short := []carryPara{
-		{m.styles.Warn.Render, fmt.Sprintf("Head moved from %s to %s, out of the history, so round %d cannot be published.", from, to, round)},
-		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s as a new round and sends nothing. Accepted findings on changed code, and any whose lines left, come back.", to)},
+		{m.styles.Warn.Render, fmt.Sprintf("Head moved from %s to %s. Round %d cannot be published.", from, to, round)},
+		{m.styles.Text().Render, fmt.Sprintf("y carries the draft to %s and sends nothing. Decisions on unchanged code stay. Accepted findings on changed code, and any whose lines left, come back.", to)},
 	}
 	lines := m.carryLines(full, inner, true)
 	if len(lines) > rows {

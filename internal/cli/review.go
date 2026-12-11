@@ -219,6 +219,12 @@ func windowFix(err error, clone string) error {
 		err = ce.err
 	}
 	r, ok := refusal.As(err)
+	if ok && r.Code == refusal.ReviewOpen {
+		// Another window holds the round beside this one, so a capture from the shell would refuse the same way.
+		out := *r
+		out.Fix = "close the other loupe review of the round, then press p here again"
+		return &out
+	}
 	if !ok || !strings.Contains(r.Fix, "loupe capture") {
 		return err
 	}

@@ -538,8 +538,8 @@ func TestWindowFixQuitsReviewFirst(t *testing.T) {
 		t.Errorf("fix %q; want the retry after quitting review", got.Fix)
 	}
 	open := refusal.New(refusal.ReviewOpen, "loupe review is open for o/r#7@1", "finish or quit loupe review of o/r#7@1, then run loupe capture https://github.com/o/r/pull/7 --carry again")
-	if got, _ := refusal.As(windowFix(open, "/src")); got.Fix != open.Fix+", in the clone at /src" {
-		t.Errorf("fix %q; want the clone named and no second quit", got.Fix)
+	if got, _ := refusal.As(windowFix(open, "/src")); got.Fix != "close the other loupe review of the round, then press p here again" {
+		t.Errorf("fix %q; want the other review closed and the carry offered again here", got.Fix)
 	}
 	origin := refusal.New(refusal.Origin, "origin is not o/r", "loupe capture <url> --repo <path>")
 	if got, _ := refusal.As(windowFix(origin, "/src")); got.Fix != "quit loupe review, then loupe capture <url> --repo <path>" {
@@ -560,8 +560,12 @@ func TestHeldRoundProbeTakesTheSameDirectoryInAnyCase(t *testing.T) {
 	}
 	h := &heldRound{dir: dir, session: session}
 	t.Cleanup(func() { _ = h.release() })
-	if _, err := h.probe(filepath.Join(dir, ".", "")); err != nil {
-		t.Errorf("probe of the same directory by another path: %v", err)
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.probe(alias); err != nil {
+		t.Errorf("probe of the same directory by another name: %v", err)
 	}
 	if _, err := h.probe(t.TempDir()); err == nil {
 		t.Error("probe of another directory succeeded")

@@ -128,17 +128,20 @@ func TestNextLocalRefusesACounterBehindTheRuns(t *testing.T) {
 	if err := os.Remove(next); err != nil {
 		t.Fatal(err)
 	}
+	var fix string
 	for range 2 {
 		_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
 		r, ok := refusal.As(err)
 		if !ok || r.Code != refusal.Record || !strings.Contains(r.Message, next) {
 			t.Fatalf("got %v, want a record refusal naming %s", err, next)
 		}
-		if want := "echo 3 > '" + next + "'"; !strings.HasSuffix(r.Fix, want) {
-			t.Fatalf("fix %q, want it to end %q", r.Fix, want)
-		}
+		fix = r.Fix
 	}
-	if out, err := exec.Command("sh", "-c", "echo 3 > '"+next+"'").CombinedOutput(); err != nil {
+	command, ok := strings.CutPrefix(fix, "set the counter past the last run with: ")
+	if !ok || !strings.HasPrefix(command, "echo 3 > ") {
+		t.Fatalf("fix %q, want the command that writes 3", fix)
+	}
+	if out, err := exec.Command("sh", "-c", command).CombinedOutput(); err != nil {
 		t.Fatalf("the printed fix failed: %v\n%s", err, out)
 	}
 	if _, ref, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil); err != nil || ref.Local != 3 {
@@ -167,8 +170,8 @@ func TestNextLocalRefusesACounterBehindRunsItCannotList(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(localRoot, 0o755) })
 	_, _, err := NextLocal(root, "test", os.Getenv, sampleLocalTarget(), nil, sampleDraftJSON(), nil)
 	r := refusaltest.Want(t, err, refusal.Record)
-	if strings.Contains(r.Fix, "echo") || !strings.Contains(r.Message, "cannot be listed") {
-		t.Fatalf("refusal %q fix %q, want the listing failure and no number", r.Message, r.Fix)
+	if want := "make " + shellQuote(localRoot) + " readable, then run the command again"; r.Fix != want || !strings.Contains(r.Message, "cannot be listed") {
+		t.Fatalf("refusal %q fix %q, want the listing failure and fix %q", r.Message, r.Fix, want)
 	}
 }
 

@@ -28,6 +28,11 @@ func git(clone string, args ...string) ([]byte, error) {
 	return run(clone, cleanEnv(), nil, args...)
 }
 
+// gitContext is git that ends with ctx. In a partial clone even a diff or a blob read can fetch from the remote.
+func gitContext(ctx context.Context, clone string, args ...string) ([]byte, error) {
+	return runContext(ctx, clone, cleanEnv(), nil, args...)
+}
+
 func run(clone string, env []string, stdin []byte, args ...string) ([]byte, error) {
 	return runContext(context.Background(), clone, env, stdin, args...)
 }
@@ -211,7 +216,11 @@ func configLookup(clone string, args ...string) (string, bool, error) {
 }
 
 func RevParse(clone, ref string) (string, error) {
-	out, err := git(clone, "rev-parse", "--verify", ref+"^{commit}")
+	return RevParseContext(context.Background(), clone, ref)
+}
+
+func RevParseContext(ctx context.Context, clone, ref string) (string, error) {
+	out, err := gitContext(ctx, clone, "rev-parse", "--verify", ref+"^{commit}")
 	if err != nil {
 		return "", err
 	}
@@ -244,7 +253,11 @@ func CommonDir(dir string) (string, error) {
 
 // MergeBase returns the commit Diff compares the head against.
 func MergeBase(clone, baseRef, headRef string) (string, error) {
-	out, err := git(clone, "merge-base", baseRef, headRef)
+	return MergeBaseContext(context.Background(), clone, baseRef, headRef)
+}
+
+func MergeBaseContext(ctx context.Context, clone, baseRef, headRef string) (string, error) {
+	out, err := gitContext(ctx, clone, "merge-base", baseRef, headRef)
 	if err != nil {
 		return "", err
 	}
@@ -254,7 +267,11 @@ func MergeBase(clone, baseRef, headRef string) (string, error) {
 // Diff compares the head against its merge base with the base, as GitHub's pull request diff does, so lines the base
 // gained after the branch point are not offered for comments.
 func Diff(clone, baseRef, headRef string) ([]byte, error) {
-	return git(clone, diffArgs(baseRef, headRef)...)
+	return DiffContext(context.Background(), clone, baseRef, headRef)
+}
+
+func DiffContext(ctx context.Context, clone, baseRef, headRef string) ([]byte, error) {
+	return gitContext(ctx, clone, diffArgs(baseRef, headRef)...)
 }
 
 func diffArgs(baseRef, headRef string) []string {
@@ -273,5 +290,9 @@ var diffFlags = []string{
 
 // Blob returns path's bytes at ref. cat-file applies no textconv or filter, as Diff applies none.
 func Blob(clone, ref, path string) ([]byte, error) {
-	return git(clone, "cat-file", "blob", ref+":"+path)
+	return BlobContext(context.Background(), clone, ref, path)
+}
+
+func BlobContext(ctx context.Context, clone, ref, path string) ([]byte, error) {
+	return gitContext(ctx, clone, "cat-file", "blob", ref+":"+path)
 }

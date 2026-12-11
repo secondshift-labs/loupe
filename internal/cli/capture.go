@@ -436,7 +436,7 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		fetchFix = publishAgainFix
 	}
 	for _, check := range []struct{ ref, want string }{{baseRef, pr.BaseSHA}, {headRef, pr.HeadSHA}} {
-		got, err := gitx.RevParse(clone, check.ref)
+		got, err := gitx.RevParseContext(ctx, clone, check.ref)
 		if err != nil {
 			return captured{}, leftRefs(err)
 		}
@@ -446,11 +446,11 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 				fetchFix))
 		}
 	}
-	mergeBase, err := gitx.MergeBase(clone, baseRef, headRef)
+	mergeBase, err := gitx.MergeBaseContext(ctx, clone, baseRef, headRef)
 	if err != nil {
 		return captured{}, leftRefs(err)
 	}
-	diffBytes, err := gitx.Diff(clone, baseRef, headRef)
+	diffBytes, err := gitx.DiffContext(ctx, clone, baseRef, headRef)
 	if err != nil {
 		return captured{}, leftRefs(err)
 	}
@@ -458,7 +458,7 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 	if err != nil {
 		return captured{}, leftRefs(fmt.Errorf("git diff of %s...%s does not parse: %w", baseRef, headRef, err))
 	}
-	outline, err := local.Outline(parsed, func(path string) ([]byte, error) { return gitx.Blob(clone, headRef, path) })
+	outline, err := local.Outline(parsed, func(path string) ([]byte, error) { return gitx.BlobContext(ctx, clone, headRef, path) })
 	if err != nil {
 		return captured{}, leftRefs(err)
 	}
@@ -546,7 +546,17 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		return captured{}, leftRefs(fmt.Errorf("capture canceled before round %d was created: %w", ref.Round, err))
 	}
 	dir := run.RunDir(root, owner, repo, number, ref.Round)
-	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again, req.staged); err != nil {
+	// The last check of a cancel comes as late as it can, just before the files become the round.
+	staged := func(tmp string) error {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("capture canceled before round %d was created: %w", ref.Round, err)
+		}
+		if req.staged != nil {
+			return req.staged(tmp)
+		}
+		return nil
+	}
+	if err := createRound(dir, target, diffBytes, append(draftJSON, '\n'), optional, again, staged); err != nil {
 		return captured{}, leftRefs(err)
 	}
 	unlockErr := errors.Join(release(), held.Unlock())

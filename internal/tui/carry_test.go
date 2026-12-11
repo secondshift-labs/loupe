@@ -308,3 +308,18 @@ func TestCtrlCCancelsARunningCarry(t *testing.T) {
 		t.Errorf("err %v on %s round %d; want round 1 with no error", m.Err(), m.cfg.Dir, m.target.Round)
 	}
 }
+
+// Below 60x12 a small window turns q into ctrl+c, so a carry reads the key first: only ctrl+c cancels it.
+func TestSmallWindowQDoesNotCancelACarry(t *testing.T) {
+	m := modelOf(t, newFixture(t), testEnv, 40, 8)
+	canceled := false
+	m.carrying, m.view, m.carryCancel = true, viewPublishing, func() { canceled = true }
+	update(t, m, keyOf("q"))
+	if canceled || m.carryCanceled {
+		t.Fatal("q canceled the carry in a small window")
+	}
+	update(t, m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if !canceled {
+		t.Error("ctrl+c did not cancel the carry")
+	}
+}

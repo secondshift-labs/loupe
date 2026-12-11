@@ -176,6 +176,16 @@ func ConflictsWithFrom(cmd *cobra.Command, flags ...string) error {
 	return nil
 }
 
+// presenceOnly refuses --name=false for a flag that loupe reads by its presence, where false would still act.
+func presenceOnly(cmd *cobra.Command, fix string, names ...string) error {
+	for _, name := range names {
+		if on, err := cmd.Flags().GetBool(name); err == nil && cmd.Flags().Changed(name) && !on {
+			return refusal.New(refusal.Usage, fmt.Sprintf("--%s=false is not allowed: the flag acts when it is present, so leave it out", name), fix)
+		}
+	}
+	return nil
+}
+
 // checkModeKeys refuses the first input field the run's mode does not have, by raw key, so "blocking": false
 // refuses as well. raw is one object or an array of them; entry indexes are named as checkForbidden names them.
 func checkModeKeys(raw json.RawMessage, m mode.Mode) error {

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -167,6 +169,9 @@ func runEdit(cmd *cobra.Command, deps Deps, findingID string) error {
 		return err
 	}
 	f := cmd.Flags()
+	if err := presenceOnly(cmd, editUsage, "include", "exclude"); err != nil {
+		return err
+	}
 	if f.Changed("include") && f.Changed("exclude") {
 		return refusal.New(refusal.Usage, "--include cannot be combined with --exclude", editUsage)
 	}
@@ -175,8 +180,9 @@ func runEdit(cmd *cobra.Command, deps Deps, findingID string) error {
 			return refusal.New(refusal.Usage, fmt.Sprintf("--%s is allowed only with --exclude", name), editUsage)
 		}
 	}
-	for clear, sets := range editClearFlags {
-		for _, name := range sets {
+	// Sorted, so that a call with two conflicts names the same one every run.
+	for _, clear := range slices.Sorted(maps.Keys(editClearFlags)) {
+		for _, name := range editClearFlags[clear] {
 			if f.Changed(clear) && f.Changed(name) {
 				return refusal.New(refusal.Usage, fmt.Sprintf("--%s cannot be combined with --%s", clear, name), editUsage)
 			}

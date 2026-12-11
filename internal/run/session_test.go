@@ -193,3 +193,31 @@ func TestOpenSessionReturnsTheErrorsOfAPullRequest(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionAloneSeesOnlyOtherReviewsAndKeepsItsLock(t *testing.T) {
+	dir := t.TempDir()
+	own, err := HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = own.Release() }()
+	if alone, err := own.Alone(); err != nil || !alone {
+		t.Errorf("Alone with no other review: %v, %v; want true", alone, err)
+	}
+	if open, err := SessionOpen(dir); err != nil || !open {
+		t.Errorf("SessionOpen after Alone: %v, %v; want the session still held", open, err)
+	}
+	other, err := HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alone, err := own.Alone(); err != nil || alone {
+		t.Errorf("Alone beside another review: %v, %v; want false", alone, err)
+	}
+	if err := other.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := SessionOpen(dir); err != nil || !open {
+		t.Errorf("SessionOpen after a failed upgrade: %v, %v; want the session held again", open, err)
+	}
+}

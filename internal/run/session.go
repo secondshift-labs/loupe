@@ -30,6 +30,21 @@ func HoldSession(dir string) (*Session, error) {
 	return &Session{file: f}, nil
 }
 
+// Alone reports whether no other review holds the session. A shared flock cannot be counted, so it upgrades this one
+// to exclusive in place, which fails while another is held, and takes the shared lock back either way: other probes
+// see the session open throughout but for the instants the kernel swaps the lock.
+func (s *Session) Alone() (bool, error) {
+	err := syscall.Flock(int(s.file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil && !errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, fmt.Errorf("probe review session %s: %w", s.file.Name(), err)
+	}
+	// A failed upgrade may have dropped the shared lock.
+	if shareErr := syscall.Flock(int(s.file.Fd()), syscall.LOCK_SH); shareErr != nil {
+		return false, fmt.Errorf("hold review session %s again: %w", s.file.Name(), shareErr)
+	}
+	return err == nil, nil
+}
+
 func (s *Session) Release() error {
 	unlockErr := syscall.Flock(int(s.file.Fd()), syscall.LOCK_UN)
 	closeErr := s.file.Close()

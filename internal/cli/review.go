@@ -137,8 +137,6 @@ type heldRound struct {
 	dir     string
 	ref     run.Ref
 	session *run.Session
-	// holdErr is why the probe could not hold the session again, which ends review.
-	holdErr error
 }
 
 func (h *heldRound) release() error {
@@ -151,10 +149,10 @@ func (h *heldRound) release() error {
 }
 
 // carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). It first records the hand-back, as
-// quitting review does. The carry refuses review-open while any session is open on the round, so its probe lets go of
-// this review's own session for the instant of the probe, under the round's run lock, and the review keeps its session
-// on the old round until it holds one on the new, so handoff always sees the human in review. A failed fetch leaves
-// private refs that the next capture of that round updates in place, so the window names no cleanup for them.
+// quitting review does. The carry refuses review-open while any session is open on the round, so its probe asks
+// whether a review other than this one holds it, and the review keeps its session on the old round until it holds one
+// on the new, so handoff sees the human in review throughout. A failed fetch leaves private refs that the next capture
+// of that round updates in place, so the window names no cleanup for them.
 func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried, error) {
 	return func(ctx context.Context, head string) (tui.Carried, error) {
 		target, err := run.LoadTarget(h.dir)
@@ -167,12 +165,8 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 		url := fmt.Sprintf("https://github.com/%s/%s/pull/%d", target.Owner, target.Repo, target.Number)
 		c, err := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath, from: target.Round, head: head,
 			sessionOpen: h.probe})
-		if h.session == nil {
-			// Not a refusal, so review ends rather than going on without a session that handoff and capture see.
-			return tui.Carried{}, fmt.Errorf("hold the review session on %s again after the probe: %w", h.dir, errors.Join(err, h.holdErr))
-		}
 		if err != nil {
-			return tui.Carried{}, err
+			return tui.Carried{}, windowFix(err, target.ClonePath)
 		}
 		session, err := run.HoldSession(c.dir)
 		if err != nil {
@@ -187,18 +181,25 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 	}
 }
 
-// probe reports whether a review other than this one is open on dir. A shared flock cannot be counted, so it lets go
-// of this review's session, probes, and holds the session again.
+// probe reports whether a review other than this one is open on the round, keeping this review's session held.
 func (h *heldRound) probe(dir string) (bool, error) {
-	if err := h.release(); err != nil {
-		return false, err
+	if dir != h.dir {
+		return false, fmt.Errorf("the carry probed %s, not the round review is on, %s", dir, h.dir)
 	}
-	open, err := run.SessionOpen(dir)
-	h.session, h.holdErr = run.HoldSession(h.dir)
-	if h.holdErr != nil {
-		return false, h.holdErr
+	alone, err := h.session.Alone()
+	return !alone, err
+}
+
+// windowFix makes a capture fix runnable from the shell while review stays open: the human quits first, since a carry
+// refuses review-open, and the clone is named, since the shell may be elsewhere.
+func windowFix(err error, clone string) error {
+	r, ok := refusal.As(err)
+	if !ok || !strings.HasPrefix(r.Fix, "loupe capture ") {
+		return err
 	}
-	return open, err
+	out := *r
+	out.Fix = "quit loupe review, then run " + r.Fix + " --repo " + shellQuote(clone)
+	return &out
 }
 
 const (

@@ -186,7 +186,10 @@ func (m *Model) publishingView() string {
 	footer := m.viewFooter()
 	width, _ := style.PaneInner(m.width, 0)
 	lines := m.noticeRows(width, 0)
-	if m.sending || m.carrying {
+	switch {
+	case m.carrying:
+		lines = append(lines, "", m.styles.Secondary().Render("ctrl+c cancels the carry. Nothing changes until it ends."))
+	case m.sending:
 		lines = append(lines, "", m.styles.Secondary().Render("Keys are ignored until the outcome is recorded."))
 	}
 	title := "Publish review"

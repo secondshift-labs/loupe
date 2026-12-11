@@ -191,6 +191,9 @@ type Model struct {
 	carrying    bool
 	carryEnded  chan struct{}
 	carryResult *carryDone
+	// carryCancel ends a running carry's context, which ctrl+c does while the carry waits on GitHub or git.
+	carryCancel   context.CancelFunc
+	carryCanceled bool
 	// message is the review's opening as the human last left it, kept for the life of this program so a cancel or
 	// a refusal does not make them write it again. It reaches no file, and nothing but the confirmation sets it.
 	message string
@@ -596,6 +599,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.view == viewConfirm {
 			return m, m.updateConfirm(msg)
 		}
+		if m.carrying && msg.String() == "ctrl+c" {
+			m.cancelCarry()
+			return m, nil
+		}
 		if m.sending || m.carrying {
 			return m, nil
 		}
@@ -843,7 +850,10 @@ func (m *Model) viewFooter() []string {
 	case viewConfirm:
 		return m.confirmKeys()
 	case viewPublishing:
-		if m.sending || m.carrying {
+		if m.carrying {
+			return m.keys(style.KeyGroup{{Key: "ctrl+c", Verb: "cancel the carry"}})
+		}
+		if m.sending {
 			return []string{m.styles.Overlay().Render("keys are ignored until the outcome is recorded")}
 		}
 		return m.keys(style.KeyGroup{{Key: "ctrl+c", Verb: "quit"}})

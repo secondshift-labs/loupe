@@ -832,6 +832,8 @@ func (m *Model) WaitForSend() {
 	// A carry moves the session the command releases, so the command waits for it as for a send, and a failed one
 	// ends the command as a failed send does.
 	if m.carrying && m.carryEnded != nil {
+		// Whoever ended the program wants out, so a carry still waiting on the network is canceled.
+		m.cancelCarry()
 		<-m.carryEnded
 		if m.err == nil {
 			m.err = m.carryResult.err

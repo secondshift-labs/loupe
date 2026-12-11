@@ -3,6 +3,7 @@ package gitx
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/secondshift-labs/loupe/internal/gitenv"
 	"github.com/secondshift-labs/loupe/internal/refusal"
@@ -26,7 +28,15 @@ func git(clone string, args ...string) ([]byte, error) {
 }
 
 func run(clone string, env []string, stdin []byte, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-C", clone}, args...)...)
+	return runContext(context.Background(), clone, env, stdin, args...)
+}
+
+// fetchWaitDelay bounds how long a canceled git waits for transport children, such as ssh, that hold its pipes open.
+const fetchWaitDelay = 2 * time.Second
+
+func runContext(ctx context.Context, clone string, env []string, stdin []byte, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", clone}, args...)...)
+	cmd.WaitDelay = fetchWaitDelay
 	cmd.Env = env
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -93,8 +103,9 @@ func OriginMatches(clone, owner, repo string) error {
 // FetchPR fetches from origin by name, never from a URL built from the pull request, and disables hooks,
 // maintenance, submodules, tags, pruning and FETCH_HEAD so the pull request head cannot run anything or touch other
 // refs.
-func FetchPR(clone string, number int, baseSHA, baseRef, headRef string) error {
-	_, err := git(clone, fetchArgs(number, baseSHA, baseRef, headRef)...)
+// FetchPR stops when ctx ends, so a review window can cancel a carry stalled on the network.
+func FetchPR(ctx context.Context, clone string, number int, baseSHA, baseRef, headRef string) error {
+	_, err := runContext(ctx, clone, cleanEnv(), nil, fetchArgs(number, baseSHA, baseRef, headRef)...)
 	return err
 }
 

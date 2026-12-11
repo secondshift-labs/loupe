@@ -427,7 +427,7 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 		fmt.Sprintf("git -C %s update-ref -d %s", shellQuote(clone), baseRef),
 		fmt.Sprintf("git -C %s update-ref -d %s", shellQuote(clone), headRef),
 	}
-	if err := gitx.FetchPR(clone, number, pr.BaseSHA, baseRef, headRef); err != nil {
+	if err := gitx.FetchPR(ctx, clone, number, pr.BaseSHA, baseRef, headRef); err != nil {
 		return captured{}, err
 	}
 	leftRefs := func(err error) error { return &cleanupError{err: err, cleanup: cleanup} }

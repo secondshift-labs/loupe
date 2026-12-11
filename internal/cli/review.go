@@ -189,11 +189,24 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 
 // probe reports whether a review other than this one is open on the round, keeping this review's session held.
 func (h *heldRound) probe(dir string) (bool, error) {
-	if dir != h.dir {
-		return false, fmt.Errorf("the carry probed %s, not the round review is on, %s", dir, h.dir)
+	// The two can differ in letter case on a case-insensitive volume and still be one directory.
+	if same, err := sameDir(dir, h.dir); err != nil || !same {
+		return false, errors.Join(fmt.Errorf("the carry probed %s, not the round review is on, %s", dir, h.dir), err)
 	}
 	alone, err := h.session.Alone()
 	return !alone, err
+}
+
+func sameDir(a, b string) (bool, error) {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false, err
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(ai, bi), nil
 }
 
 // windowFix makes a fix that runs capture work from the shell: the human quits review first, since a carry refuses

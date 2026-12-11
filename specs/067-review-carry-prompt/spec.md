@@ -45,7 +45,7 @@
 
 - `internal/publish`: `leftHistory` sets `details.captured` and `details.head`. `CarryHead(target, err)` returns the live head when the error is that refusal and the round has a viewer.
 - `internal/cli/capture.go`: the work of `runCapture` moves to `capturePR(ctx, deps, captureRequest)`, which the command and the review window both call. The command keeps its flag parsing and its output. The window's request adds `from` and `head`, the round and the head it offered, and capture checks both under its lock.
-- `internal/run`: `(*Session).Alone` is the probe that keeps the session held.
+- `internal/run`: `(*Session).Alone` is the probe that keeps the session held. `OpenSession`, which `loupe handoff` runs, lists the rounds again after a scan that found none open, so a round that appeared during the scan is probed too.
 - `internal/cli/review.go`: a `heldRound` holds the review's directory, ref and session. Its `carry` records the hand-back and calls `capturePR` with `carry`, the target's clone path and its own `probe` as the source round's session probe. Capture's `staged` hook, run by `run.CreateRunStaged` before the rename, holds the session on the new round's files, and the old one is released after.
 - `internal/tui`: `Config.Carry` is that function. `publishFinished` opens the offer for the refusal `CarryHead` accepts. `y` starts the carry as a command, and its result loads the new round into the model.
 

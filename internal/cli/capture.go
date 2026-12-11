@@ -98,7 +98,8 @@ Result (--json):
   receipt or github. comments is {read: true} with the three counts, or {read: false, reason}. Run loupe show
   --comments when read is true. warnings, an array of warning codes, appears only when nonempty. With --carry,
   the result adds carried, as
-  {"from": 1, "same": false, "moved": ["f-001"], "redecide": [{"id": "f-002", "why": "changed"}]},
+  {"from": 1, "same": false, "recheck": ["e-1"], "moved": ["f-001"],
+   "redecide": [{"id": "f-002", "why": "changed"}]},
   and next holds only the human's loupe review.
 
 Local work (apply mode) is captured instead into a local run, local#<n>, whose decisions go back
@@ -416,7 +417,7 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 		if empty, c, err = carryDraft(carryDir, newestTarget, parsed, optional); err != nil {
 			return leftRefs(err)
 		}
-		carried = map[string]any{"from": newest, "same": c.Same, "moved": c.Moved, "redecide": c.Redecide}
+		carried = map[string]any{"from": newest, "same": c.Same, "recheck": c.Recheck, "moved": c.Moved, "redecide": c.Redecide}
 		// Kept assessments name the previous round's findings, which publish and assess read from this capture's copy.
 		if len(empty.Assessments) > 0 && previous["from"] == "none" {
 			return leftRefs(refusal.New(refusal.PreviousUnreadable,
@@ -692,7 +693,10 @@ func carriedLines(c map[string]any) []string {
 	}
 	lines := []string{fmt.Sprintf("carried from round %v", c["from"])}
 	if c["same"] == false {
-		lines = append(lines, "the pull request's changes differ from the reviewed ones; read the new head; the verdict, risk and assessments were cleared")
+		lines = append(lines, "the pull request's changes differ from the reviewed ones; read the new head; the verdict and risk were cleared")
+	}
+	if recheck, _ := c["recheck"].([]string); len(recheck) > 0 {
+		lines = append(lines, "assess again with loupe assess, since the rewrite may have dropped a fix: "+strings.Join(recheck, ", "))
 	}
 	if moved := c["moved"].([]string); len(moved) > 0 {
 		lines = append(lines, "moved to the new head's lines: "+strings.Join(moved, ", "))

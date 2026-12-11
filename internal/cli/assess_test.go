@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -97,4 +99,28 @@ func TestAssessRefusesAPreviousRoundWithoutAPublicationID(t *testing.T) {
 		!strings.Contains(errObj["fix"].(string), "loupe capture https://github.com/o/r/pull/1") {
 		t.Fatalf("error %v", errObj)
 	}
+}
+
+func TestShowReportsTheAssessmentsToRecheck(t *testing.T) {
+	home := assessRun(t, "pub-1")
+	if code, s := runAssessIn(t, home, "", "e-1", "e-2", "--status", "addressed"); code != 0 {
+		t.Fatalf("exit %d stdout %q", code, s.stdout.String())
+	}
+	dir := run.RunDir(home, "o", "r", 1, 2)
+	if _, err := draft.Mutate(dir, "capture", nil, os.Getenv, func(d *draft.Draft) error { d.Recheck = []string{"e-1", "e-2"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if code, s := runAssessIn(t, home, "", "e-2", "--status", "open"); code != 0 {
+		t.Fatalf("exit %d stdout %q", code, s.stdout.String())
+	}
+	code, env, s := execShow(t, home)
+	if code != 0 || !reflect.DeepEqual(env["recheck"], []any{"e-1"}) {
+		t.Fatalf("exit %d recheck %v stdout %q; want only e-1 left to recheck", code, env["recheck"], s.stdout.String())
+	}
+}
+
+func execShow(t *testing.T, home string) (int, map[string]any, *streams) {
+	t.Helper()
+	code, s := runWithStdin(t, home, "", "show", "--run", "o/r#1@2", "--json")
+	return code, decodeOne(t, s.stdout.Bytes()), s
 }

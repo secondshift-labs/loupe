@@ -68,7 +68,8 @@ Result (--json)
   receipt or github. comments is {read: true} with the three counts, or {read: false, reason}. Run loupe show
   --comments when read is true. warnings, an array of warning codes, appears only when nonempty. With --carry,
   the result adds carried, as
-  {"from": 1, "same": false, "moved": ["f-001"], "redecide": [{"id": "f-002", "why": "changed"}]},
+  {"from": 1, "same": false, "recheck": ["e-1"], "moved": ["f-001"],
+   "redecide": [{"id": "f-002", "why": "changed"}]},
   and next holds only the human's loupe review.
 
 Local work (apply mode) is captured instead into a local run, local#<n>, whose decisions go back

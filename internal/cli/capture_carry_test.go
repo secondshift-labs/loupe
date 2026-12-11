@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,7 +90,7 @@ func TestCaptureCarryKeepsDecisionsAcrossARebase(t *testing.T) {
 		t.Fatalf("capture --carry exit %d: %s", code, s.stdout.String())
 	}
 	carried, _ := decodeOne(t, s.stdout.Bytes())["carried"].(map[string]any)
-	want := map[string]any{"from": float64(1), "same": true, "moved": []any{"f-001"}, "redecide": []any{}}
+	want := map[string]any{"from": float64(1), "same": true, "recheck": []any{}, "moved": []any{"f-001"}, "redecide": []any{}}
 	if !reflect.DeepEqual(carried, want) {
 		t.Fatalf("carried %v; want %v", carried, want)
 	}
@@ -124,7 +125,7 @@ func TestCaptureCarryPutsChangedCodeBackInFrontOfTheHuman(t *testing.T) {
 		"moved to the new head's lines: f-001",
 		"decide again, the code under them changed: f-002",
 		"decide again, the pull request's changes differ: f-003",
-		"the verdict, risk and assessments were cleared",
+		"the verdict and risk were cleared",
 	} {
 		if !strings.Contains(s.stdout.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, s.stdout.String())
@@ -372,6 +373,13 @@ func TestCaptureCarryIsForPullRequestsOnly(t *testing.T) {
 	code := Execute(deps, []string{"capture", "--no-files", "--title", "T", "--carry", "--json"})
 	if errObj := errorOf(decodeOne(t, s.stdout.Bytes())); code != 2 || !strings.Contains(fmt.Sprint(errObj["message"]), "--carry applies only to a pull request capture") {
 		t.Fatalf("exit %d error %v; want a usage refusal", code, errObj)
+	}
+}
+
+func TestCarriedLinesNameTheAssessmentsToRecheck(t *testing.T) {
+	got := carriedLines(map[string]any{"from": 1, "same": false, "recheck": []string{"e-1", "e-2"}, "moved": []string{}, "redecide": []draft.Redecide{}})
+	if want := "assess again with loupe assess, since the rewrite may have dropped a fix: e-1, e-2"; !slices.Contains(got, want) {
+		t.Fatalf("carriedLines = %q; want a line %q", got, want)
 	}
 }
 

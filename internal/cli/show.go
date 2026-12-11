@@ -208,6 +208,9 @@ func runShow(cmd *cobra.Command, deps Deps) error {
 		if d.AssessedAgainst != nil {
 			payload["assessedAgainst"] = d.AssessedAgainst
 		}
+		if len(d.Recheck) > 0 {
+			payload["recheck"] = d.Recheck
+		}
 		return writeSuccess(deps.Stdout, commandName(cmd), *invocationOf(cmd), &d.Version, payload)
 	}
 	returned, err := run.HasReturn(dir)

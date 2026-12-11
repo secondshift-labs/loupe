@@ -282,7 +282,11 @@ func New(cfg Config) (*Model, error) {
 	m.setDraft(d)
 	m.cursor = initialCursor(d, m.order)
 	m.view = m.ui.opening(m)
-	if cfg.UpdateNotice != "" {
+	switch {
+	// A carry across a changed diff flagged them, and an assessment that no longer holds would publish as it stood.
+	case len(d.Recheck) > 0:
+		m.say(style.Warn, fmt.Sprintf("%d carried %s need a recheck: loupe assess", len(d.Recheck), plural(len(d.Recheck), "assessment")))
+	case cfg.UpdateNotice != "":
 		m.say(style.Note, strings.TrimSpace(m.glyphs.Update+" "+cfg.UpdateNotice))
 	}
 

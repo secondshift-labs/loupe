@@ -24,40 +24,58 @@ const content = '\x00'
 // as HTML count, so a tag in a code span, in fenced or indented code, or in an HTML comment is text. It checks
 // generated text, which may carry tags Check refuses, such as a summary's <b>.
 //
-// It parses with goldmark, while GitHub renders with cmark-gfm. Both follow CommonMark with the same GFM extensions,
-// but they are separate parsers, so where they disagree this reads the text as goldmark does.
+// It parses with goldmark, not GitHub's cmark-gfm, so where the two disagree it reads the text as goldmark does.
 func OneDisclosure(src string) error {
-	source := []byte(src)
 	var stream strings.Builder
-	err := ast.Walk(gfm.Parser().Parse(text.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	for _, p := range rawHTML([]byte(src)) {
+		stream.WriteString(p.text)
+	}
+	return balanced(stream.String())
+}
+
+// piece is raw HTML as goldmark passes it through, or content for a node that renders something else, with the
+// offset in the source where it starts, or -1.
+type piece struct {
+	text   string
+	offset int
+	raw    bool
+	// fenceEnd is where a fenced code block's last content line ends, or -1. offset is then where its first one starts.
+	fenceEnd int
+}
+
+func rawHTML(source []byte) []piece {
+	var out []piece
+	// Walk returns only an error the function returns, and this one returns none.
+	_ = ast.Walk(gfm.Parser().Parse(text.NewReader(source)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
 		switch n := n.(type) {
 		case *ast.HTMLBlock:
 			for _, line := range n.Lines().Sliced(0, n.Lines().Len()) {
-				stream.Write(line.Value(source))
+				out = append(out, piece{text: string(line.Value(source)), offset: line.Start, raw: true, fenceEnd: -1})
 			}
 			if n.HasClosure() {
-				stream.Write(n.ClosureLine.Value(source))
+				out = append(out, piece{text: string(n.ClosureLine.Value(source)), offset: n.ClosureLine.Start, raw: true, fenceEnd: -1})
 			}
-			stream.WriteByte('\n')
+			out = append(out, piece{text: "\n", offset: -1, raw: true, fenceEnd: -1})
 		case *ast.RawHTML:
 			for _, seg := range n.Segments.Sliced(0, n.Segments.Len()) {
-				stream.Write(seg.Value(source))
+				out = append(out, piece{text: string(seg.Value(source)), offset: seg.Start, raw: true, fenceEnd: -1})
 			}
 		case *ast.Document:
 		default:
 			if n.ChildCount() == 0 {
-				stream.WriteByte(content)
+				p := piece{text: string(content), offset: -1, fenceEnd: -1}
+				if f, ok := n.(*ast.FencedCodeBlock); ok && f.Lines().Len() > 0 {
+					p.offset, p.fenceEnd = f.Lines().At(0).Start, f.Lines().At(f.Lines().Len()-1).Stop
+				}
+				out = append(out, p)
 			}
 		}
 		return ast.WalkContinue, nil
 	})
-	if err != nil {
-		return err
-	}
-	return balanced(stream.String())
+	return out
 }
 
 // balanced reads the raw HTML stream as a browser would. A comment runs to its -->, and <? or another <! to the next

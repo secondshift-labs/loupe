@@ -399,6 +399,7 @@ A body, impact, suggested fix or summary is accepted when all of the following h
 - A code span that does not close on its own line hides nothing on the later lines of its paragraph, and a line indented four or more columns is never a fence or a tag line, because CommonMark may read either differently from a line scanner.
 - Ordinary Markdown (prose, headings, emphasis, links, autolinks, entities, tables, task lists, lists, quotes, hard breaks) is accepted without inspection.
 - This is deliberately a line scanner, not a parser. It refuses more than GitHub would (for example `<br>`, `<img>`, `<sub>` outside a summary) in exchange for being small and predictable.
+- Where a parser reads the text differently, as with a backtick inside a link destination or a fence indented by a non-ASCII space, the scanner can miss raw HTML. So after the scanner, the check parses the field inside a `<details>` wrapper with goldmark, and refuses raw HTML, an unpaired `</details>` or a fence left open that the parser finds, under the same codes. Publish also parses each finding's composed `<details>`, since one field's list or fence can absorb the next field's lines, and refuses one that does not balance with `markdown`, rule `html`.
 - GitHub matches `<details>` anywhere in a line and an unterminated `<!--` swallows the rest of the review, which is why comments are refused outright and disclosure tags must stand alone.
 
 ### Finding ids

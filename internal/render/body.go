@@ -296,9 +296,14 @@ const cleanChip = "🟢 no findings"
 func sectionBlock(title string, fs []Finding, in Input) string {
 	parts := make([]string, len(fs))
 	for i, f := range fs {
-		parts[i] = "<details>\n<summary>" + summaryLine(f, false) + "</summary>\n\n" + disclosure(f, in, true) + "\n\n</details>"
+		parts[i] = FindingBlock(f, in)
 	}
 	return "### " + title + "\n\n" + strings.Join(parts, "\n\n")
+}
+
+// FindingBlock is one finding's <details> as the review body writes it.
+func FindingBlock(f Finding, in Input) string {
+	return "<details>\n<summary>" + summaryLine(f, false) + "</summary>\n\n" + disclosure(f, in, true) + "\n\n</details>"
 }
 
 // openFindings are the earlier findings the round marked open, in the order the carried section lists them.

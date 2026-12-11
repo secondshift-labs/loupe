@@ -1,13 +1,15 @@
 [tools]
-# Exact, unlike the tools below: both carry rule sets that gate a commit, and a new rule in a patch
+# Exact: these carry rule sets that gate a commit, and a new rule in a patch
 # release turns the runner red while a developer who has not run `mise up` stays green. That gap is
 # what the shellcheck pin exists to close, so it MUST NOT be reopened one tier up. Bump deliberately.
 actionlint = "1.7.12"
+golangci-lint = "2.15.0"
 # actionlint runs its shellcheck pass over run: blocks only where shellcheck exists.
 shellcheck = "0.11.0"
+# Exact, because the release job signs with it. Every goreleaser step in .github/workflows asks for this version, and
+# a test holds them to it.
+goreleaser = "2.19.0"
 go = "1.27.4"
-golangci-lint = "2"
-goreleaser = "2"
 lefthook = "2"
 # Exact, and NOT 0.12.0: on darwin/arm64 that release writes neither its gif nor its screenshots and still
 # exits 0. Verify a bump by hand, on a Mac, before taking it.

@@ -100,7 +100,7 @@ func TestShowTextPrintsTheReviewsContext(t *testing.T) {
 	if code, s := runWithStdin(t, home, contextInput, "summary", "--run", "o/r#1", "--expect-findings", "2", "--from", "-"); code != 0 {
 		t.Fatalf("exit %d stderr %q", code, s.stderr.String())
 	}
-	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1"})
+	deps, st := testDeps(t, map[string]string{"LOUPE_HOME": home, "NO_COLOR": "1", "LANG": "en_US.UTF-8"})
 	if code := Execute(deps, []string{"show", "--run", "o/r#1"}); code != 0 {
 		t.Fatalf("show: exit %d stderr %q", code, st.stderr.String())
 	}

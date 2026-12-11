@@ -416,6 +416,12 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 			return leftRefs(err)
 		}
 		carried = map[string]any{"from": newest, "same": c.Same, "moved": c.Moved, "redecide": c.Redecide}
+		// Kept assessments name the previous round's findings, which publish and assess read from this capture's copy.
+		if len(empty.Assessments) > 0 && previous["from"] == "none" {
+			return leftRefs(refusal.New(refusal.PreviousUnreadable,
+				fmt.Sprintf("round %d assessed the previous round's findings, but capture could not read that round back: %v", newest, previous["reason"]),
+				"rerun loupe capture "+again))
+		}
 	}
 	draftJSON, err := json.MarshalIndent(empty, "", "  ")
 	if err != nil {
@@ -685,7 +691,7 @@ func carriedLines(c map[string]any) []string {
 	}
 	lines := []string{fmt.Sprintf("carried from round %v", c["from"])}
 	if c["same"] == false {
-		lines = append(lines, "the pull request's changes differ from the reviewed ones; read the new head, and the agent's verdict was cleared")
+		lines = append(lines, "the pull request's changes differ from the reviewed ones; read the new head; the verdict, risk and assessments were cleared")
 	}
 	if moved := c["moved"].([]string); len(moved) > 0 {
 		lines = append(lines, "moved to the new head's lines: "+strings.Join(moved, ", "))

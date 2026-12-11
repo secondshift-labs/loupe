@@ -124,7 +124,7 @@ func TestCaptureCarryPutsChangedCodeBackInFrontOfTheHuman(t *testing.T) {
 		"moved to the new head's lines: f-001",
 		"decide again, the code under them changed: f-002",
 		"decide again, the pull request's changes differ: f-003",
-		"the agent's verdict was cleared",
+		"the verdict, risk and assessments were cleared",
 	} {
 		if !strings.Contains(s.stdout.String(), line) {
 			t.Errorf("output lacks %q:\n%s", line, s.stdout.String())
@@ -204,6 +204,27 @@ func TestCaptureCarryKeepsTheFlagInAnInputFix(t *testing.T) {
 	code := Execute(deps, []string{"capture", "not-a-pull-request", "--carry", "--json"})
 	if errObj := errorOf(decodeOne(t, s.stdout.Bytes())); code != 1 || !strings.HasSuffix(fmt.Sprint(errObj["fix"]), " --carry") {
 		t.Fatalf("exit %d error %v; want a fix that keeps --carry", code, errObj)
+	}
+}
+
+func TestCaptureCarryNeedsThePreviousRoundItsAssessmentsRead(t *testing.T) {
+	f := newPRFixture(t)
+	dir := decidedRound(t, f)
+	if _, err := draft.Mutate(dir, "assess", nil, os.Getenv, func(d *draft.Draft) error {
+		d.Assessments = []draft.Assessment{{Ref: "e-1", Status: draft.StatusAddressed, Finding: draft.EarlierFinding{ID: "f-001", Title: "T"}}}
+		d.AssessedAgainst = &draft.AssessedAgainst{From: "github", Round: 1, ReviewURL: "https://github.com/o/r/pull/7#pullrequestreview-1"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rebase(t, f)
+	code, s := f.capture(t, nil, "--carry", "--json")
+	errObj := errorOf(decodeOne(t, s.stdout.Bytes()))
+	if code != 1 || errObj["code"] != string(refusal.PreviousUnreadable) || !strings.Contains(fmt.Sprint(errObj["fix"]), "--carry") {
+		t.Fatalf("exit %d error %v; want previous-unreadable with a fix that carries again", code, errObj)
+	}
+	if _, err := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(err) {
+		t.Fatalf("round 2 exists after the refusal: %v", err)
 	}
 }
 

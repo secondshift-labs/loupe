@@ -238,6 +238,14 @@ func TestCaptureCarryNeedsThePreviousRoundItsAssessmentsRead(t *testing.T) {
 	if _, err := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(err) {
 		t.Fatalf("round 2 exists after the refusal: %v", err)
 	}
+	// The window's human typed no capture command, so its fix publishes again, which offers the carry again.
+	deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+	client := f.gh.Client(t)
+	deps.GitHub = func() (github.Client, error) { return client, nil }
+	_, err := capturePR(t.Context(), deps, captureRequest{url: "https://github.com/o/r/pull/7", carry: true, repo: f.repo.Dir, from: 1, head: f.repo.HeadSHA()})
+	if r := refusaltest.Want(t, err, refusal.PreviousUnreadable); !strings.HasPrefix(r.Fix, "publish again once GitHub answers") {
+		t.Errorf("window fix %q; want publish again", r.Fix)
+	}
 }
 
 func TestCaptureCarryCopiesTheHandBack(t *testing.T) {
@@ -586,10 +594,70 @@ func TestCaptureCarryCanceledCreatesNoRound(t *testing.T) {
 	client := cancelOnReviews{Client: f.gh.Client(t), cancel: cancel}
 	deps.GitHub = func() (github.Client, error) { return client, nil }
 	_, err := capturePR(ctx, deps, captureRequest{url: "https://github.com/o/r/pull/7", carry: true, repo: f.repo.Dir, from: 1, head: f.repo.HeadSHA()})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("capture after a cancel: %v; want it canceled", err)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "capture canceled before round 2 was created") {
+		t.Fatalf("capture after a cancel: %v; want it stopped before round 2", err)
 	}
 	if _, statErr := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(statErr) {
 		t.Errorf("round 2 exists after a canceled carry: %v", statErr)
 	}
+}
+
+// The window's carry tells a cancel, a cancel that came too late, a lost session and a refusal apart
+// (specs/067-review-carry-prompt).
+func TestHeldRoundCarryReportsEachWayItStops(t *testing.T) {
+	setup := func(t *testing.T) (*prFixture, Deps, *heldRound, string) {
+		t.Helper()
+		f := newPRFixture(t)
+		first := decidedRound(t, f)
+		rebase(t, f)
+		deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+		client := f.gh.Client(t)
+		deps.GitHub = func() (github.Client, error) { return client, nil }
+		session, err := run.HoldSession(first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := &heldRound{dir: first, ref: run.Ref{Owner: "o", Repo: "r", Number: 7, Round: 1}, session: session}
+		t.Cleanup(func() { _ = h.release() })
+		return f, deps, h, first
+	}
+	canceled := func(t *testing.T) context.Context {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		return ctx
+	}
+
+	t.Run("canceled", func(t *testing.T) {
+		f, deps, h, first := setup(t)
+		_, err := h.carry(deps)(canceled(t), f.repo.HeadSHA())
+		if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "carry canceled") || h.dir != first {
+			t.Errorf("carry after a cancel: %v on %s; want a cancel on round 1", err, h.dir)
+		}
+	})
+	t.Run("canceled after the round appeared", func(t *testing.T) {
+		f, deps, h, _ := setup(t)
+		mkdirAll(t, run.RunDir(f.home, "o", "r", 7, 2))
+		_, err := h.carry(deps)(canceled(t), f.repo.HeadSHA())
+		if err == nil || !strings.Contains(err.Error(), "was canceled as") {
+			t.Errorf("carry canceled with round 2 present: %v; want the round named, not a clean cancel", err)
+		}
+	})
+	t.Run("session lost in the probe", func(t *testing.T) {
+		f, deps, h, _ := setup(t)
+		if err := h.session.Release(); err != nil {
+			t.Fatal(err)
+		}
+		_, err := h.carry(deps)(t.Context(), f.repo.HeadSHA())
+		if _, isRefusal := refusal.As(err); err == nil || isRefusal || !strings.Contains(err.Error(), "may be lost") {
+			t.Errorf("carry with a lost session: %v; want an error that ends review", err)
+		}
+		h.session = nil
+	})
+	t.Run("no run", func(t *testing.T) {
+		_, deps, h, _ := setup(t)
+		h.dir = t.TempDir()
+		if _, err := h.carry(deps)(t.Context(), "x"); err == nil {
+			t.Error("carry from a directory with no run succeeded")
+		}
+	})
 }

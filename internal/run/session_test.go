@@ -273,3 +273,29 @@ func TestOpenSessionFindsARoundThatAppearedDuringTheScan(t *testing.T) {
 		t.Errorf("OpenSession = %s, %v, %v; want round 2 open", open, ok, err)
 	}
 }
+
+func TestSessionAloneReportsAProbeItCannotMake(t *testing.T) {
+	s, err := HoldSession(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Alone(); err == nil || !strings.HasPrefix(err.Error(), "probe review session ") {
+		t.Errorf("Alone on a released session: %v; want the probe's failure", err)
+	}
+}
+
+func TestCreateRunStagedKeepsNoRunWhenStagedFails(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "o", "r", "7", "2")
+	err := CreateRunStaged(dir, Target{Owner: "o", Repo: "r", Number: 7, Round: 2}, nil, []byte("{}\n"), nil, func(string) error {
+		return errors.New("no session")
+	})
+	if err == nil || err.Error() != "no session" {
+		t.Fatalf("CreateRunStaged: %v; want the staged failure", err)
+	}
+	if _, statErr := os.Lstat(dir); !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("run exists after its staging failed: %v", statErr)
+	}
+}

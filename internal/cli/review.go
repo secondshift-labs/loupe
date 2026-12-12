@@ -183,7 +183,8 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 			case h.probeErr != nil:
 				// Not a refusal and not a cancel, so review ends rather than going on without the session handoff sees.
 				return tui.Carried{}, fmt.Errorf("the review session on %s may be lost: %w", h.dir, h.probeErr)
-			case errors.Is(err, context.Canceled):
+			// A read of GitHub that the cancel cut short comes back as a refusal, which names no write that failed.
+			case errors.Is(err, context.Canceled) || ctx.Err() != nil && isRefusal(err):
 				// Only a failure the cancel caused reads as one, so a write that failed on its own keeps its error. A
 				// cancel that came after the round was renamed into place, as its directory synced, changed things.
 				root, rootErr := run.DataRoot(deps.Getenv)
@@ -228,6 +229,11 @@ func sameDir(a, b string) (bool, error) {
 		return false, err
 	}
 	return os.SameFile(ai, bi), nil
+}
+
+func isRefusal(err error) bool {
+	_, ok := refusal.As(err)
+	return ok
 }
 
 // windowFix makes a fix that runs capture work from the shell: the human quits review first, since a carry refuses

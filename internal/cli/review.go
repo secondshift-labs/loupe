@@ -195,7 +195,11 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 				}
 				next := run.RunDir(root, target.Owner, target.Repo, target.Number, target.Round+1)
 				if _, statErr := os.Lstat(next); !errors.Is(statErr, fs.ErrNotExist) {
-					return tui.Carried{}, fmt.Errorf("the carry was canceled as %s was created: %w", next, errors.Join(err, statErr))
+					// Not a clean cancel: a refusal that names the round the human is not on, and wraps no cancel.
+					nextRef := run.Ref{Owner: target.Owner, Repo: target.Repo, Number: target.Number, Round: target.Round + 1}
+					return tui.Carried{}, refusal.New(refusal.Changed,
+						fmt.Sprintf("the carry was canceled, but %s now exists, so this window is no longer on the newest round (%v)", nextRef, errors.Join(err, statErr)),
+						"quit, then run loupe review "+nextRef.String())
 				}
 				return tui.Carried{}, fmt.Errorf("carry canceled: %w", ctx.Err())
 			}

@@ -638,8 +638,8 @@ func TestHeldRoundCarryReportsEachWayItStops(t *testing.T) {
 		f, deps, h, _ := setup(t)
 		mkdirAll(t, run.RunDir(f.home, "o", "r", 7, 2))
 		_, err := h.carry(deps)(canceled(t), f.repo.HeadSHA())
-		if err == nil || !strings.Contains(err.Error(), "was canceled as") {
-			t.Errorf("carry canceled with round 2 present: %v; want the round named, not a clean cancel", err)
+		if r := refusaltest.Want(t, err, refusal.Changed); errors.Is(err, context.Canceled) || !strings.Contains(r.Fix, "loupe review o/r#7@2") {
+			t.Errorf("carry canceled with round 2 present: %v; want a refusal naming round 2, not a clean cancel", err)
 		}
 	})
 	t.Run("session lost in the probe", func(t *testing.T) {

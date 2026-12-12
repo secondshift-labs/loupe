@@ -99,9 +99,14 @@ func TestCaptureWarnsAMiseInstallWithMisesCommand(t *testing.T) {
 // with that answer without the network. Where mise holds the release back, capture says nothing of it.
 func TestCaptureWarnsAMiseInstallWithWhatMiseAnswered(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct{ outdated, want string }{
-		"a release to install":      {`{"loupe":{"source":{"path":"/home/u/.config/mise/config.toml"}}}`, "warning: loupe 0.20.0 is available, you have 0.19.0. Ask the human to run mise upgrade --global --bump loupe\n"},
-		"a release mise holds back": {`{}`, ""},
+	// elsewhere makes the look run from another directory than capture, whose answer capture does not take.
+	for name, c := range map[string]struct {
+		outdated, want string
+		elsewhere      bool
+	}{
+		"a release to install":            {`{"loupe":{"bump":"0.20.0","source":{"path":"/home/u/.config/mise/config.toml"}}}`, "warning: loupe 0.20.0 is available, you have 0.19.0. Ask the human to run mise upgrade --global --bump loupe, which installs 0.20.0\n", false},
+		"a release mise holds back":       {`{}`, "", false},
+		"an answer for another directory": {`{"loupe":{"source":{"path":"/home/u/.config/mise/config.toml"}}}`, "warning: loupe 0.20.0 is available, you have 0.19.0. Ask the human to run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe\n", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -135,9 +140,14 @@ func TestCaptureWarnsAMiseInstallWithWhatMiseAnswered(t *testing.T) {
 				return selfupdate.Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
 			}
 
+			workDir := h.WorkDir
+			if c.elsewhere {
+				h.WorkDir = t.TempDir()
+			}
 			if _, stderr, exit := h.Run("list", "--json"); exit != 0 || stderr != "" {
 				t.Fatalf("list: exit %d, stderr %q", exit, stderr)
 			}
+			h.WorkDir = workDir
 			stdout, stderr, exit := h.Run("capture", prURL(), "--json")
 			if exit != 0 {
 				t.Fatalf("exit %d: %s", exit, stderr)

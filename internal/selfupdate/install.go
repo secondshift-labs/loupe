@@ -53,6 +53,8 @@ type Env struct {
 	Out io.Writer
 	// Now is the present time. Nil means time.Now.
 	Now func() time.Time
+	// Dir is the working directory of the command, whose mise config counts.
+	Dir string
 }
 
 // Runner runs a command and says how it ended.

@@ -80,10 +80,10 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 			if u.Tool == selfupdate.OldMiseTool {
 				return "mise unuse -g " + selfupdate.OldMiseTool + ", then mise use -g " + selfupdate.MiseTool + "@latest"
 			}
-			if a, ok := selfupdate.AskMise(ctx, deps.UpdateRun, deps.home(), u); ok {
-				return a.Say()
+			if run, held := liveAdvice(ctx, deps, u); !held {
+				return run
 			}
-			return selfupdate.Guess(u).Say()
+			return selfupdate.HeldBack
 		},
 		notWritable: func(dir string) string {
 			return "run it as a user who can write " + dir + ", or reinstall with " + curlInstall + " into a directory you own"
@@ -228,26 +228,26 @@ func cachedAdvice(deps Deps, root string) (string, bool) {
 	if u == nil {
 		return updatecheck.Command, true
 	}
-	if m := updatecheck.Read(updatecheck.CachePath(root)).Mise; m != nil && m.Path == u.Path {
+	if m := updatecheck.Read(updatecheck.CachePath(root)).Mise; m != nil && m.Path == u.Path && m.Dir == deps.WorkDir {
 		if m.Command == "" {
 			return "", false
 		}
-		return selfupdate.MiseAdvice{Command: m.Command, Config: m.Config}.Say(), true
+		return selfupdate.MiseAdvice{Command: m.Command, Config: m.Config, Version: m.Version}.Say(), true
 	}
 	return selfupdate.Guess(u).Say(), true
 }
 
 // liveAdvice is what the human runs to install the latest release over the running loupe, for a command that may use
 // the network: `loupe update`, or for a loupe that mise installed, what mise answers now, or a guess where it cannot.
-func liveAdvice(ctx context.Context, deps Deps) string {
-	u := miseInstall(deps)
+// held says that mise has nothing to install, which selfupdate.HeldBack says.
+func liveAdvice(ctx context.Context, deps Deps, u *selfupdate.Unsupported) (run string, held bool) {
 	if u == nil {
-		return updatecheck.Command
+		return updatecheck.Command, false
 	}
-	if a, ok := selfupdate.AskMise(ctx, deps.UpdateRun, deps.home(), u); ok {
-		return a.Say()
+	if a, ok := selfupdate.AskMise(ctx, deps.UpdateRun, deps.home(), deps.WorkDir, u); ok {
+		return a.Say(), a.Command == ""
 	}
-	return selfupdate.Guess(u).Say()
+	return selfupdate.Guess(u).Say(), false
 }
 
 // runUpdateCheck says whether a newer release exists, from the same lookup that update makes.
@@ -261,7 +261,12 @@ func runUpdateCheck(cmd *cobra.Command, deps Deps, current string) error {
 		return writeSuccess(deps.Stdout, commandName(cmd), invocation{}, nil, map[string]any{"from": current, "latest": latest, "newer": newer})
 	}
 	if newer {
-		_, err = fmt.Fprintf(deps.Stdout, "loupe %s is out, and this is %s: run %s\n", latest, current, liveAdvice(cmd.Context(), deps))
+		run, held := liveAdvice(cmd.Context(), deps, miseInstall(deps))
+		if held {
+			_, err = fmt.Fprintf(deps.Stdout, "loupe %s is out, and this is %s: %s\n", latest, current, selfupdate.HeldBack)
+			return err
+		}
+		_, err = fmt.Fprintf(deps.Stdout, "loupe %s is out, and this is %s: run %s\n", latest, current, run)
 		return err
 	}
 	_, err = fmt.Fprintf(deps.Stdout, "loupe %s is the latest release, and this is %s\n", latest, current)
@@ -271,7 +276,7 @@ func runUpdateCheck(cmd *cobra.Command, deps Deps, current string) error {
 // updateEnv is what an update needs from this process.
 func (d Deps) updateEnv(root string) selfupdate.Env {
 	return selfupdate.Env{Root: root, Version: d.loupeVersion(), Releases: d.releases(), GOOS: d.GOOS, Executable: d.Executable,
-		Run: d.UpdateRun, Getenv: d.Getenv, Out: d.Stderr, Now: d.Now}
+		Run: d.UpdateRun, Getenv: d.Getenv, Out: d.Stderr, Now: d.Now, Dir: d.WorkDir}
 }
 
 func (d Deps) releases() string {

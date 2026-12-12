@@ -519,3 +519,46 @@ func TestDetach(t *testing.T) {
 		t.Error("started a command whose log cannot be opened")
 	}
 }
+
+// For a loupe that mise installed, the lookup asks mise what installs the release, within the lookup's own deadline,
+// and keeps the answer with the binary and the directory that it holds for.
+func TestAfterCommandKeepsWhatMiseAnswers(t *testing.T) {
+	f, _, a := background(t)
+	tool := filepath.Join(t.TempDir(), "tools", "loupe")
+	path := filepath.Join(tool, "0.21.0", "loupe")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, standIn("0.21.0", 0), 0o755)
+	writeFile(t, filepath.Join(tool, ".mise.backend.toml"), "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n", 0o644)
+	f.env.Executable = func() (string, error) { return path, nil }
+	f.env.Dir = "/work/project"
+	install, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := f.env.Run
+	f.env.Run = func(ctx context.Context, name string, args ...string) Ran {
+		if name != "mise" {
+			return run(ctx, name, args...)
+		}
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > updatecheck.LookupTimeout {
+			t.Errorf("mise %q ran past the lookup's deadline", args)
+		}
+		switch {
+		case strings.Contains(strings.Join(args, " "), " ls "):
+			return Ran{Stdout: []byte(`[{"version":"0.21.0","install_path":"` + install + `","source":{"path":"/work/project/mise.toml"}}]`)}
+		case strings.Contains(strings.Join(args, " "), " outdated "):
+			return Ran{Stdout: []byte(`{"loupe":{"bump":"0.21.5","source":{"path":"/work/project/mise.toml"}}}`)}
+		}
+		return Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
+	}
+	f.after(a)
+	want := updatecheck.MiseAnswer{Path: path, Dir: "/work/project", Command: "mise upgrade --bump loupe", Config: "/work/project/mise.toml", Version: "0.21.5"}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		want.Path = resolved
+	}
+	if got := updatecheck.Read(updatecheck.CachePath(f.env.Root)).Mise; got == nil || *got != want {
+		t.Errorf("kept %+v, want %+v", got, want)
+	}
+}

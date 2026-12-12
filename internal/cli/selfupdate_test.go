@@ -283,11 +283,13 @@ func miseMarked(f *selfUpdateFixture, marker string) func() (string, error) {
 // update --check asks mise, for a loupe that it installed, which config asks for it and what installs the release
 // there, and names that. Where mise holds the release back, it names what says why.
 func TestUpdateCheckSaysWhatMiseAnswers(t *testing.T) {
-	for name, c := range map[string]struct{ global, project, outdated, line string }{
-		"the global config":  {"/home/u/.config/mise/config.toml", "", `{"loupe":{"source":{"path":"/home/u/.config/mise/config.toml"}}}`, "run mise upgrade --global --bump loupe"},
-		"a project's config": {"", "/proj/mise.toml", `{"loupe":{"source":{"path":"/proj/mise.toml"}}}`, "run mise upgrade --bump loupe, which edits /proj/mise.toml"},
-		"a held release":     {"/home/u/.config/mise/config.toml", "", `{}`, "run mise outdated --bump, which says why mise has no newer loupe to install yet"},
-		"no config":          {"", "", `{}`, "run mise use -g github:secondshift-labs/loupe@latest"},
+	for name, c := range map[string]struct{ global, project, outdated, stderr, line string }{
+		"the global config":  {"/home/u/.config/mise/config.toml", "", `{"loupe":{"bump":"0.22.0","source":{"path":"/home/u/.config/mise/config.toml"}}}`, "", "run mise upgrade --global --bump loupe, which installs 0.22.0"},
+		"a project's config": {"", "/proj/mise.toml", `{"loupe":{"bump":"0.21.5","source":{"path":"/proj/mise.toml"}}}`, "", "run mise upgrade --bump loupe, which installs 0.21.5 and edits /proj/mise.toml"},
+		"a held release":     {"/home/u/.config/mise/config.toml", "", `{}`, "", selfupdate.HeldBack},
+		"no config":          {"", "", `{}`, "", "run mise use -g github:secondshift-labs/loupe@latest"},
+		// mise prints {} and exits 0 when it could not look the tool up, and says so on stderr.
+		"a lookup that mise could not make": {"/home/u/.config/mise/config.toml", "", `{}`, "mise WARN  Could not check 1 tool for updates: loupe\n", "run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSelfUpdateFixture(t, "0.21.0")
@@ -325,7 +327,7 @@ func TestUpdateCheckSaysWhatMiseAnswers(t *testing.T) {
 				case slices.Contains(args, "ls"):
 					return selfupdate.Ran{Stdout: ls(c.project)}
 				case slices.Contains(args, "outdated"):
-					return selfupdate.Ran{Stdout: []byte(c.outdated)}
+					return selfupdate.Ran{Stdout: []byte(c.outdated), Stderr: []byte(c.stderr)}
 				}
 				return selfupdate.Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
 			}

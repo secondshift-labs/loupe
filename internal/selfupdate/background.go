@@ -45,9 +45,10 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 	if !look {
 		return lines
 	}
+	// mise's answer shares the lookup's deadline, so that a command waits no longer for both than for the release.
 	lookCtx, cancel := context.WithTimeout(ctx, updatecheck.LookupTimeout)
+	defer cancel()
 	latest, err := Latest(lookCtx, e.Releases)
-	cancel()
 	if err != nil {
 		return lines
 	}
@@ -57,7 +58,7 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 	if updatecheck.Available(e.Version, latest) == "" {
 		return lines
 	}
-	e.rememberMise(ctx)
+	e.rememberMise(lookCtx)
 	if !a.Auto {
 		return lines
 	}
@@ -75,8 +76,8 @@ func (e Env) rememberMise(ctx context.Context) {
 	_, err := Locate(e.Executable)
 	var u *Unsupported
 	if errors.As(err, &u) && u.Reason == "mise" && u.Tool != OldMiseTool {
-		if a, ok := AskMise(ctx, e.Run, e.getenv("HOME"), u); ok {
-			answer = &updatecheck.MiseAnswer{Path: u.Path, Command: a.Command, Config: a.Config}
+		if a, ok := AskMise(ctx, e.Run, e.getenv("HOME"), e.Dir, u); ok {
+			answer = &updatecheck.MiseAnswer{Path: u.Path, Dir: e.Dir, Command: a.Command, Config: a.Config, Version: a.Version}
 		}
 	}
 	e.cache(func(c *updatecheck.Cache) { c.Mise = answer })

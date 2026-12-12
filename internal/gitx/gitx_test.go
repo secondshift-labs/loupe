@@ -10,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -423,5 +425,42 @@ func TestRunContextCanceledWhileGitRuns(t *testing.T) {
 	}
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("canceled git took %s to end; want its process group killed at once", took)
+	}
+}
+
+// A transport that ignores SIGTERM, as an ssh command may, outlives git's graceful stop, so a cancel ends with SIGKILL
+// to the whole group, even when git exits first (specs/067-review-carry-prompt).
+func TestRunContextCancelKillsAChildThatIgnoresTerm(t *testing.T) {
+	repo := gitrepo.New(t, "o", "r", 7)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	alias := "alias.stubborn=!sh -c \"trap '' TERM; echo \\$\\$ > " + pidFile + "; exec sleep 30\""
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for {
+			if _, err := os.Stat(pidFile); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	if _, err := runContext(ctx, repo.Dir, cleanEnv(), nil, "-c", alias, "stubborn"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("runContext: %v; want it canceled", err)
+	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("child %d that ignores SIGTERM still runs after the cancel returned", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

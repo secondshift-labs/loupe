@@ -51,8 +51,9 @@ func runContext(ctx context.Context, clone string, env []string, stdin []byte, a
 		// rather than stopping in the background where the review window cannot show it. Only a cancelable context
 		// does this, since the command line's ctrl+c would not reach a git in another session.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		// SIGTERM, not SIGKILL, so git removes its ref and shallow locks on the way out, which a retry into the same
-		// refs would otherwise trip on. WaitDelay kills a git that outlives it.
+		// SIGTERM first, so git removes its ref and shallow locks on the way out, which a retry into the same refs would
+		// otherwise trip on. WaitDelay kills a git that outlives it, and the group's SIGKILL after Run ends a transport
+		// that ignored SIGTERM, even one git left behind when it exited.
 		cmd.Cancel = func() error {
 			canceled.Store(true)
 			return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
@@ -66,7 +67,12 @@ func runContext(ctx context.Context, clone string, env []string, stdin []byte, a
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if canceled.Load() {
+		// The group outlives its leader, so the kill reaches what is left of it; none left answers ESRCH.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	if err != nil {
 		// A git killed by its context exits with a signal, which alone would not say that a cancel caused it. A git
 		// that ended otherwise keeps its own failure, even when a cancel came after.
 		if canceled.Load() {

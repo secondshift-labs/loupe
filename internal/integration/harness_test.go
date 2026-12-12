@@ -230,7 +230,7 @@ func (h *harness) execute(stdin io.Reader, stdout, stderr io.Writer, now func() 
 			if resolved, err := filepath.EvalSymlinks(h.Executable); err == nil && name == resolved && slices.Equal(args, []string{"--version"}) {
 				return selfupdate.Ran{Stdout: []byte("loupe version " + h.Version + "\n")}
 			}
-			if name == "mise" && h.Mise != nil {
+			if filepath.Base(name) == "mise" && h.Mise != nil {
 				return h.Mise(args)
 			}
 			return selfupdate.Ran{Err: errors.New("an integration test runs no program for update")}

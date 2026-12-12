@@ -117,7 +117,7 @@ func newSelfUpdateFixture(t *testing.T, version string) *selfUpdateFixture {
 // codesign, so that no test asks GitHub through gh.
 func noGitHub(t *testing.T) selfupdate.Runner {
 	return func(ctx context.Context, name string, args ...string) selfupdate.Ran {
-		switch name {
+		switch filepath.Base(name) {
 		case "gh":
 			return selfupdate.Ran{Status: 1, Stderr: []byte("HTTP 404")}
 		case "codesign":
@@ -312,7 +312,7 @@ func misePlays(t *testing.T, f *selfUpdateFixture, global, project, home, outdat
 		return getenv(key)
 	}
 	f.deps.UpdateRun = func(ctx context.Context, name string, args ...string) selfupdate.Ran {
-		if name != "mise" {
+		if filepath.Base(name) != "mise" {
 			return run(ctx, name, args...)
 		}
 		fromHome := len(args) > 1 && args[0] == "-C" && args[1] == "/home/u"

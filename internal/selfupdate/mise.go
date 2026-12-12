@@ -150,13 +150,23 @@ func miseViews(home, dir string) []miseView {
 	return append(views, miseView{dir: home, upgrade: upgrade, unuse: unuse})
 }
 
-// miseCaller returns a call of mise from a directory, each under ctx and miseLimit, that says whether mise answered.
+// miseCaller returns a call of mise from a directory, each under ctx and miseLimit, that says whether mise answered,
+// and false where the mise on PATH is one that somebody other than the user or root can change. Every call runs the
+// resolved path that trustedProgram checked, so a link changed after the check runs nothing else.
 // mise asks its own versions host, mise-versions.jdx.dev, before GitHub. Principle III allows the GitHub API and no
 // such service, so mise is told to ask GitHub itself. Once a day, that stays well inside GitHub's anonymous rate
 // limit.
-func miseCaller(ctx context.Context, run Runner) func(dir string, args ...string) ([]byte, bool) {
+func miseCaller(ctx context.Context, run Runner) (func(dir string, args ...string) ([]byte, bool), bool) {
 	if run == nil {
 		run = Exec
+	}
+	name := "mise"
+	if found, err := lookMise(); err == nil {
+		resolved, ok := trustedProgram(found)
+		if !ok {
+			return nil, false
+		}
+		name = resolved
 	}
 	ctx = WithEnv(ctx, "MISE_USE_VERSIONS_HOST=false")
 	return func(dir string, args ...string) ([]byte, bool) {
@@ -165,9 +175,9 @@ func miseCaller(ctx context.Context, run Runner) func(dir string, args ...string
 		}
 		callCtx, cancel := context.WithTimeout(ctx, miseLimit)
 		defer cancel()
-		ran := run(callCtx, "mise", args...)
+		ran := run(callCtx, name, args...)
 		return ran.Stdout, ran.Err == nil && ran.Status == 0 && !unchecked(ran.Stderr)
-	}
+	}, true
 }
 
 // lookMise finds the mise that a call runs, as Exec finds it. A test replaces it.
@@ -175,24 +185,25 @@ var lookMise = func() (string, error) { return exec.LookPath("mise") }
 
 // trustedProgram says whether the program at path, through its links, is one that only this user or root can
 // change: the file and its directory are owned by one of them, and neither a group nor anybody else can write them.
-// loupe runs mise as the user, so a mise that somebody else put on the PATH is not run.
-func trustedProgram(path string) bool {
+// loupe runs mise as the user, so a mise that somebody else put on the PATH is not run. It returns the resolved path,
+// which the caller runs.
+func trustedProgram(path string) (string, bool) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return false
+		return "", false
 	}
 	me := uint32(os.Getuid()) //nolint:gosec // G115: a user id fits.
 	for _, p := range []string{resolved, filepath.Dir(resolved)} {
 		info, err := os.Stat(p)
 		if err != nil {
-			return false
+			return "", false
 		}
 		st, ok := info.Sys().(*syscall.Stat_t)
 		if !ok || (st.Uid != me && st.Uid != 0) || info.Mode().Perm()&0o022 != 0 {
-			return false
+			return "", false
 		}
 	}
-	return true
+	return resolved, true
 }
 
 // lsConfig asks mise ls, from v, which config asks for the install that holds u's binary. bound says that some
@@ -224,7 +235,6 @@ func lsConfig(call func(string, ...string) ([]byte, bool), v miseView, u *Unsupp
 // miseOwner asks mise, from each of miseViews in turn, which config asks for the mise install of loupe that u names,
 // as mise's guide for tools that update themselves says. It returns the view and the config, with no config where
 // no config asks for loupe at all. It returns false where mise cannot say:
-//   - the mise on PATH is one that somebody else can change;
 //   - mise did not answer;
 //   - the config is in a home that no command can name;
 //   - the global config and a project's, seen from dir, both ask for this copy, and the global command would leave
@@ -232,9 +242,6 @@ func lsConfig(call func(string, ...string) ([]byte, bool), v miseView, u *Unsupp
 //   - a config asks for another copy of loupe, as where this one runs by its path, so that none asking for it would
 //     not be so.
 func miseOwner(call func(string, ...string) ([]byte, bool), home, dir string, u *Unsupported) (miseView, string, bool) {
-	if mise, err := lookMise(); err == nil && !trustedProgram(mise) {
-		return miseView{}, "", false
-	}
 	asked := false
 	for _, v := range miseViews(home, dir) {
 		config, bound, ok := lsConfig(call, v, u)
@@ -266,7 +273,10 @@ func miseOwner(call func(string, ...string) ([]byte, bool), home, dir string, u 
 // release, the command for that config stands, with no release. It returns false where mise cannot say, and the
 // caller guesses. A nil run means Exec. ctx bounds every call.
 func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) (MiseAdvice, bool) {
-	call := miseCaller(ctx, run)
+	call, ok := miseCaller(ctx, run)
+	if !ok {
+		return MiseAdvice{}, false
+	}
 	v, config, ok := miseOwner(call, home, dir, u)
 	if !ok {
 		return MiseAdvice{}, false
@@ -317,8 +327,8 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 // config asks for loupe; and where mise cannot say, or the session sets MISE_<NAME>_VERSION, `mise unuse` for the
 // config that asks for it, which the person names. A nil run means Exec.
 func MiseUnuse(ctx context.Context, run Runner, getenv func(string) string, home, dir string, u *Unsupported) string {
-	if !Overridden(getenv, u.Tool) {
-		if v, config, ok := miseOwner(miseCaller(ctx, run), home, dir, u); ok {
+	if call, ok := miseCaller(ctx, run); ok && !Overridden(getenv, u.Tool) {
+		if v, config, ok := miseOwner(call, home, dir, u); ok {
 			if config == "" {
 				return "mise uninstall --all " + u.Backend
 			}

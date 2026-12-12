@@ -547,7 +547,7 @@ func TestAfterCommandKeepsWhatMiseAnswers(t *testing.T) {
 	}
 	run := f.env.Run
 	f.env.Run = func(ctx context.Context, name string, args ...string) Ran {
-		if name != "mise" {
+		if filepath.Base(name) != "mise" {
 			return run(ctx, name, args...)
 		}
 		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > updatecheck.LookupTimeout {

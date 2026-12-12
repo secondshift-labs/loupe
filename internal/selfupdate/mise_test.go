@@ -253,13 +253,33 @@ func TestOnlyATrustedMiseIsRun(t *testing.T) {
 	if err := os.Symlink(mise, link); err != nil {
 		t.Fatal(err)
 	}
-	if !trustedProgram(mise) || !trustedProgram(link) || !trustedProgram("/bin/sh") {
-		t.Error("trustedProgram refused a mise of the user's, a link to it, or root's /bin/sh")
+	resolved, err := filepath.EvalSymlinks(mise)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := trustedProgram(link); !ok || got != resolved {
+		t.Errorf("trustedProgram(a link to the user's mise) = %q, %v; want the resolved %q, which the caller runs", got, ok, resolved)
+	}
+	if _, ok := trustedProgram("/bin/sh"); !ok {
+		t.Error("trustedProgram refused root's /bin/sh")
+	}
+	// AskMise runs the mise that it checked by its resolved path, so that a link changed after the check runs
+	// nothing else.
+	lookMise = func() (string, error) { return link, nil }
+	t.Cleanup(func() { lookMise = func() (string, error) { return exec.LookPath("mise") } })
+	var names []string
+	record := func(_ context.Context, name string, _ ...string) Ran {
+		names = append(names, name)
+		return Ran{Stdout: []byte(`[]`)}
+	}
+	AskMise(context.Background(), record, "/home/u", "/work", &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool})
+	if len(names) == 0 || slices.IndexFunc(names, func(n string) bool { return n != resolved }) >= 0 {
+		t.Errorf("AskMise ran %q, want only the resolved %q", names, resolved)
 	}
 	if err := os.Chmod(mise, 0o775); err != nil {
 		t.Fatal(err)
 	}
-	if trustedProgram(mise) {
+	if _, ok := trustedProgram(mise); ok {
 		t.Error("trustedProgram took a mise that a group can write")
 	}
 	if err := os.Chmod(mise, 0o755); err != nil {
@@ -268,15 +288,14 @@ func TestOnlyATrustedMiseIsRun(t *testing.T) {
 	if err := os.Chmod(dir, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if trustedProgram(mise) {
+	if _, ok := trustedProgram(mise); ok {
 		t.Error("trustedProgram took a mise in a directory that anybody can write")
 	}
-	if trustedProgram(filepath.Join(dir, "missing")) {
+	if _, ok := trustedProgram(filepath.Join(dir, "missing")); ok {
 		t.Error("trustedProgram took a mise that is not there")
 	}
 	// AskMise asks no mise that it does not trust, and the caller guesses.
 	lookMise = func() (string, error) { return mise, nil }
-	t.Cleanup(func() { lookMise = func() (string, error) { return exec.LookPath("mise") } })
 	u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
 	if a, ok := AskMise(context.Background(), lsAnswers("/home/u/.config/mise/config.toml", "", ""), "/home/u", "/work", u); ok {
 		t.Errorf("AskMise = %+v, true; want no answer from a mise that it does not trust", a)

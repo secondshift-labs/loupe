@@ -350,7 +350,10 @@ func TestUpdateCheckSaysWhatMiseAnswers(t *testing.T) {
 		// A request of latest has no bump, and mise names the release in latest.
 		"a request of latest": {global, "", "", `{"loupe":{"bump":null,"latest":"0.21.5","source":{"path":"` + global + `"}}}`, "", false, "run mise upgrade --global --bump loupe, which installs 0.21.5"},
 		"a held release":      {global, "", "", `{}`, "", false, selfupdate.HeldBack},
-		"no config":           {"", "", "", `{}`, "", false, "run mise use -g github:secondshift-labs/loupe@latest"},
+		// mise lists loupe from another config than the one that ls named, as where the config changed between
+		// the two calls. That is no answer, and the command stands with no release.
+		"another config in outdated": {global, "", "", `{"loupe":{"latest":"0.22.0","source":{"path":"/proj/mise.toml"}}}`, "", false, "run mise upgrade --global --bump loupe"},
+		"no config":                  {"", "", "", `{}`, "", false, "run mise use -g github:secondshift-labs/loupe@latest"},
 		// mise prints {} and exits 0 when it could not look the tool up, and says so on stderr in either of two ways.
 		// The config that it named still stands, with no release, as it does where mise outdated fails.
 		"a lookup that mise could not make":          {global, "", "", `{}`, "mise WARN  Could not check 1 tool for updates: loupe\n", false, "run mise upgrade --global --bump loupe"},

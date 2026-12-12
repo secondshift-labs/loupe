@@ -207,8 +207,14 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 			return advice, true
 		}
 		advice.Held = true
-		for _, o := range outdated {
+		for name, o := range outdated {
 			if o.Source.Path != config {
+				if name == u.Tool {
+					// mise lists loupe from another config than the one that ls named, as where the config
+					// changed between the two calls: the answer is not one, and the command stands with no
+					// release.
+					advice.Held = false
+				}
 				continue
 			}
 			advice.Held = false

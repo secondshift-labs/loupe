@@ -224,6 +224,11 @@ func cachedAdvice(deps Deps, root string) (string, bool) {
 	if u == nil {
 		return updatecheck.Command, true
 	}
+	// A session's MISE_<NAME>_VERSION takes the place of every config in mise's answers, and an answer that mise
+	// gave before it was set no longer holds.
+	if selfupdate.Overridden(deps.Getenv, u.Tool) {
+		return selfupdate.Guess(u).Say(), true
+	}
 	if m := updatecheck.Read(updatecheck.CachePath(root)).Mise; m != nil && m.Path == u.Path && m.Dir == deps.WorkDir && m.Home == deps.home() {
 		if m.Held {
 			return "", false

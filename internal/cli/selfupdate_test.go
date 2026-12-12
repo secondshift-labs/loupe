@@ -425,16 +425,20 @@ func TestUpdateRefusalUnderMiseNamesACommand(t *testing.T) {
 }
 
 // review's notice reads mise's answer from the last lookup, and says nothing where mise held the release back. An
-// answer under another home, whose global config is not this one's, is not taken.
+// answer under another home, whose global config is not this one's, is not taken, and neither is one where the
+// session now sets MISE_LOUPE_VERSION.
 func TestReviewNoticeReadsMisesAnswer(t *testing.T) {
+	const guess = "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe"
 	for name, c := range map[string]struct {
 		held      bool
 		otherHome bool
+		override  bool
 		want      string
 	}{
-		"a release to install":         {false, false, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --global --bump loupe"},
-		"a held release":               {true, false, ""},
-		"an answer under another home": {true, true, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe"},
+		"a release to install":         {false, false, false, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --global --bump loupe"},
+		"a held release":               {true, false, false, ""},
+		"an answer under another home": {true, true, false, guess},
+		"a session's mise version":     {true, false, true, guess},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSelfUpdateFixture(t, "0.21.0")
@@ -457,6 +461,15 @@ func TestReviewNoticeReadsMisesAnswer(t *testing.T) {
 			home := f.deps.home()
 			if c.otherHome {
 				home = "/home/other"
+			}
+			if c.override {
+				getenv := f.deps.Getenv
+				f.deps.Getenv = func(key string) string {
+					if key == "MISE_LOUPE_VERSION" {
+						return "0.21.0"
+					}
+					return getenv(key)
+				}
 			}
 			answer := &updatecheck.MiseAnswer{Path: path, Dir: "/work", Home: home, Command: "mise upgrade --global --bump loupe", Held: c.held}
 			if err := updatecheck.Write(updatecheck.CachePath(root), updatecheck.Cache{Latest: "0.22.0", Mise: answer}); err != nil {

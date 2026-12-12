@@ -196,17 +196,22 @@ func trustedProgram(path string) (string, bool) {
 		return "", false
 	}
 	me := uint32(os.Getuid()) //nolint:gosec // G115: a user id fits.
-	for _, p := range []string{resolved, filepath.Dir(resolved)} {
+	// Every directory up to the root counts, since anybody who can write one can rename what is below it. A sticky directory,
+	// such as /tmp, lets nobody rename what another user owns.
+	for p := resolved; ; p = filepath.Dir(p) {
 		info, err := os.Stat(p)
 		if err != nil {
 			return "", false
 		}
 		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || (st.Uid != me && st.Uid != 0) || info.Mode().Perm()&0o022 != 0 {
+		writable := info.Mode().Perm()&0o022 != 0 && (p == resolved || info.Mode()&os.ModeSticky == 0)
+		if !ok || (st.Uid != me && st.Uid != 0) || writable {
 			return "", false
 		}
+		if filepath.Dir(p) == p {
+			return resolved, true
+		}
 	}
-	return resolved, true
 }
 
 // lsConfig asks mise ls, from v, which config asks for the install that holds u's binary. bound says that some

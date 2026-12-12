@@ -294,6 +294,35 @@ func TestOnlyATrustedMiseIsRun(t *testing.T) {
 	if _, ok := trustedProgram(mise); ok {
 		t.Error("trustedProgram took a mise in a directory that anybody can write")
 	}
+	// Nor one below a directory that anybody can write, higher up, which could rename the one that holds mise. A sticky
+	// one lets nobody rename what another user owns.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	above := t.TempDir()
+	inner := filepath.Join(above, "bin")
+	if err := os.Mkdir(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	high := filepath.Join(inner, "mise")
+	if err := os.WriteFile(high, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(above, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := trustedProgram(high); ok {
+		t.Error("trustedProgram took a mise below a directory that anybody can write")
+	}
+	if err := os.Chmod(above, 0o777|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := trustedProgram(high); !ok {
+		t.Error("trustedProgram refused a mise below a sticky directory")
+	}
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := trustedProgram(filepath.Join(dir, "missing")); ok {
 		t.Error("trustedProgram took a mise that is not there")
 	}

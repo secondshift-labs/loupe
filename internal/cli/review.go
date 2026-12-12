@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"strconv"
@@ -46,6 +48,10 @@ header tags a pull request that merged, closed or gained commits since capture (
 PR closed, head moved), and the first time each shows, one notice says so. A failed check
 tags it state unknown and changes nothing else, so review works offline and without
 credentials. A run captured with --allow-closed is not tagged for being closed.
+
+When publish refuses because a rewrite took the captured commit out of the pull request's
+history, review offers to carry the draft to the new head as loupe capture --carry does. y
+carries it and shows the new round, where nothing is sent until p again; n keeps the round.
 
 A local run (local#7, from loupe capture) opens in apply mode: each finding leads with what the
 agent will do, and nothing reaches GitHub. a accepts, A accepts with a note, x rejects, X rejects
@@ -107,15 +113,162 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	if err != nil {
 		return err
 	}
-	published, replayed, returned, err := reviewSession(deps, dir, publishCheck(root, ref), jsonMode, closeIn)
+	held := &heldRound{dir: dir, ref: ref, session: session}
+	// The check reads the round review is on when it publishes, which a carry moves.
+	check := func(d *draft.Draft) error { return publishCheck(root, held.ref)(d) }
+	published, replayed, returned, err := reviewSession(deps, dir, check, jsonMode, closeIn, held.carry(deps))
+	// Every result, an error included, names the round review ended on.
+	if held.dir != dir {
+		if recordErr := recordRun(cmd, held.ref, held.dir); recordErr != nil {
+			return errors.Join(err, recordErr, held.release())
+		}
+	}
 	if err != nil {
-		_ = session.Release()
+		_ = held.release()
 		return err
 	}
-	if err := session.Release(); err != nil {
+	if err := held.release(); err != nil {
 		return err
 	}
-	return reviewDone(cmd, deps, dir, jsonMode, interactiveOutput(deps, jsonMode), published, replayed, returned)
+	return reviewDone(cmd, deps, held.dir, jsonMode, interactiveOutput(deps, jsonMode), published, replayed, returned)
+}
+
+// heldRound is the round a review is on and its session there. A carry from the window moves both to the new round.
+type heldRound struct {
+	dir     string
+	ref     run.Ref
+	session *run.Session
+	// probeErr is why a probe failed, after which the session may be lost and review ends.
+	probeErr error
+}
+
+func (h *heldRound) release() error {
+	if h.session == nil {
+		return nil
+	}
+	err := h.session.Release()
+	h.session = nil
+	return err
+}
+
+// carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). It first records the hand-back, as
+// quitting review does. The carry refuses review-open while any session is open on the round, so its probe asks
+// whether a review other than this one holds it. The new round's session is taken on its files before they appear as
+// the round, and the old one released after, so a handoff finds one of them held whenever it probes. Holding the old
+// round longer would send a handoff of it to wait on a round that is never published.
+func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried, error) {
+	return func(ctx context.Context, head string) (tui.Carried, error) {
+		target, err := run.LoadTarget(h.dir)
+		if err != nil {
+			return tui.Carried{}, err
+		}
+		if _, err := draft.RecordHandBack(h.dir, deps.Getenv); err != nil {
+			return tui.Carried{}, err
+		}
+		url := fmt.Sprintf("https://github.com/%s/%s/pull/%d", target.Owner, target.Repo, target.Number)
+		var session *run.Session
+		hold := func(dir string) (err error) {
+			if session, err = run.HoldSession(dir); err != nil {
+				return fmt.Errorf("hold the review session on %s after the carry: %w", dir, err)
+			}
+			return nil
+		}
+		// A closed pull request still takes a review from the window, as spec 039 allows, so it takes the carry too.
+		c, err := capturePR(ctx, deps, captureRequest{url: url, carry: true, allowClosed: true, repo: target.ClonePath, from: target.Round, head: head,
+			sessionOpen: h.probe, staged: hold})
+		if err != nil {
+			if session != nil {
+				_ = session.Release()
+			}
+			switch {
+			case h.probeErr != nil:
+				// Not a refusal and not a cancel, so review ends rather than going on without the session handoff sees.
+				return tui.Carried{}, fmt.Errorf("the review session on %s may be lost: %w", h.dir, h.probeErr)
+			// A read of GitHub that the cancel cut short comes back as a github or previous-unreadable refusal. Any
+			// other refusal, such as review-open, did not come from the cancel and keeps its fix.
+			case errors.Is(err, context.Canceled) || ctx.Err() != nil && cutShort(err):
+				// Only a failure the cancel caused reads as one, so a write that failed on its own keeps its error. A
+				// cancel that came after the round was renamed into place, as its directory synced, changed things.
+				root, rootErr := run.DataRoot(deps.Getenv)
+				if rootErr != nil {
+					return tui.Carried{}, errors.Join(err, rootErr)
+				}
+				next := run.RunDir(root, target.Owner, target.Repo, target.Number, target.Round+1)
+				if _, statErr := os.Lstat(next); !errors.Is(statErr, fs.ErrNotExist) {
+					// Not a clean cancel: a refusal that names the round the human is not on, and wraps no cancel.
+					nextRef := run.Ref{Owner: target.Owner, Repo: target.Repo, Number: target.Number, Round: target.Round + 1}
+					return tui.Carried{}, refusal.New(refusal.Changed,
+						fmt.Sprintf("the carry was canceled, but %s now exists, so this window is no longer on the newest round (%v)", nextRef, errors.Join(err, statErr)),
+						"quit, then run loupe review "+nextRef.String())
+				}
+				return tui.Carried{}, fmt.Errorf("carry canceled: %w", ctx.Err())
+			}
+			return tui.Carried{}, windowFix(err, target.ClonePath)
+		}
+		if err := h.release(); err != nil {
+			_ = session.Release()
+			return tui.Carried{}, err
+		}
+		h.dir, h.ref, h.session = c.dir, c.ref, session
+		return tui.Carried{Dir: c.dir, Carried: c.carry}, nil
+	}
+}
+
+// probe reports whether a review other than this one is open on the round, keeping this review's session held.
+func (h *heldRound) probe(dir string) (bool, error) {
+	// The two can differ in letter case on a case-insensitive volume and still be one directory.
+	if same, err := sameDir(dir, h.dir); err != nil || !same {
+		return false, errors.Join(fmt.Errorf("the carry probed %s, not the round review is on, %s", dir, h.dir), err)
+	}
+	alone, err := h.session.Alone()
+	h.probeErr = err
+	return !alone, err
+}
+
+func sameDir(a, b string) (bool, error) {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false, err
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(ai, bi), nil
+}
+
+func cutShort(err error) bool {
+	r, ok := refusal.As(err)
+	return ok && (r.Code == refusal.GitHub || r.Code == refusal.PreviousUnreadable)
+}
+
+// windowFix makes a fix that runs capture work from the shell: the human quits review first, since a carry refuses
+// review-open, and runs it in the clone, since the shell may be elsewhere. A fix that names its own --repo keeps it.
+// The refs a failed fetch left are not named for cleanup: a retry updates them in place, and a removal after that
+// retry would delete the new round's refs.
+func windowFix(err error, clone string) error {
+	var ce *cleanupError
+	if errors.As(err, &ce) {
+		err = ce.err
+	}
+	r, ok := refusal.As(err)
+	if ok && r.Code == refusal.ReviewOpen {
+		// Another window holds the round beside this one, so a capture from the shell would refuse the same way.
+		out := *r
+		out.Fix = "close the other loupe review of the round, then press p here again"
+		return &out
+	}
+	if !ok || !strings.Contains(r.Fix, "loupe capture") {
+		return err
+	}
+	out := *r
+	if !strings.Contains(r.Fix, "quit loupe review") {
+		out.Fix = "quit loupe review, then " + r.Fix
+	}
+	if !strings.Contains(r.Fix, "--repo") {
+		out.Fix += ", in the clone at " + shellQuote(clone)
+	}
+	return &out
 }
 
 const (
@@ -162,10 +315,10 @@ func updateNotice(deps Deps) string {
 
 // reviewSession runs the review interface and returns when the human leaves it, with the URL of the review they sent
 // or the return they made, if any.
-func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMode bool, closeIn time.Duration) (string, bool, *tui.Returned, error) {
+func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMode bool, closeIn time.Duration, carry func(context.Context, string) (tui.Carried, error)) (string, bool, *tui.Returned, error) {
 	ui := interactiveOutput(deps, jsonMode)
 	m, err := tui.New(tui.Config{Dir: dir, UpdateNotice: updateNotice(deps), Getenv: deps.Getenv, Now: deps.Now, Output: ui, GitHub: deps.GitHub,
-		WatchPR: true, CheckDraft: check, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen})
+		WatchPR: true, CheckDraft: check, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen, Carry: carry})
 	if err != nil {
 		return "", false, nil, err
 	}
@@ -178,7 +331,8 @@ func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMo
 	// A signal ends the program even while a confirmed review is being sent; the send still finishes and is recorded.
 	m.WaitForSend()
 	if err != nil {
-		return "", false, nil, fmt.Errorf("review interface: %w", err)
+		// A signal during a send or a carry ends the program first, and the refusal it left names the way on.
+		return "", false, nil, errors.Join(fmt.Errorf("review interface: %w", err), m.Err())
 	}
 	finalModel, ok := final.(*tui.Model)
 	if !ok {

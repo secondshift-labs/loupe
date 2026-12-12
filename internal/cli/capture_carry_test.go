@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +18,9 @@ import (
 	"github.com/secondshift-labs/loupe/internal/publish"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
+	"github.com/secondshift-labs/loupe/internal/testutil/refusaltest"
+	"github.com/secondshift-labs/loupe/internal/testutil/screen"
+	"github.com/secondshift-labs/loupe/internal/tui"
 )
 
 // appAt is src/app.go as the pull request writes it, after a base that replaced line 20 with three lines.
@@ -232,6 +238,14 @@ func TestCaptureCarryNeedsThePreviousRoundItsAssessmentsRead(t *testing.T) {
 	if _, err := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(err) {
 		t.Fatalf("round 2 exists after the refusal: %v", err)
 	}
+	// The window's human typed no capture command, so its fix publishes again, which offers the carry again.
+	deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+	client := f.gh.Client(t)
+	deps.GitHub = func() (github.Client, error) { return client, nil }
+	_, err := capturePR(t.Context(), deps, captureRequest{url: "https://github.com/o/r/pull/7", carry: true, repo: f.repo.Dir, from: 1, head: f.repo.HeadSHA()})
+	if r := refusaltest.Want(t, err, refusal.PreviousUnreadable); !strings.HasPrefix(r.Fix, "publish again once GitHub answers") {
+		t.Errorf("window fix %q; want publish again", r.Fix)
+	}
 }
 
 func TestCaptureCarryCopiesTheHandBack(t *testing.T) {
@@ -425,4 +439,225 @@ func TestCarryNextNamesWhoActsNext(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A human whose publish from review refuses a rewritten head carries the round there, and review then holds its
+// session on the new round and names it on exit (specs/067-review-carry-prompt).
+func TestReviewCarriesARewrittenHeadFromThePublishRefusal(t *testing.T) {
+	f := newPRFixture(t)
+	first := decidedRound(t, f)
+	rebase(t, f)
+	second := run.RunDir(f.home, "o", "r", 7, 2)
+	client := f.gh.Client(t)
+	sc := screen.Start(t, 100, 30, func(stdin io.Reader, stdout, stderr io.Writer) int {
+		deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+		deps.Stdin, deps.Stdout, deps.Stderr = stdin, stdout, stderr
+		deps.IsTerminal = func() bool { return true }
+		deps.StderrIsTerminal = func() bool { return true }
+		deps.Screen = &tui.Screen{Width: 100, Height: 30}
+		// The carry fetches into the clone the round was captured from, wherever review was started.
+		deps.WorkDir = t.TempDir()
+		deps.GitHub = func() (github.Client, error) { return client, nil }
+		return Execute(deps, []string{"review", "o/r#7@1", "--json"})
+	})
+	sc.WaitFor("3/3 decided")
+	sc.Press("p")
+	sc.WaitFor("> comment")
+	sc.Press("enter")
+	sc.WaitFor("> none")
+	sc.Press("enter")
+	sc.WaitFor("Head moved", "y carry")
+	sc.Press("y")
+	sc.WaitFor("carried to o/r#7@2", "1 moved", "3/3 decided")
+	// A handoff of round 1 then finds the human on round 2, not on a round that is never published.
+	for dir, want := range map[string]bool{first: false, second: true} {
+		if open, err := run.SessionOpen(dir); err != nil || open != want {
+			t.Errorf("session open on %s: %v, %v; want %v", dir, open, err, want)
+		}
+	}
+	code, hs := runWithStdin(t, f.home, "", "handoff", "--run", "o/r#7@1", "--json")
+	if code == 0 {
+		t.Fatalf("handoff of round 1 opened a pane while review runs: %s", hs.stdout.String())
+	}
+	if details, _ := decodeOne(t, hs.stdout.Bytes())["error"].(map[string]any)["details"].(map[string]any); details["run"] != "o/r#7@2" {
+		t.Errorf("handoff refusal details %v; want the open review on o/r#7@2", details)
+	}
+	if n := f.gh.CreateCount(); n != 0 {
+		t.Fatalf("the carry sent %d reviews; want none until the human publishes", n)
+	}
+	sc.Press("p")
+	sc.WaitFor("> comment")
+	sc.Press("enter")
+	sc.WaitFor("> none")
+	sc.Press("enter")
+	sc.WaitFor("esc done")
+	sc.Press("esc")
+	sc.WaitFor("y/p publish")
+	sc.Press("y")
+	sc.WaitFor("Published")
+	var commits []any
+	for _, r := range f.gh.Requests() {
+		if r.Method == "POST" && strings.HasSuffix(r.Path, "/reviews") {
+			commits = append(commits, r.Body.(map[string]any)["commit_id"])
+		}
+	}
+	if len(commits) != 1 || commits[0] != f.repo.HeadSHA() {
+		t.Errorf("reviews sent at %v; want one at the new head %s", commits, f.repo.HeadSHA())
+	}
+	if _, published, err := publish.LoadReceipt(second); err != nil || !published {
+		t.Errorf("round 2 receipt: %v, %v; want the published review recorded there", published, err)
+	}
+	sc.Press("q")
+	stdout, stderr, code := sc.Wait()
+	if code != 0 {
+		t.Fatalf("review exit %d: %s", code, stderr)
+	}
+	result := decodeOne(t, []byte(stdout))
+	if result["run"] != "o/r#7@2" || result["dir"] != second {
+		t.Errorf("result names %v at %v; want o/r#7@2 at %s", result["run"], result["dir"], second)
+	}
+	d, err := draft.Load(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := d.Findings[0].Location.Line; line != 37 {
+		t.Errorf("f-001 at line %d; want 37, two lines down with the base", line)
+	}
+}
+
+// The window's carry names the round and the head the human was shown, and refuses when either is no longer what a
+// carry would use (specs/067-review-carry-prompt).
+func TestCaptureCarryFromTheWindowKeepsToWhatItOffered(t *testing.T) {
+	f := newPRFixture(t)
+	decidedRound(t, f)
+	rebase(t, f)
+	deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+	client := f.gh.Client(t)
+	deps.GitHub = func() (github.Client, error) { return client, nil }
+	req := captureRequest{url: "https://github.com/o/r/pull/7", carry: true, repo: f.repo.Dir, from: 1, head: "8888888888888888888888888888888888888888"}
+
+	_, err := capturePR(t.Context(), deps, req)
+	// The new head may hold the captured commit again, so the refusal sends the human to publish, which decides.
+	if r := refusaltest.Want(t, err, refusal.HeadMoved); r.Details != nil || !strings.Contains(r.Fix, "publish again") {
+		t.Errorf("details %v fix %q; want no carry details and a fix that publishes again", r.Details, r.Fix)
+	}
+
+	// A head back at the captured commit is a moved head to the window too, not a same-head refusal with a shell fix.
+	first, err := run.LoadTarget(run.RunDir(f.home, "o", "r", 7, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.head = f.repo.HeadSHA()
+	f.gh.SetHead("o", "r", 7, first.HeadSHA)
+	_, err = capturePR(t.Context(), deps, req)
+	if r := refusaltest.Want(t, err, refusal.HeadMoved); r.Fix != publishAgainFix {
+		t.Errorf("fix %q; want %q", r.Fix, publishAgainFix)
+	}
+	f.setHead()
+
+	if _, err := capturePR(t.Context(), deps, req); err != nil {
+		t.Fatalf("carry to the offered head: %v", err)
+	}
+	// Round 2 now exists, so a window still on round 1 would carry round 2's draft, not the one on screen.
+	f.repo.RebaseHead()
+	f.setHead()
+	req.head = f.repo.HeadSHA()
+	_, err = capturePR(t.Context(), deps, req)
+	if r := refusaltest.Want(t, err, refusal.Changed); !strings.Contains(r.Fix, "loupe review o/r#7@2") {
+		t.Errorf("fix %q; want the review of round 2", r.Fix)
+	}
+	if _, statErr := os.Stat(run.RunDir(f.home, "o", "r", 7, 3)); !os.IsNotExist(statErr) {
+		t.Errorf("round 3 exists: %v", statErr)
+	}
+}
+
+// cancelOnReviews cancels the capture as it reads the reviews, where a failed read counts as no earlier round.
+type cancelOnReviews struct {
+	github.Client
+	cancel context.CancelFunc
+}
+
+func (c cancelOnReviews) ListReviews(ctx context.Context, owner, repo string, number int) ([]github.Review, error) {
+	c.cancel()
+	return nil, ctx.Err()
+}
+
+// A carry the window canceled after its fetch stops before the round, though its reads of reviews and comments only
+// came back empty (specs/067-review-carry-prompt).
+func TestCaptureCarryCanceledCreatesNoRound(t *testing.T) {
+	f := newPRFixture(t)
+	decidedRound(t, f)
+	rebase(t, f)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+	client := cancelOnReviews{Client: f.gh.Client(t), cancel: cancel}
+	deps.GitHub = func() (github.Client, error) { return client, nil }
+	_, err := capturePR(ctx, deps, captureRequest{url: "https://github.com/o/r/pull/7", carry: true, repo: f.repo.Dir, from: 1, head: f.repo.HeadSHA()})
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "capture canceled before round 2 was created") {
+		t.Fatalf("capture after a cancel: %v; want it stopped before round 2", err)
+	}
+	if _, statErr := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(statErr) {
+		t.Errorf("round 2 exists after a canceled carry: %v", statErr)
+	}
+}
+
+// The window's carry tells a cancel, a cancel that came too late, a lost session and a refusal apart
+// (specs/067-review-carry-prompt).
+func TestHeldRoundCarryReportsEachWayItStops(t *testing.T) {
+	setup := func(t *testing.T) (*prFixture, Deps, *heldRound, string) {
+		t.Helper()
+		f := newPRFixture(t)
+		first := decidedRound(t, f)
+		rebase(t, f)
+		deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+		client := f.gh.Client(t)
+		deps.GitHub = func() (github.Client, error) { return client, nil }
+		session, err := run.HoldSession(first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := &heldRound{dir: first, ref: run.Ref{Owner: "o", Repo: "r", Number: 7, Round: 1}, session: session}
+		t.Cleanup(func() { _ = h.release() })
+		return f, deps, h, first
+	}
+	canceled := func(t *testing.T) context.Context {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		return ctx
+	}
+
+	t.Run("canceled", func(t *testing.T) {
+		f, deps, h, first := setup(t)
+		_, err := h.carry(deps)(canceled(t), f.repo.HeadSHA())
+		if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "carry canceled") || h.dir != first {
+			t.Errorf("carry after a cancel: %v on %s; want a cancel on round 1", err, h.dir)
+		}
+	})
+	t.Run("canceled after the round appeared", func(t *testing.T) {
+		f, deps, h, _ := setup(t)
+		mkdirAll(t, run.RunDir(f.home, "o", "r", 7, 2))
+		_, err := h.carry(deps)(canceled(t), f.repo.HeadSHA())
+		if r := refusaltest.Want(t, err, refusal.Changed); errors.Is(err, context.Canceled) || !strings.Contains(r.Fix, "loupe review o/r#7@2") {
+			t.Errorf("carry canceled with round 2 present: %v; want a refusal naming round 2, not a clean cancel", err)
+		}
+	})
+	t.Run("session lost in the probe", func(t *testing.T) {
+		f, deps, h, _ := setup(t)
+		if err := h.session.Release(); err != nil {
+			t.Fatal(err)
+		}
+		_, err := h.carry(deps)(t.Context(), f.repo.HeadSHA())
+		if _, isRefusal := refusal.As(err); err == nil || isRefusal || !strings.Contains(err.Error(), "may be lost") {
+			t.Errorf("carry with a lost session: %v; want an error that ends review", err)
+		}
+		h.session = nil
+	})
+	t.Run("no run", func(t *testing.T) {
+		_, deps, h, _ := setup(t)
+		h.dir = t.TempDir()
+		if _, err := h.carry(deps)(t.Context(), "x"); err == nil {
+			t.Error("carry from a directory with no run succeeded")
+		}
+	})
 }

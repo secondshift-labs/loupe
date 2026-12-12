@@ -3,6 +3,7 @@ package gitx
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -11,6 +12,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
 
 	"github.com/secondshift-labs/loupe/internal/gitenv"
 	"github.com/secondshift-labs/loupe/internal/refusal"
@@ -25,8 +29,36 @@ func git(clone string, args ...string) ([]byte, error) {
 	return run(clone, cleanEnv(), nil, args...)
 }
 
+// gitContext is git that ends with ctx. In a partial clone even a diff or a blob read can fetch from the remote.
+func gitContext(ctx context.Context, clone string, args ...string) ([]byte, error) {
+	return runContext(ctx, clone, cleanEnv(), nil, args...)
+}
+
 func run(clone string, env []string, stdin []byte, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-C", clone}, args...)...)
+	return runContext(context.Background(), clone, env, stdin, args...)
+}
+
+// fetchWaitDelay bounds how long a canceled git waits for transport children, such as ssh, that hold its pipes open.
+const fetchWaitDelay = 2 * time.Second
+
+func runContext(ctx context.Context, clone string, env []string, stdin []byte, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", clone}, args...)...)
+	// canceled is set when the cancel itself killed git, so a git that ended otherwise keeps its own failure.
+	var canceled atomic.Bool
+	if ctx.Done() != nil {
+		// A cancel kills git's transport, such as ssh, with it: git runs in a session of its own, whose process group
+		// the cancel kills whole. With no controlling terminal there, a passphrase or host-key prompt fails at once
+		// rather than stopping in the background where the review window cannot show it. Only a cancelable context
+		// does this, since the command line's ctrl+c would not reach a git in another session.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		// SIGTERM, not SIGKILL, so git removes its ref and shallow locks on the way out, which a retry into the same
+		// refs would otherwise trip on. WaitDelay kills a git that outlives it.
+		cmd.Cancel = func() error {
+			canceled.Store(true)
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		}
+		cmd.WaitDelay = fetchWaitDelay
+	}
 	cmd.Env = env
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -35,6 +67,11 @@ func run(clone string, env []string, stdin []byte, args ...string) ([]byte, erro
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		// A git killed by its context exits with a signal, which alone would not say that a cancel caused it. A git
+		// that ended otherwise keeps its own failure, even when a cancel came after.
+		if canceled.Load() {
+			err = errors.Join(ctx.Err(), err)
+		}
 		return nil, fmt.Errorf("git -C %s %s: %w: %s", clone, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.Bytes(), nil
@@ -93,8 +130,9 @@ func OriginMatches(clone, owner, repo string) error {
 // FetchPR fetches from origin by name, never from a URL built from the pull request, and disables hooks,
 // maintenance, submodules, tags, pruning and FETCH_HEAD so the pull request head cannot run anything or touch other
 // refs.
-func FetchPR(clone string, number int, baseSHA, baseRef, headRef string) error {
-	_, err := git(clone, fetchArgs(number, baseSHA, baseRef, headRef)...)
+// FetchPR stops when ctx ends, so a review window can cancel a carry stalled on the network.
+func FetchPR(ctx context.Context, clone string, number int, baseSHA, baseRef, headRef string) error {
+	_, err := runContext(ctx, clone, cleanEnv(), nil, fetchArgs(number, baseSHA, baseRef, headRef)...)
 	return err
 }
 
@@ -192,7 +230,11 @@ func configLookup(clone string, args ...string) (string, bool, error) {
 }
 
 func RevParse(clone, ref string) (string, error) {
-	out, err := git(clone, "rev-parse", "--verify", ref+"^{commit}")
+	return RevParseContext(context.Background(), clone, ref)
+}
+
+func RevParseContext(ctx context.Context, clone, ref string) (string, error) {
+	out, err := gitContext(ctx, clone, "rev-parse", "--verify", ref+"^{commit}")
 	if err != nil {
 		return "", err
 	}
@@ -225,7 +267,11 @@ func CommonDir(dir string) (string, error) {
 
 // MergeBase returns the commit Diff compares the head against.
 func MergeBase(clone, baseRef, headRef string) (string, error) {
-	out, err := git(clone, "merge-base", baseRef, headRef)
+	return MergeBaseContext(context.Background(), clone, baseRef, headRef)
+}
+
+func MergeBaseContext(ctx context.Context, clone, baseRef, headRef string) (string, error) {
+	out, err := gitContext(ctx, clone, "merge-base", baseRef, headRef)
 	if err != nil {
 		return "", err
 	}
@@ -235,7 +281,11 @@ func MergeBase(clone, baseRef, headRef string) (string, error) {
 // Diff compares the head against its merge base with the base, as GitHub's pull request diff does, so lines the base
 // gained after the branch point are not offered for comments.
 func Diff(clone, baseRef, headRef string) ([]byte, error) {
-	return git(clone, diffArgs(baseRef, headRef)...)
+	return DiffContext(context.Background(), clone, baseRef, headRef)
+}
+
+func DiffContext(ctx context.Context, clone, baseRef, headRef string) ([]byte, error) {
+	return gitContext(ctx, clone, diffArgs(baseRef, headRef)...)
 }
 
 func diffArgs(baseRef, headRef string) []string {
@@ -254,5 +304,9 @@ var diffFlags = []string{
 
 // Blob returns path's bytes at ref. cat-file applies no textconv or filter, as Diff applies none.
 func Blob(clone, ref, path string) ([]byte, error) {
-	return git(clone, "cat-file", "blob", ref+":"+path)
+	return BlobContext(context.Background(), clone, ref, path)
+}
+
+func BlobContext(ctx context.Context, clone, ref, path string) ([]byte, error) {
+	return gitContext(ctx, clone, "cat-file", "blob", ref+":"+path)
 }

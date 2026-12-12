@@ -2,6 +2,8 @@ package publish
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -423,4 +425,41 @@ func TestGatesKeepTheClientsOwnRefusal(t *testing.T) {
 	gh.Fail("GET", "/repos/acme/widgets/pulls/42", 401)
 	in := GateInput{IsTerminal: true, GitHub: client, Target: fixtureTarget(), Action: "comment", Draft: readyDraft()}
 	wantRefusal(t, gateErr(context.Background(), in), refusal.Auth, "gh auth login")
+}
+
+// The review window offers to carry a round only for a captured commit that left the history, and reads both heads
+// from the refusal's details rather than its message (specs/067-review-carry-prompt).
+func TestCarryHeadNamesTheLiveHeadOfARewrittenHistory(t *testing.T) {
+	const rewritten = "3333333333333333333333333333333333333333"
+	gh, client := newFake(t)
+	ctx := context.Background()
+	gh.SetHead("acme", "widgets", 42, rewritten)
+	in := GateInput{IsTerminal: true, GitHub: client, Target: fixtureTarget(), Action: "comment", Draft: readyDraft()}
+
+	left := refusaltest.Want(t, gateErr(ctx, in), refusal.HeadMoved)
+	if left.Details["captured"] != headSHA || left.Details["head"] != rewritten {
+		t.Errorf("details %v; want captured %s and head %s", left.Details, headSHA, rewritten)
+	}
+	if head, ok := CarryHead(in.Target, left); !ok || head != rewritten {
+		t.Errorf("CarryHead = %q, %v; want %s", head, ok, rewritten)
+	}
+
+	gh.Fail("GET", "/repos/acme/widgets/compare/acme:widgets:"+headSHA+"...acme:widgets:"+rewritten, http.StatusForbidden)
+	forbidden := refusaltest.Want(t, gateErr(ctx, in), refusal.HeadMoved)
+	if _, ok := CarryHead(in.Target, forbidden); ok {
+		t.Error("CarryHead offered a carry when GitHub refused the comparison, so the commit may still be in the history")
+	}
+
+	pipeline := in.Target
+	pipeline.Viewer = ""
+	if _, ok := CarryHead(pipeline, left); ok {
+		t.Error("CarryHead offered a carry for a pipeline's round, which has no decisions to carry")
+	}
+	during := refusal.New(refusal.HeadMoved, "the pull request head moved while the review was being confirmed", "loupe publish again")
+	if _, ok := CarryHead(in.Target, during); ok {
+		t.Error("CarryHead offered a carry for a head that moved during the confirmation")
+	}
+	if _, ok := CarryHead(in.Target, errors.New("network down")); ok {
+		t.Error("CarryHead offered a carry for an error that is not a refusal")
+	}
 }

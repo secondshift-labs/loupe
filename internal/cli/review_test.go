@@ -498,3 +498,88 @@ func TestReviewRefusesWithTTYBeforeABadLOUPE_CLOSE_SECONDS(t *testing.T) {
 		t.Fatalf("got %v", e)
 	}
 }
+
+// The window's own session is open on the round it carries from, so its probe answers for other reviews only and
+// leaves its session held (specs/067-review-carry-prompt).
+func TestHeldRoundProbeSeesOnlyOtherReviews(t *testing.T) {
+	_, dir := pendingRun(t)
+	session, err := run.HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &heldRound{dir: dir, session: session}
+	t.Cleanup(func() { _ = h.release() })
+	if open, err := h.probe(dir); err != nil || open {
+		t.Errorf("probe with only this review: %v, %v; want closed", open, err)
+	}
+	other, err := run.HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Release() }()
+	if open, err := h.probe(dir); err != nil || !open {
+		t.Errorf("probe with another review: %v, %v; want open", open, err)
+	}
+}
+
+// A fix that runs capture again works from the shell only once review is closed, and names the clone.
+func TestWindowFixQuitsReviewFirst(t *testing.T) {
+	r := refusal.New(refusal.PR, "pull request o/r#7 is closed, not open", "loupe capture https://github.com/o/r/pull/7 --allow-closed --carry")
+	got, _ := refusal.As(windowFix(&cleanupError{err: r, cleanup: []string{"git -C /src update-ref -d refs/loupe/o/r/7/2/base"}}, "/src/my repo"))
+	if want := "quit loupe review, then loupe capture https://github.com/o/r/pull/7 --allow-closed --carry, in the clone at '/src/my repo'"; got.Fix != want {
+		t.Errorf("fix %q; want %q", got.Fix, want)
+	}
+	var ce *cleanupError
+	if errors.As(windowFix(&cleanupError{err: r, cleanup: []string{"x"}}, "/src"), &ce) {
+		t.Error("the window kept the cleanup, which would delete a retried round's refs")
+	}
+	retry := refusal.New(refusal.GitHub, "connection reset", "retry loupe capture https://github.com/o/r/pull/7 --carry; check network access to api.github.com")
+	if got, _ := refusal.As(windowFix(retry, "/src")); !strings.HasPrefix(got.Fix, "quit loupe review, then retry loupe capture") {
+		t.Errorf("fix %q; want the retry after quitting review", got.Fix)
+	}
+	open := refusal.New(refusal.ReviewOpen, "loupe review is open for o/r#7@1", "finish or quit loupe review of o/r#7@1, then run loupe capture https://github.com/o/r/pull/7 --carry again")
+	if got, _ := refusal.As(windowFix(open, "/src")); got.Fix != "close the other loupe review of the round, then press p here again" {
+		t.Errorf("fix %q; want the other review closed and the carry offered again here", got.Fix)
+	}
+	origin := refusal.New(refusal.Origin, "origin is not o/r", "loupe capture <url> --repo <path>")
+	if got, _ := refusal.As(windowFix(origin, "/src")); got.Fix != "quit loupe review, then loupe capture <url> --repo <path>" {
+		t.Errorf("fix %q; want its own --repo kept and no second clone", got.Fix)
+	}
+	other := refusal.New(refusal.HeadMoved, "moved again", publishAgainFix)
+	if got, _ := refusal.As(windowFix(other, "/src")); got.Fix != publishAgainFix {
+		t.Errorf("fix %q; want a fix that is not a capture kept", got.Fix)
+	}
+}
+
+// On a case-insensitive volume the round review opened and the round capture names can differ in case alone.
+func TestHeldRoundProbeTakesTheSameDirectoryInAnyCase(t *testing.T) {
+	_, dir := pendingRun(t)
+	session, err := run.HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &heldRound{dir: dir, session: session}
+	t.Cleanup(func() { _ = h.release() })
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.probe(alias); err != nil {
+		t.Errorf("probe of the same directory by another name: %v", err)
+	}
+	if _, err := h.probe(t.TempDir()); err == nil {
+		t.Error("probe of another directory succeeded")
+	}
+}
+
+// After a cancel, only the refusals a cut-short read gives read as the cancel; any other keeps its fix.
+func TestCutShortKnowsTheRefusalsACancelGives(t *testing.T) {
+	for code, want := range map[refusal.Code]bool{refusal.GitHub: true, refusal.PreviousUnreadable: true, refusal.ReviewOpen: false, refusal.PR: false} {
+		if got := cutShort(refusal.New(code, "m", "f")); got != want {
+			t.Errorf("cutShort(%s) = %v; want %v", code, got, want)
+		}
+	}
+	if cutShort(errors.New("disk full")) {
+		t.Error("cutShort took a write failure for a cut-short read")
+	}
+}

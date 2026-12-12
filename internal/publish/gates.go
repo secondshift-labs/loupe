@@ -254,9 +254,28 @@ func contentsRefusal(target run.Target, pr github.PullRequest, why string) func(
 // leftHistory sends the human to a new round that carries this one's decisions, since a rewritten head often holds the
 // same code (specs/065-carry-decisions).
 func leftHistory(target run.Target, pr github.PullRequest) error {
-	return refusal.New(refusal.HeadMoved,
+	return withHeads(refusal.New(refusal.HeadMoved,
 		fmt.Sprintf("the pull request head moved from %s to %s and the captured commit is no longer in the pull request's history", target.HeadSHA, pr.HeadSHA),
-		carryCommand(target))
+		carryCommand(target)), target, pr)
+}
+
+// withHeads names both heads in the refusal for a commit known to have left the history, so the review window can
+// offer a carry without parsing the message (specs/067-review-carry-prompt). A refused comparison gets none, since the
+// commit may still be there.
+func withHeads(r *refusal.Error, target run.Target, pr github.PullRequest) *refusal.Error {
+	r.Details = map[string]any{"captured": target.HeadSHA, "head": pr.HeadSHA}
+	return r
+}
+
+// CarryHead is the head a carry of target's round would move to, when err is publish's refusal for a captured commit
+// that left the history and the round holds a human's decisions to carry.
+func CarryHead(target run.Target, err error) (string, bool) {
+	r, ok := refusal.As(err)
+	if !ok || r.Code != refusal.HeadMoved || target.Viewer == "" {
+		return "", false
+	}
+	head, ok := r.Details["head"].(string)
+	return head, ok && head != ""
 }
 
 // carryCommand starts the next round. --carry takes the source from the round it copies, which may not be this one, and

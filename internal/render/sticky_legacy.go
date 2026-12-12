@@ -200,7 +200,7 @@ func readLegacy(body string) (earlier []string, rounds int, err error) {
 	// Each round is numbered by its place in the review, so the newest earlier round is rounds and the ones below it
 	// count down. A body written before this numbering carried loupe's round count, which is renumbered here too.
 	demoted := fmt.Sprintf("<details>\n<summary>Round %d · reviewed <code>%s</code> · %s</summary>\n\n%s\n\n</details>",
-		rounds, shortSHA(footerSHA(footer)), chips, content)
+		rounds, ShortSHA(footerSHA(footer)), chips, content)
 	for i, block := range blocks {
 		blocks[i] = roundNumber.ReplaceAllString(block, fmt.Sprintf("<details>\n<summary>Round %d · ", rounds-1-i))
 	}

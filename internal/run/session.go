@@ -30,6 +30,21 @@ func HoldSession(dir string) (*Session, error) {
 	return &Session{file: f}, nil
 }
 
+// Alone reports whether no other review holds the session. A shared flock cannot be counted, so it upgrades this one
+// to exclusive in place, which fails while another is held, and takes the shared lock back either way: other probes
+// see the session open throughout but for the instants the kernel swaps the lock.
+func (s *Session) Alone() (bool, error) {
+	err := syscall.Flock(int(s.file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil && !errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, fmt.Errorf("probe review session %s: %w", s.file.Name(), err)
+	}
+	// A failed upgrade may have dropped the shared lock.
+	if shareErr := syscall.Flock(int(s.file.Fd()), syscall.LOCK_SH); shareErr != nil {
+		return false, fmt.Errorf("hold review session %s again: %w", s.file.Name(), shareErr)
+	}
+	return err == nil, nil
+}
+
 func (s *Session) Release() error {
 	unlockErr := syscall.Flock(int(s.file.Fd()), syscall.LOCK_UN)
 	closeErr := s.file.Close()
@@ -63,6 +78,10 @@ func SessionOpen(dir string) (bool, error) {
 	return false, syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 }
 
+// roundsListed runs after OpenSession lists the rounds. Tests set it to create a round between the listing and the
+// probes.
+var roundsListed = func() {}
+
 // OpenSession reports a review running on any round of ref's pull request: the resolved run first, then the others
 // newest first. A new round is a new run, so a per-run probe would let a second pane open on the same pull request.
 // For local refs, only that run's directory is probed.
@@ -77,26 +96,39 @@ func OpenSession(root string, ref Ref) (Ref, bool, error) {
 		}
 		return Ref{}, false, nil
 	}
-	rounds, err := Rounds(root, ref.Owner, ref.Repo, ref.Number)
-	if err != nil {
-		return Ref{}, false, err
-	}
-	order := []int{ref.Round}
-	for i := len(rounds) - 1; i >= 0; i-- {
-		if rounds[i] != ref.Round {
-			order = append(order, rounds[i])
-		}
-	}
-	for _, round := range order {
-		open, err := SessionOpen(RunDir(root, ref.Owner, ref.Repo, ref.Number, round))
+	// A review that carries to a new round holds the new round before it lets go of the old one. A scan that listed the
+	// rounds before the new one appeared lists them again, so it cannot find the old one let go and miss the new one.
+	probed := map[int]bool{}
+	for {
+		rounds, err := Rounds(root, ref.Owner, ref.Repo, ref.Number)
 		if err != nil {
 			return Ref{}, false, err
 		}
-		if open {
-			found := ref
-			found.Round = round
-			return found, true, nil
+		roundsListed()
+		order := []int{ref.Round}
+		for i := len(rounds) - 1; i >= 0; i-- {
+			if rounds[i] != ref.Round {
+				order = append(order, rounds[i])
+			}
+		}
+		fresh := false
+		for _, round := range order {
+			if probed[round] {
+				continue
+			}
+			probed[round], fresh = true, true
+			open, err := SessionOpen(RunDir(root, ref.Owner, ref.Repo, ref.Number, round))
+			if err != nil {
+				return Ref{}, false, err
+			}
+			if open {
+				found := ref
+				found.Round = round
+				return found, true, nil
+			}
+		}
+		if !fresh {
+			return Ref{}, false, nil
 		}
 	}
-	return Ref{}, false, nil
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // miseLimit is how long one call of mise may take. `mise outdated` asks the network for the latest versions.
@@ -93,12 +94,27 @@ func unchecked(stderr []byte) bool {
 	return false
 }
 
-// plainPath is what a directory must look like to go into a command that a person runs: an absolute path with no
-// character that a shell reads.
+// plainPath is what a directory must look like to go into a command that a person runs as it is: an absolute path
+// with no character that a shell reads.
 var plainPath = regexp.MustCompile(`^/[A-Za-z0-9@:/._+-]*$`)
 
+// shellWord is the absolute directory dir as a word in a command that a person runs: as it is where it is a plainPath,
+// and otherwise in single quotes, as for a space or a letter outside ASCII. It returns false for a directory that
+// single quotes do not carry the same in every shell, one with a quote or a backslash, or that does not print as it
+// is, one with a control or format character or that is not UTF-8.
+func shellWord(dir string) (string, bool) {
+	if plainPath.MatchString(dir) {
+		return dir, true
+	}
+	if !filepath.IsAbs(dir) || !utf8.ValidString(dir) || strings.ContainsAny(dir, `'\`) || strings.IndexFunc(dir, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return "", false
+	}
+	return "'" + dir + "'", true
+}
+
 // miseView is one place that AskMise asks mise from: dir, and whether only the global config counts there. upgrade
-// is the command that upgrades loupe in the config that mise finds there, up to the name.
+// is the command that upgrades loupe in the config that mise finds there, up to the name, and empty where dir cannot
+// go into a command.
 type miseView struct {
 	dir     string
 	global  bool
@@ -109,20 +125,25 @@ type miseView struct {
 // global loupe run by its path inside a project that pins loupe is the global config's. Then dir, the working
 // directory, where a project's config counts too, and from below home its own mise.toml as well. Last home again,
 // where its own mise.toml counts, for a working directory outside it, with mise's -C so that the command acts there
-// wherever it runs.
+// wherever it runs. mise is asked there even where home cannot go into a command, so that its mise.toml is not taken
+// for absent.
 func miseViews(home, dir string) []miseView {
 	var views []miseView
 	if home != "" {
 		views = append(views, miseView{dir: home, global: true, upgrade: "mise upgrade --global --bump "})
 	}
 	views = append(views, miseView{dir: dir, upgrade: "mise upgrade --bump "})
-	if !plainPath.MatchString(home) || dir == "" {
+	if !filepath.IsAbs(home) || dir == "" {
 		return views
 	}
 	if rel, err := filepath.Rel(home, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return views
 	}
-	return append(views, miseView{dir: home, upgrade: "mise -C " + home + " upgrade --bump "})
+	upgrade := ""
+	if word, ok := shellWord(home); ok {
+		upgrade = "mise -C " + word + " upgrade --bump "
+	}
+	return append(views, miseView{dir: home, upgrade: upgrade})
 }
 
 // AskMise asks mise which of its configs asks for the mise install of loupe that u names, and what upgrading it
@@ -165,6 +186,10 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 		}
 		if config == "" {
 			continue
+		}
+		if v.upgrade == "" {
+			// mise names a config here, and no command that a person runs can name the directory to upgrade it from.
+			return MiseAdvice{}, false
 		}
 		advice := MiseAdvice{Command: v.upgrade + u.Tool}
 		// The config's path goes into a line that a person or an agent reads, so one with a control character is left

@@ -2,6 +2,10 @@ package selfupdate
 
 import (
 	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -11,5 +15,45 @@ func TestAskMiseWithNoMiseOnPath(t *testing.T) {
 
 	if a, ok := AskMise(context.Background(), nil, "", "", &Unsupported{Reason: "mise", Path: "/tools/loupe/0.21.0/loupe", Tool: MiseTool, Backend: MiseTool}); ok {
 		t.Errorf("AskMise = %+v, true; want false with no mise to ask", a)
+	}
+}
+
+// Home's own mise.toml, for a working directory outside home, is upgraded with mise -C and home as a word that a
+// shell reads whole. Where no such word names home, mise is still asked there, and what names a config there is
+// advice that AskMise cannot give, so the caller guesses.
+func TestAskMiseNamesAHomeThatAShellWouldSplit(t *testing.T) {
+	for name, c := range map[string]struct {
+		home, command string
+		ok            bool
+	}{
+		"a plain home":              {"/home/u", "mise -C /home/u upgrade --bump loupe", true},
+		"a home with a space":       {"/home/A B", "mise -C '/home/A B' upgrade --bump loupe", true},
+		"a home outside ASCII":      {"/home/Zoë", "mise -C '/home/Zoë' upgrade --bump loupe", true},
+		"a home with a quote":       {"/home/it's", "", false},
+		"a home with a backslash":   {`/home/a\b`, "", false},
+		"a home with a format rune": {"/home/a\u202eb", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
+			config := c.home + "/mise.toml"
+			run := func(_ context.Context, name string, args ...string) Ran {
+				fromHome := len(args) > 1 && args[0] == "-C" && args[1] == c.home
+				global := slices.Contains(args, "--global")
+				switch {
+				case slices.Contains(args, "ls") && fromHome && !global:
+					return Ran{Stdout: []byte(`[{"version":"0.21.0","install_path":"/data/mise/installs/loupe/0.21.0","source":{"path":` + strconv.Quote(config) + `}}]`)}
+				case slices.Contains(args, "ls"):
+					return Ran{Stdout: []byte(`[]`)}
+				case slices.Contains(args, "outdated") && fromHome && !global:
+					return Ran{Stdout: []byte(`{"loupe":{"latest":"0.22.0","source":{"path":` + strconv.Quote(config) + `}}}`)}
+				}
+				return Ran{Err: errors.New("mise was asked " + name + " " + strings.Join(args, " "))}
+			}
+
+			a, ok := AskMise(context.Background(), run, c.home, "/work", u)
+			if ok != c.ok || a.Command != c.command {
+				t.Errorf("AskMise = %+v, %v; want command %q, %v", a, ok, c.command, c.ok)
+			}
+		})
 	}
 }

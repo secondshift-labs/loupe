@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -42,13 +43,18 @@ const fetchWaitDelay = 2 * time.Second
 
 func runContext(ctx context.Context, clone string, env []string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", clone}, args...)...)
+	// canceled is set when the cancel itself killed git, so a git that ended otherwise keeps its own failure.
+	var canceled atomic.Bool
 	if ctx.Done() != nil {
 		// A cancel kills git's transport, such as ssh, with it: git runs in a session of its own, whose process group
 		// the cancel kills whole. With no controlling terminal there, a passphrase or host-key prompt fails at once
 		// rather than stopping in the background where the review window cannot show it. Only a cancelable context
 		// does this, since the command line's ctrl+c would not reach a git in another session.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.Cancel = func() error {
+			canceled.Store(true)
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
 		cmd.WaitDelay = fetchWaitDelay
 	}
 	cmd.Env = env
@@ -60,10 +66,9 @@ func runContext(ctx context.Context, clone string, env []string, stdin []byte, a
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		// A git killed by its context exits with a signal, which alone would not say that a cancel caused it. A git
-		// that exited on its own keeps its own failure, even when a cancel came after.
-		var exitErr *exec.ExitError
-		if ctxErr := ctx.Err(); ctxErr != nil && errors.As(err, &exitErr) && !exitErr.Exited() {
-			err = errors.Join(ctxErr, err)
+		// that ended otherwise keeps its own failure, even when a cancel came after.
+		if canceled.Load() {
+			err = errors.Join(ctx.Err(), err)
 		}
 		return nil, fmt.Errorf("git -C %s %s: %w: %s", clone, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}

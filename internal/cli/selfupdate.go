@@ -229,7 +229,11 @@ func cachedAdvice(deps Deps, root string) (string, bool) {
 	if selfupdate.Overridden(deps.Getenv, u.Tool) {
 		return selfupdate.Guess(u).Say(), true
 	}
-	if m := updatecheck.Read(updatecheck.CachePath(root)).Mise; m != nil && m.Path == u.Path && m.Dir == deps.WorkDir && m.Home == deps.home() {
+	// An answer holds for a day at most. capture and review make no lookup of their own, and mise can make a release
+	// that it held back eligible meanwhile.
+	c := updatecheck.Read(updatecheck.CachePath(root))
+	fresh := deps.Now().Sub(c.CheckedAt) < updatecheck.CheckInterval
+	if m := c.Mise; m != nil && fresh && m.Path == u.Path && m.Dir == deps.WorkDir && m.Home == deps.home() {
 		if m.Held {
 			return "", false
 		}

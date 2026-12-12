@@ -218,8 +218,8 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 				if name == u.Tool {
 					// mise lists loupe from another config than the one that ls named, as where the config
 					// changed between the two calls: the answer is not one, and the command stands with no
-					// release.
-					advice.Held = false
+					// release, and no config that the command would edit.
+					advice.Held, advice.Config = false, ""
 				}
 				continue
 			}

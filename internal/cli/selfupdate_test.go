@@ -353,7 +353,10 @@ func TestUpdateCheckSaysWhatMiseAnswers(t *testing.T) {
 		// mise lists loupe from another config than the one that ls named, as where the config changed between
 		// the two calls. That is no answer, and the command stands with no release.
 		"another config in outdated": {global, "", "", `{"loupe":{"latest":"0.22.0","source":{"path":"/proj/mise.toml"}}}`, "", false, "run mise upgrade --global --bump loupe"},
-		"no config":                  {"", "", "", `{}`, "", false, "run mise use -g github:secondshift-labs/loupe@latest"},
+		// For a project, the line names no config either: the one that ls named may not be the one that the
+		// command edits.
+		"another config in outdated, for a project": {"", "/proj/mise.toml", "", `{"loupe":{"latest":"0.22.0","source":{"path":"/other/mise.toml"}}}`, "", false, "run mise upgrade --bump loupe"},
+		"no config": {"", "", "", `{}`, "", false, "run mise use -g github:secondshift-labs/loupe@latest"},
 		// mise prints {} and exits 0 when it could not look the tool up, and says so on stderr in either of two ways.
 		// The config that it named still stands, with no release, as it does where mise outdated fails.
 		"a lookup that mise could not make":          {global, "", "", `{}`, "mise WARN  Could not check 1 tool for updates: loupe\n", false, "run mise upgrade --global --bump loupe"},
@@ -426,19 +429,22 @@ func TestUpdateRefusalUnderMiseNamesACommand(t *testing.T) {
 
 // review's notice reads mise's answer from the last lookup, and says nothing where mise held the release back. An
 // answer under another home, whose global config is not this one's, is not taken, and neither is one where the
-// session now sets MISE_LOUPE_VERSION.
+// session now sets MISE_LOUPE_VERSION, or one more than a day old, from a lookup that capture and review never
+// refresh.
 func TestReviewNoticeReadsMisesAnswer(t *testing.T) {
 	const guess = "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe"
 	for name, c := range map[string]struct {
 		held      bool
 		otherHome bool
 		override  bool
+		age       time.Duration
 		want      string
 	}{
-		"a release to install":         {false, false, false, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --global --bump loupe"},
-		"a held release":               {true, false, false, ""},
-		"an answer under another home": {true, true, false, guess},
-		"a session's mise version":     {true, false, true, guess},
+		"a release to install":         {false, false, false, 0, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --global --bump loupe"},
+		"a held release":               {true, false, false, 0, ""},
+		"an answer under another home": {true, true, false, 0, guess},
+		"a session's mise version":     {true, false, true, 0, guess},
+		"a hold more than a day old":   {true, false, false, 25 * time.Hour, guess},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSelfUpdateFixture(t, "0.21.0")
@@ -472,7 +478,7 @@ func TestReviewNoticeReadsMisesAnswer(t *testing.T) {
 				}
 			}
 			answer := &updatecheck.MiseAnswer{Path: path, Dir: "/work", Home: home, Command: "mise upgrade --global --bump loupe", Held: c.held}
-			if err := updatecheck.Write(updatecheck.CachePath(root), updatecheck.Cache{Latest: "0.22.0", Mise: answer}); err != nil {
+			if err := updatecheck.Write(updatecheck.CachePath(root), updatecheck.Cache{CheckedAt: f.deps.Now().Add(-c.age), Latest: "0.22.0", Mise: answer}); err != nil {
 				t.Fatal(err)
 			}
 			if got := updateNotice(f.deps); got != c.want {

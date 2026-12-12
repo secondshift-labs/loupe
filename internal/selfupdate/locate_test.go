@@ -90,8 +90,9 @@ func TestLocateLooksPastAMarkerWithNoBackend(t *testing.T) {
 	}
 
 	for dir, marker := range map[string]string{
-		filepath.Join(top, "tools", "loupe"): "short = \"loupe\"\n",
-		filepath.Join(top, "tools"):          "short = \"lp\"\nfull = \"github:secondshift-labs/loupe\"\n",
+		filepath.Join(top, "tools", "loupe"):           "short = \"loupe\"\n",
+		filepath.Join(top, "tools", "loupe", "0.21.0"): "full = \"nonsense:node\"\n",
+		filepath.Join(top, "tools"):                    "short = \"lp\"\nfull = \"github:secondshift-labs/loupe\"\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, ".mise.backend.toml"), []byte(marker), 0o644); err != nil {
 			t.Fatal(err)
@@ -102,6 +103,6 @@ func TestLocateLooksPastAMarkerWithNoBackend(t *testing.T) {
 
 	var unsupported *Unsupported
 	if !errors.As(err, &unsupported) || unsupported.Tool != "lp" {
-		t.Errorf("Locate() = %v, want a mise refusal for lp, the marker above the one with no backend", err)
+		t.Errorf("Locate() = %v, want a mise refusal for lp, the marker above the ones with no backend and no backend's kind", err)
 	}
 }

@@ -146,4 +146,13 @@ func TestReadMarkerReadsOnlyTheOwnersMarker(t *testing.T) {
 	if _, ok := readMarker(path, me+1); ok {
 		t.Error("readMarker read a marker that another user owns")
 	}
+	// A link to the owner's own marker, which anybody who can write a shared directory above the binary can put
+	// there, is not read.
+	link := filepath.Join(t.TempDir(), ".mise.backend.toml")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readMarker(link, me); ok {
+		t.Error("readMarker read a marker through a link")
+	}
 }

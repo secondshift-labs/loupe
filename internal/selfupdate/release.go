@@ -231,15 +231,32 @@ func miseMarker(path string) (name, backend string, found int) {
 	}
 }
 
+// backendKinds are the kinds of backend that mise has, the part of a backend before its colon. A marker of any other
+// kind identifies no tool.
+var backendKinds = map[string]bool{
+	"aqua": true, "asdf": true, "cargo": true, "conda": true, "core": true, "dotnet": true, "forgejo": true,
+	"gem": true, "github": true, "gitlab": true, "go": true, "http": true, "npm": true, "pipx": true, "s3": true,
+	"spm": true, "ubi": true, "vfox": true,
+}
+
+// repoBackends are mise's backends whose tool is a repository, and repoPath is what such a tool looks like:
+// owner/name, or more parts, as for a GitLab subgroup or an aqua package.
+var (
+	repoBackends = map[string]bool{"github": true, "gitlab": true, "forgejo": true, "aqua": true, "ubi": true}
+	repoPath     = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
+)
+
 // namesLoupe says which of loupe's repositories a backend of mise's, such as github:secondshift-labs/loupe, aqua:… or
-// ubi:…[exe=loupe], names: "new", "old", "none" for a backend that names no repository, or no text for another.
-// GitHub reads a repository's name in any case.
+// ubi:…[exe=loupe], names: "new", "old", "none" for a backend that identifies no tool, or no text for another tool.
+// A backend identifies no tool where it has none, a kind that is none of mise's backends, or a repository backend
+// with no owner/name. GitHub reads a repository's name in any case.
 func namesLoupe(backend string) string {
-	_, repo, _ := strings.Cut(backend, ":")
+	kind, repo, _ := strings.Cut(strings.TrimSpace(backend), ":")
 	repo, _, _ = strings.Cut(repo, "[")
 	repo, _, _ = strings.Cut(repo, "@")
-	switch repo = strings.TrimSpace(repo); {
-	case repo == "":
+	repo = strings.TrimSpace(repo)
+	switch {
+	case !backendKinds[kind], repoBackends[kind] && !repoPath.MatchString(repo), !toolName.MatchString(repo):
 		return "none"
 	case strings.EqualFold(repo, "secondshift-labs/loupe"):
 		return "new"
@@ -250,11 +267,12 @@ func namesLoupe(backend string) string {
 }
 
 // readMarker reads a marker that is a regular file, up to markerMax. It opens the file without blocking, so that a
-// pipe or a device in a marker's place cannot hold the command that looked. Only a marker that owner, the binary's
+// pipe or a device in a marker's place cannot hold the command that looked, and without following a link, whose target's
+// owner says nothing of who put the link there. Only a marker that owner, the binary's
 // owner, or root owns is read: mise writes it as the user that installs the binary, and another user who can write
 // a shared directory above the binary could otherwise stop loupe from updating it.
 func readMarker(path string, owner uint32) ([]byte, bool) {
-	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0) //nolint:gosec // G304: a fixed name in the binary's own directories.
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0) //nolint:gosec // G304: a fixed name in the binary's own directories.
 	if err != nil {
 		return nil, false
 	}

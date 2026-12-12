@@ -51,9 +51,11 @@ func runContext(ctx context.Context, clone string, env []string, stdin []byte, a
 		// rather than stopping in the background where the review window cannot show it. Only a cancelable context
 		// does this, since the command line's ctrl+c would not reach a git in another session.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		// SIGTERM, not SIGKILL, so git removes its ref and shallow locks on the way out, which a retry into the same
+		// refs would otherwise trip on. WaitDelay kills a git that outlives it.
 		cmd.Cancel = func() error {
 			canceled.Store(true)
-			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		}
 		cmd.WaitDelay = fetchWaitDelay
 	}

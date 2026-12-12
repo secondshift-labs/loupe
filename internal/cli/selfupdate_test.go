@@ -384,6 +384,29 @@ func TestUpdateCheckSaysWhatMiseAnswers(t *testing.T) {
 	}
 }
 
+// A session's MISE_LOUPE_VERSION takes the place of every config in mise's answers, so update --check guesses
+// without asking mise.
+func TestUpdateCheckGuessesUnderASessionsMiseVersion(t *testing.T) {
+	f := newSelfUpdateFixture(t, "0.21.0")
+	f.releases.publish("0.22.0", stubScript(f.ran, 0))
+	f.deps.Executable = miseMarked(f, "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n")
+	misePlays(t, f, "/home/u/.config/mise/config.toml", "", "", `{"loupe":{"latest":"0.22.0","source":{"path":"/home/u/.config/mise/config.toml"}}}`, "", false)
+	getenv := f.deps.Getenv
+	f.deps.Getenv = func(key string) string {
+		if key == "MISE_LOUPE_VERSION" {
+			return "0.21.0"
+		}
+		return getenv(key)
+	}
+	if code := Execute(f.deps, []string{"update", "--check"}); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+	}
+	want := "loupe 0.22.0 is out, and this is 0.21.0: run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe\n"
+	if got := f.streams.stdout.String(); got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+}
+
 // update's refusal of a mise install names a command also where mise has nothing to install, as on a loupe that is
 // current already (Principle V).
 func TestUpdateRefusalUnderMiseNamesACommand(t *testing.T) {

@@ -164,6 +164,7 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 		ran := run(callCtx, "mise", args...)
 		return ran.Stdout, ran.Err == nil && ran.Status == 0 && !unchecked(ran.Stderr)
 	}
+	asked := false
 	for _, v := range miseViews(home, dir) {
 		ls := []string{"ls", "--json", u.Tool}
 		if v.global {
@@ -176,6 +177,7 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 		}
 		config := ""
 		for _, entry := range entries {
+			asked = asked || entry.Source.Path != ""
 			install := entry.InstallPath
 			if resolved, err := filepath.EvalSymlinks(install); err == nil {
 				install = resolved
@@ -227,5 +229,30 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 		}
 		return advice, true
 	}
+	if asked {
+		// A config asks for loupe, and for another copy than the one that runs, as where a copy runs by its path:
+		// mise cannot say which config this copy is, and that none asks for loupe would not be so.
+		return MiseAdvice{}, false
+	}
 	return MiseAdvice{Command: "mise use -g " + u.Backend + "@latest"}, true
+}
+
+// simpleName is a tool's name that mise reads from a variable of the session's: MISE_<NAME>_VERSION.
+var simpleName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// Overridden says whether the session sets MISE_<NAME>_VERSION for the tool that mise's config names tool. mise then
+// answers with that version in the place of every config, so it cannot name the config that asks for loupe, and the
+// caller guesses without asking it. The name is checked with its dashes as they are and as underscores. A nil getenv
+// reads nothing.
+func Overridden(getenv func(string) string, tool string) bool {
+	if getenv == nil || !simpleName.MatchString(tool) {
+		return false
+	}
+	upper := strings.ToUpper(tool)
+	for _, variable := range []string{"MISE_" + strings.ReplaceAll(upper, "-", "_") + "_VERSION", "MISE_" + upper + "_VERSION"} {
+		if getenv(variable) != "" {
+			return true
+		}
+	}
+	return false
 }

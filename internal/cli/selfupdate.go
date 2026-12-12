@@ -240,6 +240,9 @@ func liveAdvice(ctx context.Context, deps Deps, u *selfupdate.Unsupported) (run 
 	if u == nil {
 		return updatecheck.Command, false
 	}
+	if selfupdate.Overridden(deps.Getenv, u.Tool) {
+		return selfupdate.Guess(u).Say(), false
+	}
 	if a, ok := selfupdate.AskMise(ctx, deps.UpdateRun, deps.home(), deps.WorkDir, u); ok {
 		return a.Say(), a.Held
 	}

@@ -57,3 +57,50 @@ func TestAskMiseNamesAHomeThatAShellWouldSplit(t *testing.T) {
 		})
 	}
 }
+
+// Where a config asks for loupe, and for another copy than the one that runs, as where a copy runs by its path, mise
+// cannot say which config this copy is, and AskMise does not say that none asks for loupe: the caller guesses.
+func TestAskMiseLeavesACopyThatAnotherIsAskedForToTheGuess(t *testing.T) {
+	u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
+	run := func(_ context.Context, _ string, args ...string) Ran {
+		if slices.Contains(args, "ls") {
+			return Ran{Stdout: []byte(`[{"version":"0.22.0","install_path":"/data/mise/installs/loupe/0.22.0","source":{"path":"/home/u/.config/mise/config.toml"}}]`)}
+		}
+		return Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
+	}
+
+	if a, ok := AskMise(context.Background(), run, "/home/u", "/work", u); ok {
+		t.Errorf("AskMise = %+v, true; want false for a copy that no config asks for while another is", a)
+	}
+}
+
+// A session's MISE_<NAME>_VERSION takes the place of every config in mise's answers, with the name's dashes as they
+// are or as underscores.
+func TestOverridden(t *testing.T) {
+	for name, c := range map[string]struct {
+		tool, variable string
+		want           bool
+	}{
+		"none":                  {"loupe", "", false},
+		"the tool's variable":   {"loupe", "MISE_LOUPE_VERSION", true},
+		"dashes as underscores": {"my-loupe", "MISE_MY_LOUPE_VERSION", true},
+		"dashes as they are":    {"my-loupe", "MISE_MY-LOUPE_VERSION", true},
+		"another tool's":        {"loupe", "MISE_NODE_VERSION", false},
+		"a backend's name":      {"github:secondshift-labs/loupe", "MISE_GITHUB:SECONDSHIFT-LABS/LOUPE_VERSION", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			getenv := func(v string) string {
+				if v == c.variable {
+					return "0.21.0"
+				}
+				return ""
+			}
+			if got := Overridden(getenv, c.tool); got != c.want {
+				t.Errorf("Overridden(%q) with %s set = %v, want %v", c.tool, c.variable, got, c.want)
+			}
+		})
+	}
+	if Overridden(nil, "loupe") {
+		t.Error("Overridden with no getenv = true")
+	}
+}

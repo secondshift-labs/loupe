@@ -41,7 +41,7 @@ type After struct {
 // cannot be created or written makes no look at all. Of the commands that end at one time, the one that takes the state lock
 // looks, so one update starts. It is silent on every failure.
 func AfterCommand(ctx context.Context, e Env, a After) []string {
-	lines, look := e.claim(a.Tell)
+	lines, claimed, look := e.claim(a.Tell)
 	if !look {
 		return lines
 	}
@@ -54,13 +54,13 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 	}
 	// mise's answer from an earlier look goes in the same write as the new release, so that a look cut short never
 	// pairs the two.
-	if !e.cache(func(c *updatecheck.Cache) { c.Latest, c.Mise = latest, nil }) {
+	if !e.publish(claimed, func(c *updatecheck.Cache) { c.Latest, c.Mise = latest, nil }) {
 		return lines
 	}
 	if updatecheck.Available(e.Version, latest) == "" {
 		return lines
 	}
-	e.rememberMise(lookCtx)
+	e.rememberMise(lookCtx, claimed)
 	if !a.Auto {
 		return lines
 	}
@@ -73,7 +73,7 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 // rememberMise asks mise, for a loupe that it installed, what installs the latest release, and keeps the answer in
 // update-check.json for the warnings that capture and review give without the network. Where mise cannot answer, or
 // loupe is not mise's, it keeps no answer, and the warnings guess.
-func (e Env) rememberMise(ctx context.Context) {
+func (e Env) rememberMise(ctx context.Context, claimed time.Time) {
 	var answer *updatecheck.MiseAnswer
 	_, err := Locate(e.Executable)
 	var u *Unsupported
@@ -83,13 +83,26 @@ func (e Env) rememberMise(ctx context.Context) {
 			answer = &updatecheck.MiseAnswer{Path: u.Path, Dir: e.Dir, Home: home, Command: a.Command, Config: a.Config, Version: a.Version, Held: a.Held}
 		}
 	}
-	e.cache(func(c *updatecheck.Cache) { c.Mise = answer })
+	e.publish(claimed, func(c *updatecheck.Cache) { c.Mise = answer })
+}
+
+// publish changes update-check.json as cache does, only while it still holds the claim that this lookup made at
+// claimed, and says whether it did. A lookup that a later claim took over, as after the clock was set back, writes
+// nothing, so that its answer never passes for the later one's.
+func (e Env) publish(claimed time.Time, f func(*updatecheck.Cache)) bool {
+	mine := true
+	ok := e.cache(func(c *updatecheck.Cache) {
+		if mine = c.CheckedAt.Equal(claimed); mine {
+			f(c)
+		}
+	})
+	return ok && mine
 }
 
 // claim does what one command at a time may do: it says how a background update ended, and records the look that
 // this command is about to make. look says that the look is this command's to make. The lock is taken only when
 // there is something to do, which the files say without it, so a command with nothing to do writes nothing.
-func (e Env) claim(tell bool) (lines []string, look bool) {
+func (e Env) claim(tell bool) (lines []string, claimed time.Time, look bool) {
 	path := updatecheck.CachePath(e.Root)
 	due := func() bool {
 		age := e.now().Sub(updatecheck.Read(path).CheckedAt)
@@ -103,15 +116,15 @@ func (e Env) claim(tell bool) (lines []string, look bool) {
 		return ended
 	}
 	if !due() && !over(readState(e.Root)) {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	// A machine that has captured nothing yet has no data root, and still looks.
 	if err := os.MkdirAll(e.Root, 0o755); err != nil {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	release, err := lock(filepath.Join(e.Root, stateLock), 0)
 	if err != nil {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	defer release()
 	// What was read without the lock may be old by now.
@@ -119,20 +132,20 @@ func (e Env) claim(tell bool) (lines []string, look bool) {
 		line, _ := e.ended(*st.Background)
 		st.Background = nil
 		if writeState(e.Root, st) != nil {
-			return nil, false
+			return nil, time.Time{}, false
 		}
 		if line != "" {
 			lines = append(lines, line)
 		}
 	}
 	if !due() {
-		return lines, false
+		return lines, time.Time{}, false
 	}
 	c := updatecheck.Read(path)
 	// mise's answer is dropped with the claim, so a lookup that fails leaves the warnings to the guess, and never to
 	// an answer, such as a hold, from a day before.
 	c.CheckedAt, c.Mise = e.now(), nil
-	return lines, updatecheck.Write(path, c) == nil
+	return lines, c.CheckedAt, updatecheck.Write(path, c) == nil
 }
 
 // cache changes update-check.json under the state lock, and says whether it did.

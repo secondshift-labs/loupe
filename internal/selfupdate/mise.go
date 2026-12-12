@@ -150,6 +150,9 @@ func miseViews(home, dir string) []miseView {
 	return append(views, miseView{dir: home, upgrade: upgrade, unuse: unuse})
 }
 
+// githubReleases are the kinds of mise backend whose releases of loupe mise reads from GitHub.
+var githubReleases = map[string]bool{"github": true, "aqua": true, "ubi": true}
+
 // miseCaller returns a call of mise from a directory, each under ctx and miseLimit, that says whether mise answered,
 // and false where the mise on PATH is one that somebody other than the user or root can change. Every call runs the
 // resolved path that trustedProgram checked, so a link changed after the check runs nothing else.
@@ -289,6 +292,12 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 	// out.
 	if !v.global && strings.IndexFunc(config, unicode.IsControl) < 0 {
 		advice.Config = config
+	}
+	// mise asks a backend's own source for its releases. Principle III allows the GitHub API, which the github, aqua
+	// and ubi backends use for loupe, and no other registry, so for another backend the command stands with no
+	// release.
+	if kind, _, _ := strings.Cut(u.Backend, ":"); !githubReleases[kind] {
+		return advice, true
 	}
 	args := []string{"outdated", "--bump", "--json"}
 	if v.global {

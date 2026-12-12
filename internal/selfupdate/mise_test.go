@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/secondshift-labs/loupe/internal/updatecheck"
 )
 
 // With no runner, AskMise runs the mise on PATH, and where there is none, it says that mise could not be asked.
@@ -299,5 +302,47 @@ func TestOnlyATrustedMiseIsRun(t *testing.T) {
 	u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
 	if a, ok := AskMise(context.Background(), lsAnswers("/home/u/.config/mise/config.toml", "", ""), "/home/u", "/work", u); ok {
 		t.Errorf("AskMise = %+v, true; want no answer from a mise that it does not trust", a)
+	}
+}
+
+// mise asks a backend's own source for its releases, and Principle III allows the GitHub API alone: for a backend
+// whose releases are not GitHub's, AskMise does not ask mise outdated, and the command stands with no release.
+func TestAskMiseAsksForReleasesOnlyFromGitHub(t *testing.T) {
+	for backend, asks := range map[string]bool{"github:secondshift-labs/loupe": true, "aqua:secondshift-labs/loupe": true, "npm:loupe": false} {
+		u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: backend}
+		asked := false
+		ls := lsAnswers("/home/u/.config/mise/config.toml", "", "")
+		run := func(ctx context.Context, name string, args ...string) Ran {
+			if slices.Contains(args, "outdated") {
+				asked = true
+				return Ran{Stdout: []byte(`{"loupe":{"latest":"0.22.0","source":{"path":"/home/u/.config/mise/config.toml"}}}`)}
+			}
+			return ls(ctx, name, args...)
+		}
+		a, ok := AskMise(context.Background(), run, "/home/u", "/work", u)
+		if !ok || asked != asks || (asks && a.Version != "0.22.0") || (!asks && a.Version != "") {
+			t.Errorf("%s: AskMise = %+v, %v, asked mise outdated %v; want asked %v", backend, a, ok, asked, asks)
+		}
+	}
+}
+
+// A lookup writes only while update-check.json holds its own claim, so that one that a later claim took over, as
+// after the clock was set back, never passes for the later one.
+func TestPublishWritesOnlyUnderItsOwnClaim(t *testing.T) {
+	root := t.TempDir()
+	e := Env{Root: root}
+	mine := time.Date(2026, 12, 12, 6, 0, 0, 0, time.UTC)
+	later := mine.Add(-time.Hour)
+	if err := updatecheck.Write(updatecheck.CachePath(root), updatecheck.Cache{CheckedAt: later}); err != nil {
+		t.Fatal(err)
+	}
+	if e.publish(mine, func(c *updatecheck.Cache) { c.Latest = "0.22.0" }) {
+		t.Error("publish wrote under a claim that a later one took over")
+	}
+	if c := updatecheck.Read(updatecheck.CachePath(root)); c.Latest != "" {
+		t.Errorf("cache = %+v, want no release from the lookup that lost its claim", c)
+	}
+	if !e.publish(later, func(c *updatecheck.Cache) { c.Latest = "0.22.0" }) || updatecheck.Read(updatecheck.CachePath(root)).Latest != "0.22.0" {
+		t.Error("publish did not write under its own claim")
 	}
 }

@@ -42,13 +42,14 @@ const fetchWaitDelay = 2 * time.Second
 
 func runContext(ctx context.Context, clone string, env []string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", clone}, args...)...)
-	cmd.WaitDelay = fetchWaitDelay
 	if ctx.Done() != nil {
-		// A cancel kills git's transport, such as ssh, with it: git runs in its own process group, which the cancel
-		// kills whole. Only a cancelable context does this, since a group of its own also keeps the terminal's ctrl+c
-		// from reaching git when the command line is killed.
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		// A cancel kills git's transport, such as ssh, with it: git runs in a session of its own, whose process group
+		// the cancel kills whole. With no controlling terminal there, a passphrase or host-key prompt fails at once
+		// rather than stopping in the background where the review window cannot show it. Only a cancelable context
+		// does this, since the command line's ctrl+c would not reach a git in another session.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = fetchWaitDelay
 	}
 	cmd.Env = env
 	if stdin != nil {

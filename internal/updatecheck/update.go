@@ -44,9 +44,10 @@ type MiseAnswer struct {
 	// config counts. An answer for another install, or for another directory, is not taken.
 	Path string `json:"path"`
 	Dir  string `json:"dir"`
-	// Command installs the release. It has no text where mise has nothing to install, as for a release that its
-	// minimum_release_age still holds back.
+	// Command installs the release. Held says that mise has nothing newer to install, as for a release that its
+	// minimum_release_age still holds back, and capture and review then say nothing.
 	Command string `json:"command,omitempty"`
+	Held    bool   `json:"held,omitempty"`
 	// Config is the project config that Command edits.
 	Config string `json:"config,omitempty"`
 	// Version is the release that Command installs.

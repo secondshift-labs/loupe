@@ -80,10 +80,9 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 			if u.Tool == selfupdate.OldMiseTool {
 				return "mise unuse -g " + selfupdate.OldMiseTool + ", then mise use -g " + selfupdate.MiseTool + "@latest"
 			}
-			if run, held := liveAdvice(ctx, deps, u); !held {
-				return run
-			}
-			return selfupdate.HeldBack
+			// A refusal names a command, also where mise has nothing to install: loupe may be current already.
+			run, _ := liveAdvice(ctx, deps, u)
+			return run
 		},
 		notWritable: func(dir string) string {
 			return "run it as a user who can write " + dir + ", or reinstall with " + curlInstall + " into a directory you own"
@@ -201,9 +200,6 @@ func setUpPlugins(ctx context.Context, deps Deps, done selfupdate.Done, dir stri
 
 // home is the human's home directory, from which mise reads only its global config.
 func (d Deps) home() string {
-	if d.Getenv == nil {
-		return ""
-	}
 	return d.Getenv("HOME")
 }
 
@@ -229,7 +225,7 @@ func cachedAdvice(deps Deps, root string) (string, bool) {
 		return updatecheck.Command, true
 	}
 	if m := updatecheck.Read(updatecheck.CachePath(root)).Mise; m != nil && m.Path == u.Path && m.Dir == deps.WorkDir {
-		if m.Command == "" {
+		if m.Held {
 			return "", false
 		}
 		return selfupdate.MiseAdvice{Command: m.Command, Config: m.Config, Version: m.Version}.Say(), true
@@ -245,7 +241,7 @@ func liveAdvice(ctx context.Context, deps Deps, u *selfupdate.Unsupported) (run 
 		return updatecheck.Command, false
 	}
 	if a, ok := selfupdate.AskMise(ctx, deps.UpdateRun, deps.home(), deps.WorkDir, u); ok {
-		return a.Say(), a.Command == ""
+		return a.Say(), a.Held
 	}
 	return selfupdate.Guess(u).Say(), false
 }

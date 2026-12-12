@@ -562,3 +562,21 @@ func TestAfterCommandKeepsWhatMiseAnswers(t *testing.T) {
 		t.Errorf("kept %+v, want %+v", got, want)
 	}
 }
+
+// The lookup drops mise's answer from an earlier look in the same write that records the release, so a look that
+// stops before mise answers never pairs a new release with an old answer.
+func TestAfterCommandDropsAnEarlierMiseAnswer(t *testing.T) {
+	f := newFixture(t, "0.22.0")
+	f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
+	stale := &updatecheck.MiseAnswer{Path: f.target, Command: "mise upgrade --bump loupe", Held: true}
+	if err := os.MkdirAll(f.env.Root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := updatecheck.Write(updatecheck.CachePath(f.env.Root), updatecheck.Cache{Latest: "0.21.0", Mise: stale}); err != nil {
+		t.Fatal(err)
+	}
+	f.after(After{Auto: true, Tell: true})
+	if c := updatecheck.Read(updatecheck.CachePath(f.env.Root)); c.Latest != "0.22.0" || c.Mise != nil {
+		t.Errorf("cache = %+v, mise %+v; want the new release and no answer", c, c.Mise)
+	}
+}

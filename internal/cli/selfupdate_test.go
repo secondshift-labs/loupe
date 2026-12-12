@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/secondshift-labs/loupe/internal/refusal"
+	"github.com/secondshift-labs/loupe/internal/run"
 	"github.com/secondshift-labs/loupe/internal/selfupdate"
+	"github.com/secondshift-labs/loupe/internal/updatecheck"
 )
 
 // releaseServer serves release files by their path under /releases/, as github.com does.
@@ -121,6 +123,9 @@ func noGitHub(t *testing.T) selfupdate.Runner {
 		case "codesign":
 			t.Errorf("codesign ran: %v", args)
 			return selfupdate.Ran{Status: 1}
+		case "mise":
+			// A mise on the host must not answer for the fixture's install, which then takes the guess.
+			return selfupdate.Ran{Status: 1, Stderr: []byte("mise ERROR the test runs no mise")}
 		}
 		return selfupdate.Exec(ctx, name, args...)
 	}
@@ -280,62 +285,152 @@ func miseMarked(f *selfUpdateFixture, marker string) func() (string, error) {
 	return func() (string, error) { return path, nil }
 }
 
+// misePlays makes the fixture's mise answer for its loupe: global, project and home are the configs that mise ls
+// names from home with --global, from the working directory, and from home without it, which finds home's own
+// mise.toml. outdated is what mise outdated prints, with stderr beside it, or a failure where failed.
+func misePlays(t *testing.T, f *selfUpdateFixture, global, project, home, outdated, stderr string, failed bool) {
+	t.Helper()
+	path, err := f.deps.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	install, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls := func(source string) []byte {
+		if source == "" {
+			return []byte(`[{"version":"0.21.0","install_path":"` + install + `"}]`)
+		}
+		return []byte(`[{"version":"0.21.0","install_path":"` + install + `","source":{"path":"` + source + `"}}]`)
+	}
+	run, getenv := f.deps.UpdateRun, f.deps.Getenv
+	f.deps.Getenv = func(key string) string {
+		if key == "HOME" {
+			return "/home/u"
+		}
+		return getenv(key)
+	}
+	f.deps.UpdateRun = func(ctx context.Context, name string, args ...string) selfupdate.Ran {
+		if name != "mise" {
+			return run(ctx, name, args...)
+		}
+		fromHome := len(args) > 1 && args[0] == "-C" && args[1] == "/home/u"
+		switch {
+		case slices.Contains(args, "ls") && fromHome && slices.Contains(args, "--global"):
+			return selfupdate.Ran{Stdout: ls(global)}
+		case slices.Contains(args, "ls") && fromHome:
+			return selfupdate.Ran{Stdout: ls(home)}
+		case slices.Contains(args, "ls"):
+			return selfupdate.Ran{Stdout: ls(project)}
+		case slices.Contains(args, "outdated") && failed:
+			return selfupdate.Ran{Status: 1, Stderr: []byte("mise ERROR offline")}
+		case slices.Contains(args, "outdated"):
+			return selfupdate.Ran{Stdout: []byte(outdated), Stderr: []byte(stderr)}
+		}
+		return selfupdate.Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
+	}
+}
+
 // update --check asks mise, for a loupe that it installed, which config asks for it and what installs the release
-// there, and names that. Where mise holds the release back, it names what says why.
+// there, and names that. Where mise holds the release back, it says so.
 func TestUpdateCheckSaysWhatMiseAnswers(t *testing.T) {
-	for name, c := range map[string]struct{ global, project, outdated, stderr, line string }{
-		"the global config":  {"/home/u/.config/mise/config.toml", "", `{"loupe":{"bump":"0.22.0","source":{"path":"/home/u/.config/mise/config.toml"}}}`, "", "run mise upgrade --global --bump loupe, which installs 0.22.0"},
-		"a project's config": {"", "/proj/mise.toml", `{"loupe":{"bump":"0.21.5","source":{"path":"/proj/mise.toml"}}}`, "", "run mise upgrade --bump loupe, which installs 0.21.5 and edits /proj/mise.toml"},
-		"a held release":     {"/home/u/.config/mise/config.toml", "", `{}`, "", selfupdate.HeldBack},
-		"no config":          {"", "", `{}`, "", "run mise use -g github:secondshift-labs/loupe@latest"},
-		// mise prints {} and exits 0 when it could not look the tool up, and says so on stderr.
-		"a lookup that mise could not make": {"/home/u/.config/mise/config.toml", "", `{}`, "mise WARN  Could not check 1 tool for updates: loupe\n", "run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe"},
+	const global = "/home/u/.config/mise/config.toml"
+	for name, c := range map[string]struct {
+		global, project, home, outdated, stderr string
+		failed                                  bool
+		line                                    string
+	}{
+		"the global config":  {global, "", "", `{"node":{"source":{"path":"/other/mise.toml"}},"loupe":{"bump":"0.22.0","source":{"path":"` + global + `"}}}`, "", false, "run mise upgrade --global --bump loupe, which installs 0.22.0"},
+		"a project's config": {"", "/proj/mise.toml", "", `{"loupe":{"bump":"0.21.5","source":{"path":"/proj/mise.toml"}}}`, "", false, "run mise upgrade --bump loupe, which installs 0.21.5 and edits /proj/mise.toml"},
+		// bump is the request at the config's precision, and latest the release, which the line names.
+		"a request of a minor": {global, "", "", `{"loupe":{"bump":"0.22","latest":"0.22.0","source":{"path":"` + global + `"}}}`, "", false, "run mise upgrade --global --bump loupe, which installs 0.22.0"},
+		// A project config whose path holds a control character is left out of the line.
+		"a config path with a control character": {"", "/proj\\u001b[2Jx/mise.toml", "", `{"loupe":{"latest":"0.22.0","source":{"path":"/proj\u001b[2Jx/mise.toml"}}}`, "", false, "run mise upgrade --bump loupe, which installs 0.22.0"},
+		// A request of latest has no bump, and mise names the release in latest.
+		"a request of latest": {global, "", "", `{"loupe":{"bump":null,"latest":"0.21.5","source":{"path":"` + global + `"}}}`, "", false, "run mise upgrade --global --bump loupe, which installs 0.21.5"},
+		"a held release":      {global, "", "", `{}`, "", false, selfupdate.HeldBack},
+		"no config":           {"", "", "", `{}`, "", false, "run mise use -g github:secondshift-labs/loupe@latest"},
+		// mise prints {} and exits 0 when it could not look the tool up, and says so on stderr in either of two ways.
+		// The config that it named still stands, with no release, as it does where mise outdated fails.
+		"a lookup that mise could not make":          {global, "", "", `{}`, "mise WARN  Could not check 1 tool for updates: loupe\n", false, "run mise upgrade --global --bump loupe"},
+		"a lookup of the latest version that failed": {global, "", "", `{}`, "mise WARN  Error getting latest version for loupe: offline\n", false, "run mise upgrade --global --bump loupe"},
+		"an outdated that failed":                    {global, "", "", ``, "", true, "run mise upgrade --global --bump loupe"},
+		// From a working directory inside home, mise finds home's own mise.toml itself, and the plain command
+		// edits it.
+		"a working directory inside home": {"", "/home/u/mise.toml", "", `{"loupe":{"latest":"0.22.0","source":{"path":"/home/u/mise.toml"}}}`, "", false, "run mise upgrade --bump loupe, which installs 0.22.0 and edits /home/u/mise.toml"},
+		// Home's own mise.toml, for a working directory outside home, is upgraded there.
+		"a mise.toml in home": {"", "", "/home/u/mise.toml", `{"loupe":{"bump":"0.22.0","source":{"path":"/home/u/mise.toml"}}}`, "", false, "run mise -C /home/u upgrade --bump loupe, which installs 0.22.0 and edits /home/u/mise.toml"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSelfUpdateFixture(t, "0.21.0")
 			f.releases.publish("0.22.0", stubScript(f.ran, 0))
 			f.deps.Executable = miseMarked(f, "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n")
-			path, err := f.deps.Executable()
-			if err != nil {
-				t.Fatal(err)
+			f.deps.WorkDir = t.TempDir()
+			if name == "a working directory inside home" {
+				f.deps.WorkDir = "/home/u/project"
 			}
-			install, err := filepath.EvalSymlinks(filepath.Dir(path))
-			if err != nil {
-				t.Fatal(err)
-			}
-			ls := func(source string) []byte {
-				if source == "" {
-					return []byte(`[{"version":"0.21.0","install_path":"` + install + `"}]`)
-				}
-				return []byte(`[{"version":"0.21.0","install_path":"` + install + `","source":{"path":"` + source + `"}}]`)
-			}
-			run, getenv := f.deps.UpdateRun, f.deps.Getenv
-			f.deps.Getenv = func(key string) string {
-				if key == "HOME" {
-					return "/home/u"
-				}
-				return getenv(key)
-			}
-			f.deps.UpdateRun = func(ctx context.Context, name string, args ...string) selfupdate.Ran {
-				if name != "mise" {
-					return run(ctx, name, args...)
-				}
-				fromHome := len(args) > 1 && args[0] == "-C" && args[1] == "/home/u"
-				switch {
-				case slices.Contains(args, "ls") && fromHome:
-					return selfupdate.Ran{Stdout: ls(c.global)}
-				case slices.Contains(args, "ls"):
-					return selfupdate.Ran{Stdout: ls(c.project)}
-				case slices.Contains(args, "outdated"):
-					return selfupdate.Ran{Stdout: []byte(c.outdated), Stderr: []byte(c.stderr)}
-				}
-				return selfupdate.Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
-			}
+			misePlays(t, f, c.global, c.project, c.home, c.outdated, c.stderr, c.failed)
 			if code := Execute(f.deps, []string{"update", "--check"}); code != 0 {
 				t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
 			}
 			if got, want := f.streams.stdout.String(), "loupe 0.22.0 is out, and this is 0.21.0: "+c.line+"\n"; got != want {
 				t.Errorf("stdout = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// update's refusal of a mise install names a command also where mise has nothing to install, as on a loupe that is
+// current already (Principle V).
+func TestUpdateRefusalUnderMiseNamesACommand(t *testing.T) {
+	f := newSelfUpdateFixture(t, "0.21.0")
+	f.deps.Executable = miseMarked(f, "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n")
+	misePlays(t, f, "/home/u/.config/mise/config.toml", "", "", `{}`, "", false)
+	code := Execute(f.deps, []string{"update", "--json"})
+	if code != 1 {
+		t.Fatalf("exit %d, want the refusal", code)
+	}
+	env := decodeOne(t, f.streams.stdout.Bytes())
+	errObj, _ := env["error"].(map[string]any)
+	if fix, _ := errObj["fix"].(string); fix != "mise upgrade --global --bump loupe" {
+		t.Errorf("fix = %q, want mise's command for the global config; result %v", fix, env)
+	}
+}
+
+// review's notice reads mise's answer from the last lookup, and says nothing where mise held the release back.
+func TestReviewNoticeReadsMisesAnswer(t *testing.T) {
+	for name, c := range map[string]struct {
+		held bool
+		want string
+	}{
+		"a release to install": {false, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --global --bump loupe"},
+		"a held release":       {true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSelfUpdateFixture(t, "0.21.0")
+			f.deps.Executable = miseMarked(f, "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n")
+			f.deps.WorkDir = "/work"
+			path, err := f.deps.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if path, err = filepath.EvalSymlinks(path); err != nil {
+				t.Fatal(err)
+			}
+			root, err := run.DataRoot(f.deps.Getenv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(root, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			answer := &updatecheck.MiseAnswer{Path: path, Dir: "/work", Command: "mise upgrade --global --bump loupe", Held: c.held}
+			if err := updatecheck.Write(updatecheck.CachePath(root), updatecheck.Cache{Latest: "0.22.0", Mise: answer}); err != nil {
+				t.Fatal(err)
+			}
+			if got := updateNotice(f.deps); got != c.want {
+				t.Errorf("updateNotice = %q, want %q", got, c.want)
 			}
 		})
 	}

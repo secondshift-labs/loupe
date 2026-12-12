@@ -30,8 +30,12 @@ func TestLocateKnowsMiseByItsMarker(t *testing.T) {
 		"a backend in another case": {"tools/loupe", "0.21.0/loupe", ".mise.backend.toml", "short = \"loupe\"\nfull = \"github:SecondShift-Labs/Loupe\"\n", "loupe"},
 		// A repository whose name starts as loupe's is another tool.
 		"a repository that starts as loupe's": {"tools/loupe-helper", "1.0.0/loupe", ".mise.backend.toml", "full = \"github:secondshift-labs/loupe-helper\"\n", ""},
-		// Another tool's marker wins over a path that says mise.
-		"another tool's install under mise's folder": {"mise/installs/node", "22.1.0/bin/loupe", ".mise.backend.toml", "short = \"node\"\nfull = \"core:node\"\n", ""},
+		// Another tool's marker does not make a binary under mise's installs loupe's to write: the path still refuses.
+		"another tool's install under mise's folder": {"mise/installs/node", "22.1.0/bin/loupe", ".mise.backend.toml", "short = \"node\"\nfull = \"core:node\"\n", MiseTool},
+		// A marker with no backend says nothing, and the look goes on, to the path.
+		"a marker with no backend":                     {"tools/loupe", "0.21.0/loupe", ".mise.backend.toml", "short = \"loupe\"\n", ""},
+		"a marker with no backend under mise's folder": {"mise/installs/loupe", "0.21.0/loupe", ".mise.backend.toml", "short = \"loupe\"\n", MiseTool},
+		"a marker with no name":                        {"tools/loupe", "0.21.0/loupe", ".mise.backend.toml", "full = \"github:secondshift-labs/loupe\"\n", MiseTool},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -67,5 +71,37 @@ func TestLocateKnowsMiseByItsMarker(t *testing.T) {
 				t.Errorf("Locate() = %q, %v, want a mise refusal for %q", got, err, c.want)
 			}
 		})
+	}
+}
+
+// A marker with no backend says nothing, so loupe's own marker above it still decides.
+func TestLocateLooksPastAMarkerWithNoBackend(t *testing.T) {
+	t.Parallel()
+
+	top := t.TempDir()
+	path := filepath.Join(top, "tools", "loupe", "0.21.0", "loupe")
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for dir, marker := range map[string]string{
+		filepath.Join(top, "tools", "loupe"): "short = \"loupe\"\n",
+		filepath.Join(top, "tools"):          "short = \"lp\"\nfull = \"github:secondshift-labs/loupe\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, ".mise.backend.toml"), []byte(marker), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := Locate(func() (string, error) { return path, nil })
+
+	var unsupported *Unsupported
+	if !errors.As(err, &unsupported) || unsupported.Tool != "lp" {
+		t.Errorf("Locate() = %v, want a mise refusal for lp, the marker above the one with no backend", err)
 	}
 }

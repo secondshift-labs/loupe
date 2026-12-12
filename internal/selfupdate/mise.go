@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // miseLimit is how long one call of mise may take. `mise outdated` asks the network for the latest versions.
@@ -24,13 +26,16 @@ type MiseAdvice struct {
 	Version string
 	// Otherwise is the command for an install that no mise config names, where mise could not be asked.
 	Otherwise string
+	// Held says that mise answered that it has nothing newer to install there: no newer release, or one that its
+	// minimum_release_age still holds back. The warnings then say nothing, and a refusal still names Command.
+	Held bool
 }
 
-// HeldBack says that mise has nothing to install, for an advice with no Command. mise names no reason, so this does
-// not promise one.
+// HeldBack says that mise has nothing to install, for an advice that is Held. mise names no reason, so this does not
+// promise one.
 const HeldBack = "mise has no newer loupe to install yet; its minimum_release_age may still hold the release back"
 
-// Say is the advice as words that follow "run" or "Ask the human to run", for an advice with a Command.
+// Say is the advice as words that follow "run" or "Ask the human to run".
 func (a MiseAdvice) Say() string {
 	s := a.Command
 	var which []string
@@ -63,24 +68,68 @@ type lsEntry struct {
 	} `json:"source"`
 }
 
-// outdatedEntry is one tool that `mise outdated --json` lists. Bump is the release that `mise upgrade --bump` would
-// install.
+// outdatedEntry is one tool that `mise outdated --json` lists. Latest is the release that `mise upgrade --bump` would
+// install. Bump is the request that it writes into the config, at the config's precision, such as 0.22 for 0.22.0, and
+// null for a request of latest.
 type outdatedEntry struct {
 	Bump   string `json:"bump"`
+	Latest string `json:"latest"`
 	Source struct {
 		Path string `json:"path"`
 	} `json:"source"`
 }
 
-// uncheckedLine is how mise says, on stderr, that it could not look a tool up. It still prints {} and exits 0, which
-// would read as nothing to install.
-const uncheckedLine = "Could not check "
+// uncheckedLines are how mise says, on stderr, that it could not look a tool up, as its versions say it. It still
+// prints {} and exits 0, which would read as nothing to install.
+var uncheckedLines = []string{"Could not check ", "Error getting latest version"}
+
+// unchecked reports whether mise said on stderr that it could not look a tool up.
+func unchecked(stderr []byte) bool {
+	for _, line := range uncheckedLines {
+		if strings.Contains(string(stderr), line) {
+			return true
+		}
+	}
+	return false
+}
+
+// plainPath is what a directory must look like to go into a command that a person runs: an absolute path with no
+// character that a shell reads.
+var plainPath = regexp.MustCompile(`^/[A-Za-z0-9@:/._+-]*$`)
+
+// miseView is one place that AskMise asks mise from: dir, and whether only the global config counts there. upgrade
+// is the command that upgrades loupe in the config that mise finds there, up to the name.
+type miseView struct {
+	dir     string
+	global  bool
+	upgrade string
+}
+
+// miseViews are the places that AskMise asks mise from, in turn. First home, where only the global config counts: a
+// global loupe run by its path inside a project that pins loupe is the global config's. Then dir, the working
+// directory, where a project's config counts too, and from below home its own mise.toml as well. Last home again,
+// where its own mise.toml counts, for a working directory outside it, with mise's -C so that the command acts there
+// wherever it runs.
+func miseViews(home, dir string) []miseView {
+	var views []miseView
+	if home != "" {
+		views = append(views, miseView{dir: home, global: true, upgrade: "mise upgrade --global --bump "})
+	}
+	views = append(views, miseView{dir: dir, upgrade: "mise upgrade --bump "})
+	if !plainPath.MatchString(home) || dir == "" {
+		return views
+	}
+	if rel, err := filepath.Rel(home, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return views
+	}
+	return append(views, miseView{dir: home, upgrade: "mise -C " + home + " upgrade --bump "})
+}
 
 // AskMise asks mise which of its configs asks for the mise install of loupe that u names, and what upgrading it
-// there would install, as mise's guide for tools that update themselves says. It looks first as from home, where only
-// the global config counts, then as from dir, the working directory, where a project's config counts too: a global
-// loupe run by its path inside a project that pins loupe is the global config's. It returns false where mise cannot
-// be asked or could not look loupe up, and the caller guesses. A nil run means Exec. ctx bounds every call.
+// there would install, as mise's guide for tools that update themselves says, from each of miseViews in turn. Where
+// mise names the config and then cannot say whether it has a newer release, the command for that config stands, with
+// no release. It returns false where mise cannot be asked at all, and the caller guesses. A nil run means Exec. ctx
+// bounds every call.
 func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) (MiseAdvice, bool) {
 	if run == nil {
 		run = Exec
@@ -92,22 +141,16 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 		callCtx, cancel := context.WithTimeout(ctx, miseLimit)
 		defer cancel()
 		ran := run(callCtx, "mise", args...)
-		return ran.Stdout, ran.Err == nil && ran.Status == 0 && !strings.Contains(string(ran.Stderr), uncheckedLine)
+		return ran.Stdout, ran.Err == nil && ran.Status == 0 && !unchecked(ran.Stderr)
 	}
-	views := []struct {
-		dir    string
-		global bool
-	}{{home, true}, {dir, false}}
-	for _, v := range views {
-		if v.global && home == "" {
-			continue
+	for _, v := range miseViews(home, dir) {
+		ls := []string{"ls", "--json", u.Tool}
+		if v.global {
+			ls = []string{"ls", "--global", "--json", u.Tool}
 		}
-		out, ok := call(v.dir, "ls", "--json", u.Tool)
-		if !ok {
-			return MiseAdvice{}, false
-		}
+		out, ok := call(v.dir, ls...)
 		var entries []lsEntry
-		if json.Unmarshal(out, &entries) != nil {
+		if !ok || json.Unmarshal(out, &entries) != nil {
 			return MiseAdvice{}, false
 		}
 		config := ""
@@ -123,32 +166,35 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 		if config == "" {
 			continue
 		}
+		advice := MiseAdvice{Command: v.upgrade + u.Tool}
+		// The config's path goes into a line that a person or an agent reads, so one with a control character is left
+		// out.
+		if !v.global && strings.IndexFunc(config, unicode.IsControl) < 0 {
+			advice.Config = config
+		}
 		args := []string{"outdated", "--bump", "--json"}
 		if v.global {
 			args = append(args, "--global")
 		}
 		out, ok = call(v.dir, append(args, u.Tool)...)
-		if !ok {
-			return MiseAdvice{}, false
-		}
 		var outdated map[string]outdatedEntry
-		if json.Unmarshal(out, &outdated) != nil {
-			return MiseAdvice{}, false
+		if !ok || json.Unmarshal(out, &outdated) != nil {
+			return advice, true
 		}
+		advice.Held = true
 		for _, o := range outdated {
 			if o.Source.Path != config {
 				continue
 			}
-			version := ""
-			if toolName.MatchString(o.Bump) {
-				version = o.Bump
+			advice.Held = false
+			for _, version := range []string{o.Latest, o.Bump} {
+				if toolName.MatchString(version) {
+					advice.Version = version
+					break
+				}
 			}
-			if v.global {
-				return MiseAdvice{Command: "mise upgrade --global --bump " + u.Tool, Version: version}, true
-			}
-			return MiseAdvice{Command: "mise upgrade --bump " + u.Tool, Config: config, Version: version}, true
 		}
-		return MiseAdvice{}, true
+		return advice, true
 	}
 	return MiseAdvice{Command: "mise use -g " + u.Backend + "@latest"}, true
 }

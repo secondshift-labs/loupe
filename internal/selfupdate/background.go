@@ -52,7 +52,9 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 	if err != nil {
 		return lines
 	}
-	if !e.cache(func(c *updatecheck.Cache) { c.Latest = latest }) {
+	// mise's answer from an earlier look goes in the same write as the new release, so that a look cut short never
+	// pairs the two.
+	if !e.cache(func(c *updatecheck.Cache) { c.Latest, c.Mise = latest, nil }) {
 		return lines
 	}
 	if updatecheck.Available(e.Version, latest) == "" {
@@ -77,7 +79,7 @@ func (e Env) rememberMise(ctx context.Context) {
 	var u *Unsupported
 	if errors.As(err, &u) && u.Reason == "mise" && u.Tool != OldMiseTool {
 		if a, ok := AskMise(ctx, e.Run, e.getenv("HOME"), e.Dir, u); ok {
-			answer = &updatecheck.MiseAnswer{Path: u.Path, Dir: e.Dir, Command: a.Command, Config: a.Config, Version: a.Version}
+			answer = &updatecheck.MiseAnswer{Path: u.Path, Dir: e.Dir, Command: a.Command, Config: a.Config, Version: a.Version, Held: a.Held}
 		}
 	}
 	e.cache(func(c *updatecheck.Cache) { c.Mise = answer })

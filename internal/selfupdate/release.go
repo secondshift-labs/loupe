@@ -203,6 +203,9 @@ func miseMarker(path string) (name, backend string, found int) {
 			switch namesLoupe(backend) {
 			case "old":
 				return OldMiseTool, OldMiseTool, loupeMarker
+			case "none":
+				// No backend to read: the marker says nothing, and a marker above it may.
+				continue
 			case "":
 				return "", "", otherMarker
 			}
@@ -222,15 +225,15 @@ func miseMarker(path string) (name, backend string, found int) {
 }
 
 // namesLoupe says which of loupe's repositories a backend of mise's, such as github:secondshift-labs/loupe, aqua:… or
-// ubi:…[exe=loupe], names: "new", "old", or no text for another. GitHub reads a repository's name in any case.
+// ubi:…[exe=loupe], names: "new", "old", "none" for a backend that names no repository, or no text for another.
+// GitHub reads a repository's name in any case.
 func namesLoupe(backend string) string {
-	_, repo, ok := strings.Cut(backend, ":")
-	if !ok {
-		return ""
-	}
+	_, repo, _ := strings.Cut(backend, ":")
 	repo, _, _ = strings.Cut(repo, "[")
 	repo, _, _ = strings.Cut(repo, "@")
 	switch repo = strings.TrimSpace(repo); {
+	case repo == "":
+		return "none"
 	case strings.EqualFold(repo, "secondshift-labs/loupe"):
 		return "new"
 	case strings.EqualFold(repo, "eriksaulnier/loupe"):
@@ -251,10 +254,7 @@ func readMarker(path string) ([]byte, bool) {
 		return nil, false
 	}
 	data, err := io.ReadAll(io.LimitReader(f, markerMax))
-	if err != nil {
-		return nil, false
-	}
-	return data, true
+	return data, err == nil
 }
 
 // markerValue reads one string of mise's marker, which mise writes as key = "value" lines.
@@ -288,13 +288,14 @@ func Locate(executable func() (string, error)) (string, error) {
 	// does not manage. mise's marker in the tool's directory says so wherever MISE_DATA_DIR or MISE_INSTALLS_DIR puts
 	// it and in any layout, and names loupe as mise's config does, an alias too. Without a marker, the paths below
 	// count: MISE_DATA_DIR moves the root, so the tool's own directory name is checked too.
-	// Another tool's marker makes the binary that tool's business, whatever its path says.
+	// Another tool's marker says that the install is not loupe's, and still not loupe's to write: a binary under mise's
+	// installs stays refused by its path.
 	name, backend, found := miseMarker(path)
 	if found == loupeMarker {
 		return "", &Unsupported{Reason: "mise", Path: path, Dir: filepath.Dir(path), Tool: name, Backend: backend, msg: fmt.Sprintf("loupe at %s was installed by mise", path)}
 	}
 	oldTool := strings.Contains(path, "-eriksaulnier-loupe/")
-	if found == noMarker && (strings.Contains(path, "/mise/installs/") || strings.Contains(path, "-secondshift-labs-loupe/") || oldTool) {
+	if strings.Contains(path, "/mise/installs/") || strings.Contains(path, "-secondshift-labs-loupe/") || oldTool {
 		tool := MiseTool
 		if oldTool {
 			tool = OldMiseTool

@@ -173,7 +173,8 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 			}
 			return nil
 		}
-		c, err := capturePR(ctx, deps, captureRequest{url: url, carry: true, repo: target.ClonePath, from: target.Round, head: head,
+		// A closed pull request still takes a review from the window, as spec 039 allows, so it takes the carry too.
+		c, err := capturePR(ctx, deps, captureRequest{url: url, carry: true, allowClosed: true, repo: target.ClonePath, from: target.Round, head: head,
 			sessionOpen: h.probe, staged: hold})
 		if err != nil {
 			if session != nil {
@@ -183,8 +184,9 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 			case h.probeErr != nil:
 				// Not a refusal and not a cancel, so review ends rather than going on without the session handoff sees.
 				return tui.Carried{}, fmt.Errorf("the review session on %s may be lost: %w", h.dir, h.probeErr)
-			// A read of GitHub that the cancel cut short comes back as a refusal, which names no write that failed.
-			case errors.Is(err, context.Canceled) || ctx.Err() != nil && isRefusal(err):
+			// A read of GitHub that the cancel cut short comes back as a github or previous-unreadable refusal. Any
+			// other refusal, such as review-open, did not come from the cancel and keeps its fix.
+			case errors.Is(err, context.Canceled) || ctx.Err() != nil && cutShort(err):
 				// Only a failure the cancel caused reads as one, so a write that failed on its own keeps its error. A
 				// cancel that came after the round was renamed into place, as its directory synced, changed things.
 				root, rootErr := run.DataRoot(deps.Getenv)
@@ -231,9 +233,9 @@ func sameDir(a, b string) (bool, error) {
 	return os.SameFile(ai, bi), nil
 }
 
-func isRefusal(err error) bool {
-	_, ok := refusal.As(err)
-	return ok
+func cutShort(err error) bool {
+	r, ok := refusal.As(err)
+	return ok && (r.Code == refusal.GitHub || r.Code == refusal.PreviousUnreadable)
 }
 
 // windowFix makes a fix that runs capture work from the shell: the human quits review first, since a carry refuses

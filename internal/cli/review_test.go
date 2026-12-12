@@ -571,3 +571,15 @@ func TestHeldRoundProbeTakesTheSameDirectoryInAnyCase(t *testing.T) {
 		t.Error("probe of another directory succeeded")
 	}
 }
+
+// After a cancel, only the refusals a cut-short read gives read as the cancel; any other keeps its fix.
+func TestCutShortKnowsTheRefusalsACancelGives(t *testing.T) {
+	for code, want := range map[refusal.Code]bool{refusal.GitHub: true, refusal.PreviousUnreadable: true, refusal.ReviewOpen: false, refusal.PR: false} {
+		if got := cutShort(refusal.New(code, "m", "f")); got != want {
+			t.Errorf("cutShort(%s) = %v; want %v", code, got, want)
+		}
+	}
+	if cutShort(errors.New("disk full")) {
+		t.Error("cutShort took a write failure for a cut-short read")
+	}
+}

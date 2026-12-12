@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -517,5 +518,92 @@ func TestDetach(t *testing.T) {
 	}
 	if err := Detach("/bin/sh", nil, dir, filepath.Join(dir, "missing", "update.log")); err == nil {
 		t.Error("started a command whose log cannot be opened")
+	}
+}
+
+// For a loupe that mise installed, the lookup asks mise what installs the release, within the lookup's own deadline,
+// and keeps the answer with the binary and the directory that it holds for.
+func TestAfterCommandKeepsWhatMiseAnswers(t *testing.T) {
+	f, _, a := background(t)
+	tool := filepath.Join(t.TempDir(), "tools", "loupe")
+	path := filepath.Join(tool, "0.21.0", "loupe")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, standIn("0.21.0", 0), 0o755)
+	writeFile(t, filepath.Join(tool, ".mise.backend.toml"), "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n", 0o644)
+	f.env.Executable = func() (string, error) { return path, nil }
+	f.env.Dir = "/work/project"
+	getenv := f.env.getenv
+	f.env.Getenv = func(name string) string {
+		if name == "HOME" {
+			return "/home/u"
+		}
+		return getenv(name)
+	}
+	install, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := f.env.Run
+	f.env.Run = func(ctx context.Context, name string, args ...string) Ran {
+		if filepath.Base(name) != "mise" {
+			return run(ctx, name, args...)
+		}
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > updatecheck.LookupTimeout {
+			t.Errorf("mise %q ran past the lookup's deadline", args)
+		}
+		switch {
+		case strings.Contains(strings.Join(args, " "), " ls ") && slices.Contains(args, "/home/u"):
+			return Ran{Stdout: []byte(`[]`)}
+		case strings.Contains(strings.Join(args, " "), " ls "):
+			return Ran{Stdout: []byte(`[{"version":"0.21.0","install_path":"` + install + `","source":{"path":"/work/project/mise.toml"}}]`)}
+		case strings.Contains(strings.Join(args, " "), " outdated "):
+			return Ran{Stdout: []byte(`{"loupe":{"bump":"0.21.5","source":{"path":"/work/project/mise.toml"}}}`)}
+		}
+		return Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
+	}
+	f.after(a)
+	want := updatecheck.MiseAnswer{Path: path, Dir: "/work/project", Home: "/home/u", Command: "mise upgrade --bump loupe", Config: "/work/project/mise.toml", Version: "0.21.5"}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		want.Path = resolved
+	}
+	if got := updatecheck.Read(updatecheck.CachePath(f.env.Root)).Mise; got == nil || *got != want {
+		t.Errorf("kept %+v, want %+v", got, want)
+	}
+}
+
+// The claim of a lookup drops mise's answer from an earlier look, so a lookup that fails leaves the warnings to the
+// guess, and never to a hold from a day before.
+func TestAFailedLookupDropsAnEarlierMiseAnswer(t *testing.T) {
+	f := newFixture(t, "0.21.0")
+	stale := &updatecheck.MiseAnswer{Path: f.target, Command: "mise upgrade --bump loupe", Held: true}
+	if err := os.MkdirAll(f.env.Root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := updatecheck.Write(updatecheck.CachePath(f.env.Root), updatecheck.Cache{Latest: "0.22.0", Mise: stale}); err != nil {
+		t.Fatal(err)
+	}
+	f.after(After{Auto: true, Tell: true})
+	if c := updatecheck.Read(updatecheck.CachePath(f.env.Root)); c.CheckedAt.IsZero() || c.Mise != nil {
+		t.Errorf("cache = %+v, mise %+v; want the claimed lookup and no answer", c, c.Mise)
+	}
+}
+
+// The lookup drops mise's answer from an earlier look in the same write that records the release, so a look that
+// stops before mise answers never pairs a new release with an old answer.
+func TestAfterCommandDropsAnEarlierMiseAnswer(t *testing.T) {
+	f := newFixture(t, "0.22.0")
+	f.rel.publish(t, "0.22.0", standIn("0.22.0", 0))
+	stale := &updatecheck.MiseAnswer{Path: f.target, Command: "mise upgrade --bump loupe", Held: true}
+	if err := os.MkdirAll(f.env.Root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := updatecheck.Write(updatecheck.CachePath(f.env.Root), updatecheck.Cache{Latest: "0.21.0", Mise: stale}); err != nil {
+		t.Fatal(err)
+	}
+	f.after(After{Auto: true, Tell: true})
+	if c := updatecheck.Read(updatecheck.CachePath(f.env.Root)); c.Latest != "0.22.0" || c.Mise != nil {
+		t.Errorf("cache = %+v, mise %+v; want the new release and no answer", c, c.Mise)
 	}
 }

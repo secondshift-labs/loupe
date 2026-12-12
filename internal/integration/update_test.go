@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/secondshift-labs/loupe/internal/selfupdate"
 	"github.com/secondshift-labs/loupe/internal/updatecheck"
 )
 
@@ -65,6 +67,103 @@ func decodeResult(t *testing.T, stdout string) map[string]any {
 		t.Fatalf("decode %q: %v", stdout, err)
 	}
 	return result
+}
+
+// A loupe that mise installed never updates itself, so the warning names mise's command.
+func TestCaptureWarnsAMiseInstallWithMisesCommand(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.Version = "0.19.0"
+	h.GH.SetLatestRelease("v0.20.0")
+	h.Executable = filepath.Join(t.TempDir(), "mise", "installs", "github-secondshift-labs-loupe", "0.19.0", "loupe")
+	if err := os.MkdirAll(filepath.Dir(h.Executable), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.Executable, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, stderr, exit := h.Run("list", "--json"); exit != 0 || stderr != "" {
+		t.Fatalf("list: exit %d, stderr %q", exit, stderr)
+	}
+	_, stderr, exit := h.Run("capture", prURL(), "--json")
+	if exit != 0 {
+		t.Fatalf("exit %d: %s", exit, stderr)
+	}
+	if want := "warning: loupe 0.20.0 is available, you have 0.19.0. Ask the human to run mise upgrade --bump github:secondshift-labs/loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe\n"; stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+}
+
+// The look after a command asks mise, for a loupe that mise installed, what installs the release, and capture warns
+// with that answer without the network. Where mise holds the release back, capture says nothing of it.
+func TestCaptureWarnsAMiseInstallWithWhatMiseAnswered(t *testing.T) {
+	t.Parallel()
+	// elsewhere makes the look run from another directory than capture, whose answer capture does not take.
+	for name, c := range map[string]struct {
+		outdated, want string
+		elsewhere      bool
+	}{
+		"a release to install":            {`{"loupe":{"bump":"0.20.0","source":{"path":"/home/u/.config/mise/config.toml"}}}`, "warning: loupe 0.20.0 is available, you have 0.19.0. Ask the human to run mise upgrade --global --bump loupe, which installs 0.20.0\n", false},
+		"a release mise holds back":       {`{}`, "", false},
+		"an answer for another directory": {`{"loupe":{"source":{"path":"/home/u/.config/mise/config.toml"}}}`, "warning: loupe 0.20.0 is available, you have 0.19.0. Ask the human to run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.Version = "0.19.0"
+			h.GH.SetLatestRelease("v0.20.0")
+			tool := filepath.Join(t.TempDir(), "installs", "loupe")
+			install := filepath.Join(tool, "0.19.0")
+			if err := os.MkdirAll(install, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tool, ".mise.backend.toml"), []byte("short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			h.Executable = filepath.Join(install, "loupe")
+			if err := os.WriteFile(h.Executable, nil, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := filepath.EvalSymlinks(install)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.Env = map[string]string{"HOME": "/home/u"}
+			h.Mise = func(args []string) selfupdate.Ran {
+				switch {
+				case slices.Contains(args, "ls"):
+					return selfupdate.Ran{Stdout: []byte(`[{"version":"0.19.0","install_path":"` + resolved + `","source":{"path":"/home/u/.config/mise/config.toml"}}]`)}
+				case slices.Contains(args, "outdated"):
+					return selfupdate.Ran{Stdout: []byte(c.outdated)}
+				}
+				return selfupdate.Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
+			}
+
+			workDir := h.WorkDir
+			if c.elsewhere {
+				h.WorkDir = t.TempDir()
+			}
+			if _, stderr, exit := h.Run("list", "--json"); exit != 0 || stderr != "" {
+				t.Fatalf("list: exit %d, stderr %q", exit, stderr)
+			}
+			h.WorkDir = workDir
+			stdout, stderr, exit := h.Run("capture", prURL(), "--json")
+			if exit != 0 {
+				t.Fatalf("exit %d: %s", exit, stderr)
+			}
+			if stderr != c.want {
+				t.Errorf("stderr = %q, want %q", stderr, c.want)
+			}
+			wantWarnings := 0
+			if c.want != "" {
+				wantWarnings = 1
+			}
+			if warnings, _ := decodeResult(t, stdout)["warnings"].([]any); len(warnings) != wantWarnings {
+				t.Errorf("warnings = %v", warnings)
+			}
+		})
+	}
 }
 
 // The lookup runs after a command's own output, so the capture that follows it is the one that warns.

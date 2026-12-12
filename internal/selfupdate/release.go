@@ -15,8 +15,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -153,12 +156,152 @@ type Unsupported struct {
 	Reason string
 	// Path is the running binary, resolved, and Dir the directory that holds it.
 	Path, Dir string
-	// Tool is mise's name for the install, for the reason mise.
-	Tool string
-	msg  string
+	// Tool is mise's name for the install, for the reason mise, and Backend its backend, which `mise use` takes.
+	Tool, Backend string
+	msg           string
 }
 
 func (u *Unsupported) Error() string { return u.msg }
+
+// miseMarkers are the files that mise writes into the directory of each tool it installs, with the key that holds
+// the name mise's config gives the tool, an alias too, and the key that holds its backend: .mise.backend.toml in the
+// tool's directory of the default layout, and .mise-install.toml in each install's directory of the identity layout.
+// mise's guide for tools that update themselves names both.
+var miseMarkers = []struct{ file, name, backend string }{
+	{".mise.backend.toml", "short", "full"},
+	{".mise-install.toml", "requested_as", "backend"},
+}
+
+// markerMax is the most of a marker that miseMarker reads. mise writes a few lines.
+const markerMax = 64 << 10
+
+// toolName is what a name from a marker must look like to go into a command that a person runs, so that a marker
+// which somebody else wrote puts no shell syntax in it.
+var toolName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@:/._+-]*$`)
+
+// The marker that miseMarker found above a binary.
+const (
+	noMarker = iota
+	// loupeMarker: a marker of loupe's own install, of either repository.
+	loupeMarker
+	// otherMarker: a marker of another tool's install, in which somebody put loupe.
+	otherMarker
+)
+
+// miseMarker looks for one of mise's markers in each directory above the binary at path, up to the root, as mise's
+// guide says. The first marker found decides. It is loupe's when its backend names loupe's repository, the old one
+// too, and no other. It returns mise's name for the install and its backend: OldMiseTool for an install of the old
+// repository, which needs two commands to move, and otherwise the name and the backend that the marker records, or
+// MiseTool where either is missing or holds more than a tool's name can.
+func miseMarker(path string) (name, backend string, found int) {
+	var owner uint32
+	if info, err := os.Stat(path); err == nil {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			owner = st.Uid
+		}
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		for _, m := range miseMarkers {
+			data, ok := readMarker(filepath.Join(dir, m.file), owner)
+			if !ok {
+				continue
+			}
+			backend := markerValue(data, m.backend)
+			switch namesLoupe(backend) {
+			case "old":
+				return OldMiseTool, OldMiseTool, loupeMarker
+			case "none":
+				// No backend to read: the marker says nothing, and a marker above it may.
+				continue
+			case "":
+				return "", "", otherMarker
+			}
+			name, kept := MiseTool, MiseTool
+			if n := markerValue(data, m.name); toolName.MatchString(n) {
+				name = n
+			}
+			if toolName.MatchString(backend) {
+				kept = backend
+			}
+			return name, kept, loupeMarker
+		}
+		if filepath.Dir(dir) == dir {
+			return "", "", noMarker
+		}
+	}
+}
+
+// backendKinds are the kinds of backend that mise has, the part of a backend before its colon. A marker of any other
+// kind identifies no tool.
+var backendKinds = map[string]bool{
+	"aqua": true, "asdf": true, "cargo": true, "conda": true, "core": true, "dotnet": true, "forgejo": true,
+	"gem": true, "github": true, "gitlab": true, "go": true, "http": true, "npm": true, "pipx": true, "s3": true,
+	"spm": true, "ubi": true, "vfox": true,
+}
+
+// repoBackends are mise's backends whose tool is a repository, and repoPath is what such a tool looks like:
+// owner/name, or more parts, as for a GitLab subgroup or an aqua package.
+var (
+	repoBackends = map[string]bool{"github": true, "gitlab": true, "forgejo": true, "aqua": true, "ubi": true}
+	repoPath     = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
+)
+
+// namesLoupe says which of loupe's repositories a backend of mise's, such as github:secondshift-labs/loupe, aqua:… or
+// ubi:…[exe=loupe], names: "new", "old", "none" for a backend that identifies no tool, or no text for another tool.
+// A backend identifies no tool where it has none, a kind that is none of mise's backends, or a repository backend
+// with no owner/name. GitHub reads a repository's name in any case.
+func namesLoupe(backend string) string {
+	kind, repo, _ := strings.Cut(strings.TrimSpace(backend), ":")
+	repo, _, _ = strings.Cut(repo, "[")
+	repo, _, _ = strings.Cut(repo, "@")
+	repo = strings.TrimSpace(repo)
+	switch {
+	case !backendKinds[kind], repoBackends[kind] && !repoPath.MatchString(repo), !toolName.MatchString(repo):
+		return "none"
+	case strings.EqualFold(repo, "secondshift-labs/loupe"):
+		return "new"
+	case strings.EqualFold(repo, "eriksaulnier/loupe"):
+		return "old"
+	}
+	return ""
+}
+
+// readMarker reads a marker that is a regular file, up to markerMax. It opens the file without blocking, so that a
+// pipe or a device in a marker's place cannot hold the command that looked, and without following a link, whose target's
+// owner says nothing of who put the link there. Only a marker that owner, the binary's
+// owner, or root owns is read: mise writes it as the user that installs the binary, and another user who can write
+// a shared directory above the binary could otherwise stop loupe from updating it.
+func readMarker(path string, owner uint32) ([]byte, bool) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0) //nolint:gosec // G304: a fixed name in the binary's own directories.
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || (st.Uid != owner && st.Uid != 0) || info.Mode().Perm()&0o022 != 0 {
+		// A marker that a group or anybody else can write can be changed by somebody who could not write the binary.
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, markerMax))
+	return data, err == nil
+}
+
+// markerValue reads one string of mise's marker, which mise writes as key = "value" lines.
+func markerValue(data []byte, key string) string {
+	for line := range strings.Lines(string(data)) {
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != key {
+			continue
+		}
+		if s, err := strconv.Unquote(strings.TrimSpace(v)); err == nil {
+			return s
+		}
+	}
+	return ""
+}
 
 // Locate returns the path of the binary that runs, through any symlink, so that an update replaces that file. It
 // refuses one that the install script would not replace with an *Unsupported. A nil executable means os.Executable.
@@ -174,14 +317,22 @@ func Locate(executable func() (string, error)) (string, error) {
 		return "", fmt.Errorf("resolve the running loupe: %w", err)
 	}
 	// mise keeps each version in its own directory and links the active one, so the script would act on a copy mise
-	// does not manage. MISE_DATA_DIR moves the root, so the tool's own directory name is checked too.
+	// does not manage. mise's marker in the tool's directory says so wherever MISE_DATA_DIR or MISE_INSTALLS_DIR puts
+	// it and in any layout, and names loupe as mise's config does, an alias too. Without a marker, the paths below
+	// count: MISE_DATA_DIR moves the root, so the tool's own directory name is checked too.
+	// Another tool's marker says that the install is not loupe's, and still not loupe's to write: a binary under mise's
+	// installs stays refused by its path.
+	name, backend, found := miseMarker(path)
+	if found == loupeMarker {
+		return "", &Unsupported{Reason: "mise", Path: path, Dir: filepath.Dir(path), Tool: name, Backend: backend, msg: fmt.Sprintf("loupe at %s was installed by mise", path)}
+	}
 	oldTool := strings.Contains(path, "-eriksaulnier-loupe/")
 	if strings.Contains(path, "/mise/installs/") || strings.Contains(path, "-secondshift-labs-loupe/") || oldTool {
 		tool := MiseTool
 		if oldTool {
 			tool = OldMiseTool
 		}
-		return "", &Unsupported{Reason: "mise", Path: path, Dir: filepath.Dir(path), Tool: tool, msg: fmt.Sprintf("loupe at %s was installed by mise", path)}
+		return "", &Unsupported{Reason: "mise", Path: path, Dir: filepath.Dir(path), Tool: tool, Backend: tool, msg: fmt.Sprintf("loupe at %s was installed by mise", path)}
 	}
 	// The script replaces and removes <dir>/loupe, so a binary under any other name would stay as it is.
 	if filepath.Base(path) != "loupe" {

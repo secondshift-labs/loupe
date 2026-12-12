@@ -15,7 +15,6 @@ import (
 	"github.com/secondshift-labs/loupe/internal/markdown"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
-	"github.com/secondshift-labs/loupe/internal/updatecheck"
 )
 
 const (
@@ -148,9 +147,11 @@ func runLocalCapture(cmd *cobra.Command, deps Deps, form string) error {
 	}
 	var warnings []string
 	if available := cachedUpdate(deps, root); available != "" {
-		warnings = append(warnings, WarnUpdateAvailable)
-		es := deps.errStyle()
-		_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
+		if run, ok := cachedAdvice(deps, root); ok {
+			warnings = append(warnings, WarnUpdateAvailable)
+			es := deps.errStyle()
+			_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, run)
+		}
 	}
 	next := []string{
 		fmt.Sprintf("loupe add --run %s --from <file> --json", ref),

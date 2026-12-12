@@ -76,11 +76,13 @@ func runSelfUpdate(cmd *cobra.Command, deps Deps) error {
 		return runUpdateCheck(cmd, deps, current)
 	}
 	dir, err := installDir(deps, installFixes{
-		mise: func(tool string) string {
-			if tool == selfupdate.OldMiseTool {
+		mise: func(u *selfupdate.Unsupported) string {
+			if u.Tool == selfupdate.OldMiseTool {
 				return "mise unuse -g " + selfupdate.OldMiseTool + ", then mise use -g " + selfupdate.MiseTool + "@latest"
 			}
-			return "mise use -g " + selfupdate.MiseTool + "@latest"
+			// A refusal names a command, also where mise has nothing to install: loupe may be current already.
+			run, _ := liveAdvice(ctx, deps, u)
+			return run
 		},
 		notWritable: func(dir string) string {
 			return "run it as a user who can write " + dir + ", or reinstall with " + curlInstall + " into a directory you own"
@@ -196,6 +198,68 @@ func setUpPlugins(ctx context.Context, deps Deps, done selfupdate.Done, dir stri
 	return selfupdate.RunScript(ctx, script, done.To, "loupe update", deps.Stderr, append(vars, "LOUPE_ARCHIVE=")...)
 }
 
+// home is the human's home directory, from which mise reads only its global config.
+func (d Deps) home() string {
+	return d.Getenv("HOME")
+}
+
+// miseInstall returns the refusal that says mise installed the running loupe under the new repository's name, or nil.
+// An install of the old repository needs two commands, which update's refusal names, and mise is not asked about it.
+func miseInstall(deps Deps) *selfupdate.Unsupported {
+	_, err := selfupdate.Locate(deps.Executable)
+	var u *selfupdate.Unsupported
+	if errors.As(err, &u) && u.Reason == "mise" && u.Tool != selfupdate.OldMiseTool {
+		return u
+	}
+	return nil
+}
+
+// cachedAdvice is what the human runs to install the latest release over the running loupe, for the warnings of
+// capture and review, which use no network: `loupe update`, or for a loupe that mise installed, which update refuses
+// and which therefore never updates itself, what mise answered at the last look, or a guess where it did not. It is
+// false where nothing should be said: mise answered that it has nothing to install, as for a release that its
+// minimum_release_age still holds back (specs/062-auto-update).
+func cachedAdvice(deps Deps, root string) (string, bool) {
+	u := miseInstall(deps)
+	if u == nil {
+		return updatecheck.Command, true
+	}
+	// A session's MISE_<NAME>_VERSION takes the place of every config in mise's answers, and an answer that mise
+	// gave before it was set no longer holds.
+	if selfupdate.Overridden(deps.Getenv, u.Tool) {
+		return selfupdate.Guess(u).Say(), true
+	}
+	// An answer holds for a day at most. capture and review make no lookup of their own, and mise can make a release
+	// that it held back eligible meanwhile.
+	c := updatecheck.Read(updatecheck.CachePath(root))
+	// A claim from the future, as after the clock was set back, is no fresher than one from a day before.
+	age := deps.Now().Sub(c.CheckedAt)
+	fresh := age >= 0 && age < updatecheck.CheckInterval
+	if m := c.Mise; m != nil && fresh && m.Path == u.Path && m.Dir == deps.WorkDir && m.Home == deps.home() {
+		if m.Held {
+			return "", false
+		}
+		return selfupdate.MiseAdvice{Command: m.Command, Config: m.Config, Version: m.Version}.Say(), true
+	}
+	return selfupdate.Guess(u).Say(), true
+}
+
+// liveAdvice is what the human runs to install the latest release over the running loupe, for a command that may use
+// the network: `loupe update`, or for a loupe that mise installed, what mise answers now, or a guess where it cannot.
+// held says that mise has nothing to install, which selfupdate.HeldBack says.
+func liveAdvice(ctx context.Context, deps Deps, u *selfupdate.Unsupported) (run string, held bool) {
+	if u == nil {
+		return updatecheck.Command, false
+	}
+	if selfupdate.Overridden(deps.Getenv, u.Tool) {
+		return selfupdate.Guess(u).Say(), false
+	}
+	if a, ok := selfupdate.AskMise(ctx, deps.UpdateRun, deps.home(), deps.WorkDir, u); ok {
+		return a.Say(), a.Held
+	}
+	return selfupdate.Guess(u).Say(), false
+}
+
 // runUpdateCheck says whether a newer release exists, from the same lookup that update makes.
 func runUpdateCheck(cmd *cobra.Command, deps Deps, current string) error {
 	latest, err := selfupdate.Latest(cmd.Context(), deps.releases())
@@ -207,7 +271,12 @@ func runUpdateCheck(cmd *cobra.Command, deps Deps, current string) error {
 		return writeSuccess(deps.Stdout, commandName(cmd), invocation{}, nil, map[string]any{"from": current, "latest": latest, "newer": newer})
 	}
 	if newer {
-		_, err = fmt.Fprintf(deps.Stdout, "loupe %s is out, and this is %s: run loupe update\n", latest, current)
+		run, held := liveAdvice(cmd.Context(), deps, miseInstall(deps))
+		if held {
+			_, err = fmt.Fprintf(deps.Stdout, "loupe %s is out, and this is %s: %s\n", latest, current, selfupdate.HeldBack)
+			return err
+		}
+		_, err = fmt.Fprintf(deps.Stdout, "loupe %s is out, and this is %s: run %s\n", latest, current, run)
 		return err
 	}
 	_, err = fmt.Fprintf(deps.Stdout, "loupe %s is the latest release, and this is %s\n", latest, current)
@@ -217,7 +286,7 @@ func runUpdateCheck(cmd *cobra.Command, deps Deps, current string) error {
 // updateEnv is what an update needs from this process.
 func (d Deps) updateEnv(root string) selfupdate.Env {
 	return selfupdate.Env{Root: root, Version: d.loupeVersion(), Releases: d.releases(), GOOS: d.GOOS, Executable: d.Executable,
-		Run: d.UpdateRun, Getenv: d.Getenv, Out: d.Stderr, Now: d.Now}
+		Run: d.UpdateRun, Getenv: d.Getenv, Out: d.Stderr, Now: d.Now, Dir: d.WorkDir}
 }
 
 func (d Deps) releases() string {
@@ -265,8 +334,8 @@ func runUninstall(cmd *cobra.Command, deps Deps) error {
 		return r
 	}
 	dir, err := installDir(deps, installFixes{
-		mise: func(tool string) string {
-			return "mise unuse -g " + tool + ", then remove the plugins as " + pluginRemoval + " shows"
+		mise: func(u *selfupdate.Unsupported) string {
+			return selfupdate.MiseUnuse(cmd.Context(), deps.UpdateRun, deps.Getenv, deps.home(), deps.WorkDir, u) + ", then remove the plugins as " + pluginRemoval + " shows"
 		},
 		notWritable: func(dir string) string {
 			return "remove " + filepath.Join(dir, "loupe") + " as a user who can write " + dir + ", then the plugins as " + pluginRemoval + " shows"
@@ -332,7 +401,7 @@ func removeDangling(deps Deps, link string) {
 
 // installFixes are the fixes each command gives for an install it cannot act on.
 type installFixes struct {
-	mise        func(tool string) string
+	mise        func(u *selfupdate.Unsupported) string
 	notWritable func(dir string) string
 	renamed     func(path string) string
 }
@@ -345,7 +414,7 @@ func installDir(deps Deps, fixes installFixes) (string, error) {
 		fix := ""
 		switch unsupported.Reason {
 		case "mise":
-			fix = fixes.mise(unsupported.Tool)
+			fix = fixes.mise(unsupported)
 		case "renamed":
 			fix = fixes.renamed(unsupported.Path)
 		default:

@@ -53,6 +53,8 @@ type Env struct {
 	Out io.Writer
 	// Now is the present time. Nil means time.Now.
 	Now func() time.Time
+	// Dir is the working directory of the command, whose mise config counts.
+	Dir string
 }
 
 // Runner runs a command and says how it ended.
@@ -84,9 +86,21 @@ func bound(ctx context.Context, c *exec.Cmd) {
 
 // Exec runs a command in this process's environment.
 func Exec(ctx context.Context, name string, args ...string) Ran {
+	if name == "mise" {
+		// mise runs as the user: only a mise that nobody else can change runs, by the resolved path that was
+		// checked, and none runs where there is no such mise.
+		resolved, err := trustedMise()
+		if err != nil {
+			return Ran{Err: err}
+		}
+		name = resolved
+	}
 	var stdout, stderr bytes.Buffer
 	c := exec.CommandContext(ctx, name, args...)
 	c.Stdout, c.Stderr = &stdout, &stderr
+	if env := EnvOf(ctx); len(env) > 0 {
+		c.Env = append(os.Environ(), env...)
+	}
 	bound(ctx, c)
 	err := c.Run()
 	var exit *exec.ExitError
@@ -94,6 +108,21 @@ func Exec(ctx context.Context, name string, args ...string) Ran {
 		return Ran{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Status: exit.ExitCode()}
 	}
 	return Ran{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Err: err}
+}
+
+// envKey is the key of the NAME=value entries that WithEnv puts in a context.
+type envKey struct{}
+
+// WithEnv returns ctx with NAME=value entries that Exec adds to the environment of the program that it runs under
+// ctx, after the ones that ctx holds already.
+func WithEnv(ctx context.Context, env ...string) context.Context {
+	return context.WithValue(ctx, envKey{}, slices.Concat(EnvOf(ctx), env))
+}
+
+// EnvOf returns the NAME=value entries that WithEnv put in ctx.
+func EnvOf(ctx context.Context) []string {
+	env, _ := ctx.Value(envKey{}).([]string)
+	return env
 }
 
 func (e Env) run(ctx context.Context, name string, args ...string) Ran {

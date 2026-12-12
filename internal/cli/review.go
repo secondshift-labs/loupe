@@ -157,7 +157,11 @@ func updateNotice(deps Deps) string {
 	if available == "" {
 		return ""
 	}
-	return available + ": run " + updatecheck.Command
+	run, ok := cachedAdvice(deps, root)
+	if !ok {
+		return ""
+	}
+	return available + ": run " + run
 }
 
 // reviewSession runs the review interface and returns when the human leaves it, with the URL of the review they sent

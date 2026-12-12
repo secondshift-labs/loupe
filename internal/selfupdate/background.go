@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -40,20 +41,27 @@ type After struct {
 // cannot be created or written makes no look at all. Of the commands that end at one time, the one that takes the state lock
 // looks, so one update starts. It is silent on every failure.
 func AfterCommand(ctx context.Context, e Env, a After) []string {
-	lines, look := e.claim(a.Tell)
+	lines, claimed, look := e.claim(a.Tell)
 	if !look {
 		return lines
 	}
+	// mise's answer shares the lookup's deadline, so that a command waits no longer for both than for the release.
 	lookCtx, cancel := context.WithTimeout(ctx, updatecheck.LookupTimeout)
+	defer cancel()
 	latest, err := Latest(lookCtx, e.Releases)
-	cancel()
 	if err != nil {
 		return lines
 	}
-	if !e.cache(func(c *updatecheck.Cache) { c.Latest = latest }) {
+	// mise's answer from an earlier look goes in the same write as the new release, so that a look cut short never
+	// pairs the two.
+	if !e.publish(lookCtx, claimed, func(c *updatecheck.Cache) { c.Latest, c.Mise = latest, nil }) {
 		return lines
 	}
-	if !a.Auto || updatecheck.Available(e.Version, latest) == "" {
+	if updatecheck.Available(e.Version, latest) == "" {
+		return lines
+	}
+	e.rememberMise(lookCtx, claimed)
+	if !a.Auto {
 		return lines
 	}
 	if e.start(ctx, latest, a.Start) && a.Tell {
@@ -62,10 +70,50 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 	return lines
 }
 
+// rememberMise asks mise, for a loupe that it installed, what installs the latest release, and keeps the answer in
+// update-check.json for the warnings that capture and review give without the network. Where mise cannot answer, or
+// loupe is not mise's, it keeps no answer, and the warnings guess.
+func (e Env) rememberMise(ctx context.Context, claimed time.Time) {
+	var answer *updatecheck.MiseAnswer
+	_, err := Locate(e.Executable)
+	var u *Unsupported
+	if errors.As(err, &u) && u.Reason == "mise" && u.Tool != OldMiseTool && !Overridden(e.getenv, u.Tool) {
+		home := e.getenv("HOME")
+		if a, ok := AskMise(ctx, e.Run, home, e.Dir, u); ok {
+			answer = &updatecheck.MiseAnswer{Path: u.Path, Dir: e.Dir, Home: home, Command: a.Command, Config: a.Config, Version: a.Version, Held: a.Held}
+		}
+	}
+	// With no answer there is nothing to write: the claim and the release have dropped any earlier one.
+	if answer != nil {
+		e.publish(ctx, claimed, func(c *updatecheck.Cache) { c.Mise = answer })
+	}
+}
+
+// publish changes update-check.json as cache does, only while it still holds the claim that this lookup made at
+// claimed, and says whether it did. A lookup that a later claim took over, as after the clock was set back, writes
+// nothing, so that its answer never passes for the later one's. It waits for the state lock no longer than ctx
+// allows, so that the lookup keeps its deadline.
+func (e Env) publish(ctx context.Context, claimed time.Time, f func(*updatecheck.Cache)) bool {
+	wait := stateWait
+	if deadline, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(deadline))
+	}
+	if wait <= 0 || ctx.Err() != nil {
+		return false
+	}
+	mine := true
+	ok := e.cacheWithin(wait, func(c *updatecheck.Cache) {
+		if mine = c.CheckedAt.Equal(claimed); mine {
+			f(c)
+		}
+	})
+	return ok && mine
+}
+
 // claim does what one command at a time may do: it says how a background update ended, and records the look that
 // this command is about to make. look says that the look is this command's to make. The lock is taken only when
 // there is something to do, which the files say without it, so a command with nothing to do writes nothing.
-func (e Env) claim(tell bool) (lines []string, look bool) {
+func (e Env) claim(tell bool) (lines []string, claimed time.Time, look bool) {
 	path := updatecheck.CachePath(e.Root)
 	due := func() bool {
 		age := e.now().Sub(updatecheck.Read(path).CheckedAt)
@@ -79,15 +127,15 @@ func (e Env) claim(tell bool) (lines []string, look bool) {
 		return ended
 	}
 	if !due() && !over(readState(e.Root)) {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	// A machine that has captured nothing yet has no data root, and still looks.
 	if err := os.MkdirAll(e.Root, 0o755); err != nil {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	release, err := lock(filepath.Join(e.Root, stateLock), 0)
 	if err != nil {
-		return nil, false
+		return nil, time.Time{}, false
 	}
 	defer release()
 	// What was read without the lock may be old by now.
@@ -95,23 +143,26 @@ func (e Env) claim(tell bool) (lines []string, look bool) {
 		line, _ := e.ended(*st.Background)
 		st.Background = nil
 		if writeState(e.Root, st) != nil {
-			return nil, false
+			return nil, time.Time{}, false
 		}
 		if line != "" {
 			lines = append(lines, line)
 		}
 	}
 	if !due() {
-		return lines, false
+		return lines, time.Time{}, false
 	}
 	c := updatecheck.Read(path)
-	c.CheckedAt = e.now()
-	return lines, updatecheck.Write(path, c) == nil
+	// mise's answer is dropped with the claim, so a lookup that fails leaves the warnings to the guess, and never to
+	// an answer, such as a hold, from a day before.
+	c.CheckedAt, c.Mise = e.now(), nil
+	return lines, c.CheckedAt, updatecheck.Write(path, c) == nil
 }
 
-// cache changes update-check.json under the state lock, and says whether it did.
-func (e Env) cache(f func(*updatecheck.Cache)) bool {
-	release, err := lock(filepath.Join(e.Root, stateLock), stateWait)
+// cacheWithin changes update-check.json under the state lock, waiting for it no longer than wait, and says whether it
+// did.
+func (e Env) cacheWithin(wait time.Duration, f func(*updatecheck.Cache)) bool {
+	release, err := lock(filepath.Join(e.Root, stateLock), wait)
 	if err != nil {
 		return false
 	}

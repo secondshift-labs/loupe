@@ -40,10 +40,12 @@ type Cache struct {
 // MiseAnswer is what installs the latest release over a loupe that mise installed, as mise answered it
 // (specs/062-auto-update). capture and review read it, so that their warnings need no network.
 type MiseAnswer struct {
-	// Path is the binary that mise answered for, and Dir the working directory that it answered from, whose mise
-	// config counts. An answer for another install, or for another directory, is not taken.
+	// Path is the binary that mise answered for, Dir the working directory that it answered from, whose mise config
+	// counts, and Home the HOME that it answered under, whose global config counts. An answer for another install,
+	// another directory or another home, as where LOUPE_HOME keeps one data root under two, is not taken.
 	Path string `json:"path"`
 	Dir  string `json:"dir"`
+	Home string `json:"home"`
 	// Command installs the release. Held says that mise has nothing newer to install, as for a release that its
 	// minimum_release_age still holds back, and capture and review then say nothing.
 	Command string `json:"command,omitempty"`

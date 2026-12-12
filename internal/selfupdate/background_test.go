@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -533,6 +534,13 @@ func TestAfterCommandKeepsWhatMiseAnswers(t *testing.T) {
 	writeFile(t, filepath.Join(tool, ".mise.backend.toml"), "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n", 0o644)
 	f.env.Executable = func() (string, error) { return path, nil }
 	f.env.Dir = "/work/project"
+	getenv := f.env.getenv
+	f.env.Getenv = func(name string) string {
+		if name == "HOME" {
+			return "/home/u"
+		}
+		return getenv(name)
+	}
 	install, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		t.Fatal(err)
@@ -546,6 +554,8 @@ func TestAfterCommandKeepsWhatMiseAnswers(t *testing.T) {
 			t.Errorf("mise %q ran past the lookup's deadline", args)
 		}
 		switch {
+		case strings.Contains(strings.Join(args, " "), " ls ") && slices.Contains(args, "/home/u"):
+			return Ran{Stdout: []byte(`[]`)}
 		case strings.Contains(strings.Join(args, " "), " ls "):
 			return Ran{Stdout: []byte(`[{"version":"0.21.0","install_path":"` + install + `","source":{"path":"/work/project/mise.toml"}}]`)}
 		case strings.Contains(strings.Join(args, " "), " outdated "):
@@ -554,7 +564,7 @@ func TestAfterCommandKeepsWhatMiseAnswers(t *testing.T) {
 		return Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
 	}
 	f.after(a)
-	want := updatecheck.MiseAnswer{Path: path, Dir: "/work/project", Command: "mise upgrade --bump loupe", Config: "/work/project/mise.toml", Version: "0.21.5"}
+	want := updatecheck.MiseAnswer{Path: path, Dir: "/work/project", Home: "/home/u", Command: "mise upgrade --bump loupe", Config: "/work/project/mise.toml", Version: "0.21.5"}
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		want.Path = resolved
 	}

@@ -224,7 +224,7 @@ func cachedAdvice(deps Deps, root string) (string, bool) {
 	if u == nil {
 		return updatecheck.Command, true
 	}
-	if m := updatecheck.Read(updatecheck.CachePath(root)).Mise; m != nil && m.Path == u.Path && m.Dir == deps.WorkDir {
+	if m := updatecheck.Read(updatecheck.CachePath(root)).Mise; m != nil && m.Path == u.Path && m.Dir == deps.WorkDir && m.Home == deps.home() {
 		if m.Held {
 			return "", false
 		}

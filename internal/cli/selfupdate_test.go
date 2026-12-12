@@ -398,14 +398,17 @@ func TestUpdateRefusalUnderMiseNamesACommand(t *testing.T) {
 	}
 }
 
-// review's notice reads mise's answer from the last lookup, and says nothing where mise held the release back.
+// review's notice reads mise's answer from the last lookup, and says nothing where mise held the release back. An
+// answer under another home, whose global config is not this one's, is not taken.
 func TestReviewNoticeReadsMisesAnswer(t *testing.T) {
 	for name, c := range map[string]struct {
-		held bool
-		want string
+		held      bool
+		otherHome bool
+		want      string
 	}{
-		"a release to install": {false, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --global --bump loupe"},
-		"a held release":       {true, ""},
+		"a release to install":         {false, false, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --global --bump loupe"},
+		"a held release":               {true, false, ""},
+		"an answer under another home": {true, true, "loupe 0.22.0 is available, you have 0.21.0: run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSelfUpdateFixture(t, "0.21.0")
@@ -425,7 +428,11 @@ func TestReviewNoticeReadsMisesAnswer(t *testing.T) {
 			if err := os.MkdirAll(root, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			answer := &updatecheck.MiseAnswer{Path: path, Dir: "/work", Command: "mise upgrade --global --bump loupe", Held: c.held}
+			home := f.deps.home()
+			if c.otherHome {
+				home = "/home/other"
+			}
+			answer := &updatecheck.MiseAnswer{Path: path, Dir: "/work", Home: home, Command: "mise upgrade --global --bump loupe", Held: c.held}
 			if err := updatecheck.Write(updatecheck.CachePath(root), updatecheck.Cache{Latest: "0.22.0", Mise: answer}); err != nil {
 				t.Fatal(err)
 			}

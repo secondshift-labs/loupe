@@ -78,8 +78,9 @@ func (e Env) rememberMise(ctx context.Context) {
 	_, err := Locate(e.Executable)
 	var u *Unsupported
 	if errors.As(err, &u) && u.Reason == "mise" && u.Tool != OldMiseTool {
-		if a, ok := AskMise(ctx, e.Run, e.getenv("HOME"), e.Dir, u); ok {
-			answer = &updatecheck.MiseAnswer{Path: u.Path, Dir: e.Dir, Command: a.Command, Config: a.Config, Version: a.Version, Held: a.Held}
+		home := e.getenv("HOME")
+		if a, ok := AskMise(ctx, e.Run, home, e.Dir, u); ok {
+			answer = &updatecheck.MiseAnswer{Path: u.Path, Dir: e.Dir, Home: home, Command: a.Command, Config: a.Config, Version: a.Version, Held: a.Held}
 		}
 	}
 	e.cache(func(c *updatecheck.Cache) { c.Mise = answer })

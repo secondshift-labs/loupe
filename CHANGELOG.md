@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.1](https://github.com/secondshift-labs/loupe/compare/v0.29.0...v0.29.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **cli:** name mise's command for a loupe under mise ([#189](https://github.com/secondshift-labs/loupe/issues/189)) ([813b2bc](https://github.com/secondshift-labs/loupe/commit/813b2bc0dd47a31759b80f8662649833683f8db3))
+
 ## [0.29.0](https://github.com/secondshift-labs/loupe/compare/v0.28.1...v0.29.0) (2026-12-11)
 
 

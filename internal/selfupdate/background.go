@@ -54,7 +54,7 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 	}
 	// mise's answer from an earlier look goes in the same write as the new release, so that a look cut short never
 	// pairs the two.
-	if !e.publish(claimed, func(c *updatecheck.Cache) { c.Latest, c.Mise = latest, nil }) {
+	if !e.publish(lookCtx, claimed, func(c *updatecheck.Cache) { c.Latest, c.Mise = latest, nil }) {
 		return lines
 	}
 	if updatecheck.Available(e.Version, latest) == "" {
@@ -83,15 +83,26 @@ func (e Env) rememberMise(ctx context.Context, claimed time.Time) {
 			answer = &updatecheck.MiseAnswer{Path: u.Path, Dir: e.Dir, Home: home, Command: a.Command, Config: a.Config, Version: a.Version, Held: a.Held}
 		}
 	}
-	e.publish(claimed, func(c *updatecheck.Cache) { c.Mise = answer })
+	// With no answer there is nothing to write: the claim and the release have dropped any earlier one.
+	if answer != nil {
+		e.publish(ctx, claimed, func(c *updatecheck.Cache) { c.Mise = answer })
+	}
 }
 
 // publish changes update-check.json as cache does, only while it still holds the claim that this lookup made at
 // claimed, and says whether it did. A lookup that a later claim took over, as after the clock was set back, writes
-// nothing, so that its answer never passes for the later one's.
-func (e Env) publish(claimed time.Time, f func(*updatecheck.Cache)) bool {
+// nothing, so that its answer never passes for the later one's. It waits for the state lock no longer than ctx
+// allows, so that the lookup keeps its deadline.
+func (e Env) publish(ctx context.Context, claimed time.Time, f func(*updatecheck.Cache)) bool {
+	wait := stateWait
+	if deadline, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(deadline))
+	}
+	if wait <= 0 || ctx.Err() != nil {
+		return false
+	}
 	mine := true
-	ok := e.cache(func(c *updatecheck.Cache) {
+	ok := e.cacheWithin(wait, func(c *updatecheck.Cache) {
 		if mine = c.CheckedAt.Equal(claimed); mine {
 			f(c)
 		}
@@ -148,9 +159,10 @@ func (e Env) claim(tell bool) (lines []string, claimed time.Time, look bool) {
 	return lines, c.CheckedAt, updatecheck.Write(path, c) == nil
 }
 
-// cache changes update-check.json under the state lock, and says whether it did.
-func (e Env) cache(f func(*updatecheck.Cache)) bool {
-	release, err := lock(filepath.Join(e.Root, stateLock), stateWait)
+// cacheWithin changes update-check.json under the state lock, waiting for it no longer than wait, and says whether it
+// did.
+func (e Env) cacheWithin(wait time.Duration, f func(*updatecheck.Cache)) bool {
+	release, err := lock(filepath.Join(e.Root, stateLock), wait)
 	if err != nil {
 		return false
 	}

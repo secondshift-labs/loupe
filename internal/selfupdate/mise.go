@@ -3,6 +3,7 @@ package selfupdate
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,6 +67,7 @@ func Guess(u *Unsupported) MiseAdvice {
 
 // lsEntry is one version that `mise ls --json` lists.
 type lsEntry struct {
+	Version     string `json:"version"`
 	InstallPath string `json:"install_path"`
 	Source      struct {
 		Path string `json:"path"`
@@ -122,7 +124,6 @@ type miseView struct {
 	dir     string
 	global  bool
 	upgrade string
-	unuse   string
 }
 
 // miseViews are the places that AskMise asks mise from, in turn. First home, where only the global config counts: a
@@ -134,42 +135,33 @@ type miseView struct {
 func miseViews(home, dir string) []miseView {
 	var views []miseView
 	if home != "" {
-		views = append(views, miseView{dir: home, global: true, upgrade: "mise upgrade --global --bump ", unuse: "mise unuse -g "})
+		views = append(views, miseView{dir: home, global: true, upgrade: "mise upgrade --global --bump "})
 	}
-	views = append(views, miseView{dir: dir, upgrade: "mise upgrade --bump ", unuse: "mise unuse "})
+	views = append(views, miseView{dir: dir, upgrade: "mise upgrade --bump "})
 	if !filepath.IsAbs(home) || dir == "" {
 		return views
 	}
 	if rel, err := filepath.Rel(home, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return views
 	}
-	upgrade, unuse := "", ""
+	upgrade := ""
 	if word, ok := shellWord(home); ok {
-		upgrade, unuse = "mise -C "+word+" upgrade --bump ", "mise -C "+word+" unuse "
+		upgrade = "mise -C " + word + " upgrade --bump "
 	}
-	return append(views, miseView{dir: home, upgrade: upgrade, unuse: unuse})
+	return append(views, miseView{dir: home, upgrade: upgrade})
 }
 
 // githubReleases are the kinds of mise backend whose releases of loupe mise reads from GitHub.
 var githubReleases = map[string]bool{"github": true, "aqua": true, "ubi": true}
 
-// miseCaller returns a call of mise from a directory, each under ctx and miseLimit, that says whether mise answered,
-// and false where the mise on PATH is one that somebody other than the user or root can change. Every call runs the
-// resolved path that trustedProgram checked, so a link changed after the check runs nothing else.
+// miseCaller returns a call of mise from a directory, each under ctx and miseLimit, that says whether mise answered.
+// Exec runs only a mise that trustedMise trusts.
 // mise asks its own versions host, mise-versions.jdx.dev, before GitHub. Principle III allows the GitHub API and no
 // such service, so mise is told to ask GitHub itself. Once a day, that stays well inside GitHub's anonymous rate
 // limit.
-func miseCaller(ctx context.Context, run Runner) (func(dir string, args ...string) ([]byte, bool), bool) {
+func miseCaller(ctx context.Context, run Runner) func(dir string, args ...string) ([]byte, bool) {
 	if run == nil {
 		run = Exec
-	}
-	name := "mise"
-	if found, err := lookMise(); err == nil {
-		resolved, ok := trustedProgram(found)
-		if !ok {
-			return nil, false
-		}
-		name = resolved
 	}
 	ctx = WithEnv(ctx, "MISE_USE_VERSIONS_HOST=false")
 	return func(dir string, args ...string) ([]byte, bool) {
@@ -178,13 +170,23 @@ func miseCaller(ctx context.Context, run Runner) (func(dir string, args ...strin
 		}
 		callCtx, cancel := context.WithTimeout(ctx, miseLimit)
 		defer cancel()
-		ran := run(callCtx, name, args...)
+		ran := run(callCtx, "mise", args...)
 		return ran.Stdout, ran.Err == nil && ran.Status == 0 && !unchecked(ran.Stderr)
-	}, true
+	}
 }
 
-// lookMise finds the mise that a call runs, as Exec finds it. A test replaces it.
-var lookMise = func() (string, error) { return exec.LookPath("mise") }
+// trustedMise finds mise on PATH, as a command would, and returns its resolved path where trustedProgram trusts it.
+func trustedMise() (string, error) {
+	found, err := exec.LookPath("mise")
+	if err != nil {
+		return "", err //nolint:wrapcheck // exec's error names the program.
+	}
+	resolved, ok := trustedProgram(found)
+	if !ok {
+		return "", fmt.Errorf("mise at %s, or a directory above it, can be changed by somebody other than this user or root", found)
+	}
+	return resolved, nil
+}
 
 // trustedProgram says whether the program at path, through its links, is one that only this user or root can
 // change: the file and its directory are owned by one of them, and neither a group nor anybody else can write them.
@@ -217,7 +219,7 @@ func trustedProgram(path string) (string, bool) {
 // lsConfig asks mise ls, from v, which config asks for the install that holds u's binary. bound says that some
 // config asks for loupe, for this copy or another. It reads every entry, so the order of mise's list does not
 // matter, and returns false where mise did not answer.
-func lsConfig(call func(string, ...string) ([]byte, bool), v miseView, u *Unsupported) (config string, bound, ok bool) {
+func lsConfig(call func(string, ...string) ([]byte, bool), v miseView, u *Unsupported) (config, version string, bound, ok bool) {
 	ls := []string{"ls", "--json", u.Tool}
 	if v.global {
 		ls = []string{"ls", "--global", "--json", u.Tool}
@@ -225,7 +227,7 @@ func lsConfig(call func(string, ...string) ([]byte, bool), v miseView, u *Unsupp
 	out, ok := call(v.dir, ls...)
 	var entries []lsEntry
 	if !ok || json.Unmarshal(out, &entries) != nil {
-		return "", false, false
+		return "", "", false, false
 	}
 	for _, entry := range entries {
 		bound = bound || entry.Source.Path != ""
@@ -233,11 +235,11 @@ func lsConfig(call func(string, ...string) ([]byte, bool), v miseView, u *Unsupp
 		if resolved, err := filepath.EvalSymlinks(install); err == nil {
 			install = resolved
 		}
-		if config == "" && install != "" && strings.HasPrefix(u.Path, install+string(filepath.Separator)) {
-			config = entry.Source.Path
+		if version == "" && install != "" && strings.HasPrefix(u.Path, install+string(filepath.Separator)) {
+			config, version = entry.Source.Path, entry.Version
 		}
 	}
-	return config, bound, true
+	return config, version, bound, true
 }
 
 // miseOwner asks mise, from each of miseViews in turn, which config asks for the mise install of loupe that u names,
@@ -249,31 +251,34 @@ func lsConfig(call func(string, ...string) ([]byte, bool), v miseView, u *Unsupp
 //     the project's request as it is;
 //   - a config asks for another copy of loupe, as where this one runs by its path, so that none asking for it would
 //     not be so.
-func miseOwner(call func(string, ...string) ([]byte, bool), home, dir string, u *Unsupported) (miseView, string, bool) {
+func miseOwner(call func(string, ...string) ([]byte, bool), home, dir string, u *Unsupported) (v miseView, config, version string, ok bool) {
 	asked := false
 	for _, v := range miseViews(home, dir) {
-		config, bound, ok := lsConfig(call, v, u)
+		config, found, bound, ok := lsConfig(call, v, u)
 		if !ok {
-			return miseView{}, "", false
+			return miseView{}, "", "", false
+		}
+		if found != "" {
+			version = found
 		}
 		asked = asked || bound
 		if config == "" {
 			continue
 		}
 		if v.upgrade == "" {
-			return miseView{}, "", false
+			return miseView{}, "", "", false
 		}
 		if v.global {
-			if project, _, ok := lsConfig(call, miseView{dir: dir}, u); !ok || (project != "" && project != config) {
-				return miseView{}, "", false
+			if project, _, _, ok := lsConfig(call, miseView{dir: dir}, u); !ok || (project != "" && project != config) {
+				return miseView{}, "", "", false
 			}
 		}
-		return v, config, true
+		return v, config, version, true
 	}
 	if asked {
-		return miseView{}, "", false
+		return miseView{}, "", "", false
 	}
-	return miseView{}, "", true
+	return miseView{}, "", version, true
 }
 
 // AskMise asks mise which of its configs asks for the mise install of loupe that u names, as miseOwner does, and
@@ -281,11 +286,8 @@ func miseOwner(call func(string, ...string) ([]byte, bool), home, dir string, u 
 // release, the command for that config stands, with no release. It returns false where mise cannot say, and the
 // caller guesses. A nil run means Exec. ctx bounds every call.
 func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) (MiseAdvice, bool) {
-	call, ok := miseCaller(ctx, run)
-	if !ok {
-		return MiseAdvice{}, false
-	}
-	v, config, ok := miseOwner(call, home, dir, u)
+	call := miseCaller(ctx, run)
+	v, config, _, ok := miseOwner(call, home, dir, u)
 	if !ok {
 		return MiseAdvice{}, false
 	}
@@ -336,17 +338,23 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 }
 
 // MiseUnuse is the mise command that takes the mise install of loupe that u names off this machine, for the config
-// that asks for it, as miseOwner finds it with mise ls alone, which uses no network: `mise unuse` with -g for the
-// global config, with -C for home's own mise.toml, or with neither for a project's; `mise uninstall --all` where no
-// config asks for loupe; and where mise cannot say, or the session sets MISE_<NAME>_VERSION, `mise unuse` for the
-// config that asks for it, which the person names. A nil run means Exec.
+// that asks for it, as miseOwner finds it with mise ls alone, which uses no network: `mise unuse -g` for the global
+// config, and `mise unuse --path` with the config's file for any other, since mise unuse without it edits the first
+// config that it loads; where no config asks for loupe, `mise uninstall` of this copy's version alone, which no other
+// project can need; and where mise cannot say, or the session sets MISE_<NAME>_VERSION, `mise unuse` for the config
+// that asks for it, which the person names. A nil run means Exec.
 func MiseUnuse(ctx context.Context, run Runner, getenv func(string) string, home, dir string, u *Unsupported) string {
-	if call, ok := miseCaller(ctx, run); ok && !Overridden(getenv, u.Tool) {
-		if v, config, ok := miseOwner(call, home, dir, u); ok {
-			if config == "" {
-				return "mise uninstall --all " + u.Backend
+	if !Overridden(getenv, u.Tool) {
+		if v, config, version, ok := miseOwner(miseCaller(ctx, run), home, dir, u); ok {
+			word, plain := shellWord(config)
+			switch {
+			case config == "" && toolName.MatchString(version):
+				return "mise uninstall " + u.Backend + "@" + version
+			case v.global:
+				return "mise unuse -g " + u.Tool
+			case config != "" && plain:
+				return "mise unuse --path " + word + " " + u.Tool
 			}
-			return v.unuse + u.Tool
 		}
 	}
 	return "mise unuse " + u.Tool + " in the config that asks for it, with -g for the global config"

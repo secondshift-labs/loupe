@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -206,9 +205,9 @@ func TestMiseUnuseNamesTheConfigsScope(t *testing.T) {
 		global, here, home, variable, want string
 	}{
 		"the global config":                 {global, "", "", "", "mise unuse -g loupe"},
-		"a project's config":                {"", "/proj/mise.toml", "", "", "mise unuse loupe"},
-		"home's own mise.toml":              {"", "", "/home/u/mise.toml", "", "mise -C /home/u unuse loupe"},
-		"no config":                         {"", "", "", "", "mise uninstall --all github:secondshift-labs/loupe"},
+		"a project's config":                {"", "/proj/mise.toml", "", "", "mise unuse --path /proj/mise.toml loupe"},
+		"home's own mise.toml":              {"", "", "/home/u/mise.toml", "", "mise unuse --path /home/u/mise.toml loupe"},
+		"no config":                         {"", "", "", "", "mise uninstall github:secondshift-labs/loupe@0.21.0"},
 		"the global config and a project's": {global, "/proj/mise.toml", "", "", unknown},
 		"no answer":                         {"fail", "", "", "", unknown},
 		"a session's mise version":          {global, "", "", "MISE_LOUPE_VERSION", unknown},
@@ -266,19 +265,6 @@ func TestOnlyATrustedMiseIsRun(t *testing.T) {
 	if _, ok := trustedProgram("/bin/sh"); !ok {
 		t.Error("trustedProgram refused root's /bin/sh")
 	}
-	// AskMise runs the mise that it checked by its resolved path, so that a link changed after the check runs
-	// nothing else.
-	lookMise = func() (string, error) { return link, nil }
-	t.Cleanup(func() { lookMise = func() (string, error) { return exec.LookPath("mise") } })
-	var names []string
-	record := func(_ context.Context, name string, _ ...string) Ran {
-		names = append(names, name)
-		return Ran{Stdout: []byte(`[]`)}
-	}
-	AskMise(context.Background(), record, "/home/u", "/work", &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool})
-	if len(names) == 0 || slices.IndexFunc(names, func(n string) bool { return n != resolved }) >= 0 {
-		t.Errorf("AskMise ran %q, want only the resolved %q", names, resolved)
-	}
 	if err := os.Chmod(mise, 0o775); err != nil {
 		t.Fatal(err)
 	}
@@ -326,12 +312,29 @@ func TestOnlyATrustedMiseIsRun(t *testing.T) {
 	if _, ok := trustedProgram(filepath.Join(dir, "missing")); ok {
 		t.Error("trustedProgram took a mise that is not there")
 	}
-	// AskMise asks no mise that it does not trust, and the caller guesses.
-	lookMise = func() (string, error) { return mise, nil }
-	u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
-	if a, ok := AskMise(context.Background(), lsAnswers("/home/u/.config/mise/config.toml", "", ""), "/home/u", "/work", u); ok {
-		t.Errorf("AskMise = %+v, true; want no answer from a mise that it does not trust", a)
+	// Exec runs mise only where it trusts it, by the resolved path that it checked, and runs none where PATH has
+	// no mise.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(mise, []byte("#!/bin/sh\nprintf %s \"$0\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(link))
+	if ran := Exec(context.Background(), "mise"); ran.Err != nil || string(ran.Stdout) != resolved {
+		t.Errorf("Exec(mise) = %q, %v; want the resolved %q run", ran.Stdout, ran.Err, resolved)
+	}
+	if err := os.Chmod(mise, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	if ran := Exec(context.Background(), "mise"); ran.Err == nil {
+		t.Errorf("Exec(mise) ran a mise that a group can write: %q", ran.Stdout)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if ran := Exec(context.Background(), "mise"); ran.Err == nil {
+		t.Error("Exec(mise) ran with no mise on PATH")
+	}
+
 }
 
 // mise asks a backend's own source for its releases, and Principle III allows the GitHub API alone: for a backend
@@ -365,13 +368,19 @@ func TestPublishWritesOnlyUnderItsOwnClaim(t *testing.T) {
 	if err := updatecheck.Write(updatecheck.CachePath(root), updatecheck.Cache{CheckedAt: later}); err != nil {
 		t.Fatal(err)
 	}
-	if e.publish(mine, func(c *updatecheck.Cache) { c.Latest = "0.22.0" }) {
+	if e.publish(context.Background(), mine, func(c *updatecheck.Cache) { c.Latest = "0.22.0" }) {
 		t.Error("publish wrote under a claim that a later one took over")
 	}
 	if c := updatecheck.Read(updatecheck.CachePath(root)); c.Latest != "" {
 		t.Errorf("cache = %+v, want no release from the lookup that lost its claim", c)
 	}
-	if !e.publish(later, func(c *updatecheck.Cache) { c.Latest = "0.22.0" }) || updatecheck.Read(updatecheck.CachePath(root)).Latest != "0.22.0" {
+	// Past the lookup's deadline, publish writes nothing, and waits for no lock.
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if e.publish(expired, later, func(c *updatecheck.Cache) { c.Latest = "0.23.0" }) {
+		t.Error("publish wrote past the lookup's deadline")
+	}
+	if !e.publish(context.Background(), later, func(c *updatecheck.Cache) { c.Latest = "0.22.0" }) || updatecheck.Read(updatecheck.CachePath(root)).Latest != "0.22.0" {
 		t.Error("publish did not write under its own claim")
 	}
 }

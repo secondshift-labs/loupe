@@ -86,6 +86,15 @@ func bound(ctx context.Context, c *exec.Cmd) {
 
 // Exec runs a command in this process's environment.
 func Exec(ctx context.Context, name string, args ...string) Ran {
+	if name == "mise" {
+		// mise runs as the user: only a mise that nobody else can change runs, by the resolved path that was
+		// checked, and none runs where there is no such mise.
+		resolved, err := trustedMise()
+		if err != nil {
+			return Ran{Err: err}
+		}
+		name = resolved
+	}
 	var stdout, stderr bytes.Buffer
 	c := exec.CommandContext(ctx, name, args...)
 	c.Stdout, c.Stderr = &stdout, &stderr

@@ -232,7 +232,9 @@ func cachedAdvice(deps Deps, root string) (string, bool) {
 	// An answer holds for a day at most. capture and review make no lookup of their own, and mise can make a release
 	// that it held back eligible meanwhile.
 	c := updatecheck.Read(updatecheck.CachePath(root))
-	fresh := deps.Now().Sub(c.CheckedAt) < updatecheck.CheckInterval
+	// A claim from the future, as after the clock was set back, is no fresher than one from a day before.
+	age := deps.Now().Sub(c.CheckedAt)
+	fresh := age >= 0 && age < updatecheck.CheckInterval
 	if m := c.Mise; m != nil && fresh && m.Path == u.Path && m.Dir == deps.WorkDir && m.Home == deps.home() {
 		if m.Held {
 			return "", false

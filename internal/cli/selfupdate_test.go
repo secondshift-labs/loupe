@@ -445,6 +445,7 @@ func TestReviewNoticeReadsMisesAnswer(t *testing.T) {
 		"an answer under another home": {true, true, false, 0, guess},
 		"a session's mise version":     {true, false, true, 0, guess},
 		"a hold more than a day old":   {true, false, false, 25 * time.Hour, guess},
+		"a hold from the future":       {true, false, false, -2 * time.Hour, guess},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSelfUpdateFixture(t, "0.21.0")

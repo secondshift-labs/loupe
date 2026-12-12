@@ -395,3 +395,17 @@ func TestFetchPRStopsWhenItsContextEnds(t *testing.T) {
 		t.Fatal("FetchPR with an ended context succeeded")
 	}
 }
+
+// A git the context killed says so, so a canceled carry is told from a failed one (specs/067-review-carry-prompt).
+func TestFetchPRCanceledWrapsTheCancel(t *testing.T) {
+	repo := gitrepo.New(t, "o", "r", 7)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := FetchPR(ctx, repo.Dir, 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("FetchPR after a cancel: %v; want it to wrap context.Canceled", err)
+	}
+	if err := FetchPR(t.Context(), t.TempDir(), 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"); errors.Is(err, context.Canceled) {
+		t.Errorf("FetchPR that failed on its own: %v; want no cancel in it", err)
+	}
+}

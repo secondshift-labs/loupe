@@ -183,8 +183,9 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 			case h.probeErr != nil:
 				// Not a refusal and not a cancel, so review ends rather than going on without the session handoff sees.
 				return tui.Carried{}, fmt.Errorf("the review session on %s may be lost: %w", h.dir, h.probeErr)
-			case ctx.Err() != nil:
-				// A cancel that came after the round was renamed into place, as its directory synced, changed things.
+			case errors.Is(err, context.Canceled):
+				// Only a failure the cancel caused reads as one, so a write that failed on its own keeps its error. A
+				// cancel that came after the round was renamed into place, as its directory synced, changed things.
 				root, rootErr := run.DataRoot(deps.Getenv)
 				if rootErr != nil {
 					return tui.Carried{}, errors.Join(err, rootErr)

@@ -86,6 +86,8 @@ type harness struct {
 	// Executable, when set, is the binary that the background update starts. Unset, the test binary stands in, which
 	// update refuses since it is not named loupe, so no command starts an update.
 	Executable string
+	// Mise, when set, answers the calls of mise that an update makes.
+	Mise func(args []string) selfupdate.Ran
 	// Context, when set, is what the commands run under, so a test can end the lookup that follows a command.
 	Context context.Context
 	client  github.Client
@@ -227,6 +229,9 @@ func (h *harness) execute(stdin io.Reader, stdout, stderr io.Writer, now func() 
 		UpdateRun: func(_ context.Context, name string, args ...string) selfupdate.Ran {
 			if resolved, err := filepath.EvalSymlinks(h.Executable); err == nil && name == resolved && slices.Equal(args, []string{"--version"}) {
 				return selfupdate.Ran{Stdout: []byte("loupe version " + h.Version + "\n")}
+			}
+			if name == "mise" && h.Mise != nil {
+				return h.Mise(args)
 			}
 			return selfupdate.Ran{Err: errors.New("an integration test runs no program for update")}
 		},

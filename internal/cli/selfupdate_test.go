@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +262,83 @@ func TestUpdateSaysWhatItDid(t *testing.T) {
 	}
 }
 
+// miseMarked puts a loupe in a directory of mise's own layout, outside any directory named for mise, with mise's
+// marker beside it, and returns the executable that finds it.
+func miseMarked(f *selfUpdateFixture, marker string) func() (string, error) {
+	tool := filepath.Join(f.dir, "opt", "tools", "loupe-1a2b3c")
+	dir := filepath.Join(tool, "0.21.0")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(tool, ".mise.backend.toml"), []byte(marker), 0o644); err != nil {
+		panic(err)
+	}
+	path := filepath.Join(dir, "loupe")
+	if err := os.WriteFile(path, nil, 0o755); err != nil {
+		panic(err)
+	}
+	return func() (string, error) { return path, nil }
+}
+
+// update --check asks mise, for a loupe that it installed, which config asks for it and what installs the release
+// there, and names that. Where mise holds the release back, it names what says why.
+func TestUpdateCheckSaysWhatMiseAnswers(t *testing.T) {
+	for name, c := range map[string]struct{ global, project, outdated, line string }{
+		"the global config":  {"/home/u/.config/mise/config.toml", "", `{"loupe":{"source":{"path":"/home/u/.config/mise/config.toml"}}}`, "run mise upgrade --global --bump loupe"},
+		"a project's config": {"", "/proj/mise.toml", `{"loupe":{"source":{"path":"/proj/mise.toml"}}}`, "run mise upgrade --bump loupe, which edits /proj/mise.toml"},
+		"a held release":     {"/home/u/.config/mise/config.toml", "", `{}`, "run mise outdated --bump, which says why mise has no newer loupe to install yet"},
+		"no config":          {"", "", `{}`, "run mise use -g github:secondshift-labs/loupe@latest"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSelfUpdateFixture(t, "0.21.0")
+			f.releases.publish("0.22.0", stubScript(f.ran, 0))
+			f.deps.Executable = miseMarked(f, "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n")
+			path, err := f.deps.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			install, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ls := func(source string) []byte {
+				if source == "" {
+					return []byte(`[{"version":"0.21.0","install_path":"` + install + `"}]`)
+				}
+				return []byte(`[{"version":"0.21.0","install_path":"` + install + `","source":{"path":"` + source + `"}}]`)
+			}
+			run, getenv := f.deps.UpdateRun, f.deps.Getenv
+			f.deps.Getenv = func(key string) string {
+				if key == "HOME" {
+					return "/home/u"
+				}
+				return getenv(key)
+			}
+			f.deps.UpdateRun = func(ctx context.Context, name string, args ...string) selfupdate.Ran {
+				if name != "mise" {
+					return run(ctx, name, args...)
+				}
+				fromHome := len(args) > 1 && args[0] == "-C" && args[1] == "/home/u"
+				switch {
+				case slices.Contains(args, "ls") && fromHome:
+					return selfupdate.Ran{Stdout: ls(c.global)}
+				case slices.Contains(args, "ls"):
+					return selfupdate.Ran{Stdout: ls(c.project)}
+				case slices.Contains(args, "outdated"):
+					return selfupdate.Ran{Stdout: []byte(c.outdated)}
+				}
+				return selfupdate.Ran{Err: errors.New("mise was asked " + strings.Join(args, " "))}
+			}
+			if code := Execute(f.deps, []string{"update", "--check"}); code != 0 {
+				t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+			}
+			if got, want := f.streams.stdout.String(), "loupe 0.22.0 is out, and this is 0.21.0: "+c.line+"\n"; got != want {
+				t.Errorf("stdout = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestUpdateCheck(t *testing.T) {
 	for _, c := range []struct {
 		version string
@@ -298,6 +377,37 @@ func TestUpdateCheck(t *testing.T) {
 		f := newSelfUpdateFixture(t, "0.21.0")
 		wantCode(t, Execute(f.deps, []string{"update", "--check", "--json"}), f.streams, refusal.Download)
 	})
+	// update refuses a loupe that mise installed, which never updates itself, so --check names mise's command. An
+	// install from before the move to secondshift-labs needs two mise commands, which update names.
+	for tool, text := range map[string]string{
+		"github-secondshift-labs-loupe": "loupe 0.22.0 is out, and this is 0.21.0: run mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe\n",
+		"github-eriksaulnier-loupe":     "loupe 0.22.0 is out, and this is 0.21.0: run loupe update\n",
+	} {
+		t.Run("under mise as "+tool, func(t *testing.T) {
+			f := newSelfUpdateFixture(t, "0.21.0")
+			f.releases.publish("0.22.0", stubScript(f.ran, 0))
+			mised := filepath.Join(t.TempDir(), "mise", "installs", tool, "0.21.0", "loupe")
+			if err := os.MkdirAll(filepath.Dir(mised), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(mised, []byte(standInBinary("0.21.0")), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			f.deps.Executable = func() (string, error) { return mised, nil }
+			if tool == "github-secondshift-labs-loupe" {
+				// An alias in mise's config is the name that mise's marker records, and the one to upgrade.
+				if err := os.WriteFile(filepath.Join(filepath.Dir(filepath.Dir(mised)), ".mise.backend.toml"), []byte("short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if code := Execute(f.deps, []string{"update", "--check"}); code != 0 {
+				t.Fatalf("exit %d; stderr %q", code, f.streams.stderr.String())
+			}
+			if got := f.streams.stdout.String(); got != text {
+				t.Errorf("stdout = %q, want %q", got, text)
+			}
+		})
+	}
 }
 
 // Another update put a new binary in place while this one waited for the lock, so this one installs nothing.
@@ -347,7 +457,7 @@ func TestUpdateRefusals(t *testing.T) {
 	}{
 		{name: "dev build", version: "dev", code: refusal.UpdateUnsupported, message: "not a release", reason: "not-release"},
 		{name: "pre-release", version: "0.22.0-rc.1", code: refusal.UpdateUnsupported, message: "not a release", reason: "not-release"},
-		{name: "mise install", version: "0.21.0", code: refusal.UpdateUnsupported, message: "installed by mise", reason: "mise", fix: "mise use -g github:secondshift-labs/loupe@latest", setup: func(f *selfUpdateFixture) {
+		{name: "mise install", version: "0.21.0", code: refusal.UpdateUnsupported, message: "installed by mise", reason: "mise", fix: "mise upgrade --bump github:secondshift-labs/loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe", setup: func(f *selfUpdateFixture) {
 			dir := filepath.Join(f.dir, ".local", "share", "mise", "installs", "loupe", "0.21.0")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				panic(err)
@@ -358,7 +468,7 @@ func TestUpdateRefusals(t *testing.T) {
 			}
 			f.deps.Executable = func() (string, error) { return path, nil }
 		}},
-		{name: "mise data dir elsewhere", version: "0.21.0", code: refusal.UpdateUnsupported, message: "installed by mise", reason: "mise", fix: "mise use -g github:secondshift-labs/loupe@latest", setup: func(f *selfUpdateFixture) {
+		{name: "mise data dir elsewhere", version: "0.21.0", code: refusal.UpdateUnsupported, message: "installed by mise", reason: "mise", fix: "mise upgrade --bump github:secondshift-labs/loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe", setup: func(f *selfUpdateFixture) {
 			dir := filepath.Join(f.dir, ".mise", "installs", "github-secondshift-labs-loupe", "0.21.0")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				panic(err)
@@ -372,6 +482,30 @@ func TestUpdateRefusals(t *testing.T) {
 		{name: "mise install from before the move", version: "0.21.0", code: refusal.UpdateUnsupported, message: "installed by mise", reason: "mise", fix: "mise unuse -g github:eriksaulnier/loupe, then mise use -g github:secondshift-labs/loupe@latest", setup: func(f *selfUpdateFixture) {
 			dir := filepath.Join(f.dir, ".mise", "installs", "github-eriksaulnier-loupe", "0.21.0")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
+				panic(err)
+			}
+			path := filepath.Join(dir, "loupe")
+			if err := os.WriteFile(path, nil, 0o755); err != nil {
+				panic(err)
+			}
+			f.deps.Executable = func() (string, error) { return path, nil }
+		}},
+		// mise's marker in the tool's directory makes any layout and any directory mise's, and names loupe as mise's
+		// config does. A marker of the old repository's needs the two commands.
+		{name: "mise marker with an alias", version: "0.21.0", code: refusal.UpdateUnsupported, message: "installed by mise", reason: "mise", fix: "mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe", setup: func(f *selfUpdateFixture) {
+			f.deps.Executable = miseMarked(f, "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n")
+		}},
+		{name: "mise marker of the old repository", version: "0.21.0", code: refusal.UpdateUnsupported, message: "installed by mise", reason: "mise", fix: "mise unuse -g github:eriksaulnier/loupe, then mise use -g github:secondshift-labs/loupe@latest", setup: func(f *selfUpdateFixture) {
+			f.deps.Executable = miseMarked(f, "short = \"loupe\"\nfull = \"github:eriksaulnier/loupe\"\n")
+		}},
+		// The identity layout keeps the name in .mise-install.toml, in the install's own directory.
+		{name: "mise identity layout", version: "0.21.0", code: refusal.UpdateUnsupported, message: "installed by mise", reason: "mise", fix: "mise upgrade --bump loupe, or mise use -g github:secondshift-labs/loupe@latest where no mise config names loupe", setup: func(f *selfUpdateFixture) {
+			dir := filepath.Join(f.dir, "installs", "loupe-hlencrst")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				panic(err)
+			}
+			receipt := "digest = \"hlencrst\"\ndir = \"loupe-hlencrst\"\nrequested_as = \"loupe\"\n\n[identity]\nbackend = \"github:secondshift-labs/loupe\"\nversion = \"0.21.0\"\n"
+			if err := os.WriteFile(filepath.Join(dir, ".mise-install.toml"), []byte(receipt), 0o644); err != nil {
 				panic(err)
 			}
 			path := filepath.Join(dir, "loupe")

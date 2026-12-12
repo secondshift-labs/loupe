@@ -1,0 +1,133 @@
+package selfupdate
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// miseLimit is how long one call of mise may take. `mise outdated` asks the network for the latest versions.
+const miseLimit = 10 * time.Second
+
+// MiseAdvice is how to install the latest release over loupe's mise install (specs/062-auto-update).
+type MiseAdvice struct {
+	// Command installs it. It has no text where mise has nothing to install: no newer release, or one that mise's
+	// minimum_release_age still holds back, which mise's guide for tools that update themselves says not to install
+	// another way.
+	Command string
+	// Config is the project config that Command edits, where mise named one.
+	Config string
+	// Otherwise is the command for an install that no mise config names, where mise could not be asked.
+	Otherwise string
+}
+
+// Say is the advice as words that follow "run" or "Ask the human to run".
+func (a MiseAdvice) Say() string {
+	if a.Command == "" {
+		return "mise outdated --bump, which says why mise has no newer loupe to install yet"
+	}
+	s := a.Command
+	if a.Config != "" {
+		s += ", which edits " + a.Config
+	}
+	if a.Otherwise != "" {
+		s += ", or " + a.Otherwise + " where no mise config names loupe"
+	}
+	return s
+}
+
+// Guess is the advice for a mise install where mise cannot be asked: an upgrade that edits the config which names
+// loupe where it runs, or a first config entry where none names it.
+func Guess(u *Unsupported) MiseAdvice {
+	return MiseAdvice{Command: "mise upgrade --bump " + u.Tool, Otherwise: "mise use -g " + u.Backend + "@latest"}
+}
+
+// lsEntry is one version that `mise ls --json` lists.
+type lsEntry struct {
+	InstallPath string `json:"install_path"`
+	Source      struct {
+		Path string `json:"path"`
+	} `json:"source"`
+}
+
+// outdatedEntry is one tool that `mise outdated --json` lists.
+type outdatedEntry struct {
+	Source struct {
+		Path string `json:"path"`
+	} `json:"source"`
+}
+
+// AskMise asks mise which of its configs asks for the mise install of loupe that u names, and what upgrading it
+// there would install, as mise's guide for tools that update themselves says. It looks first as from home, where only
+// the global config counts, then as from the working directory, where a project's config counts too: a global loupe
+// run by its path inside a project that pins loupe is the global config's. It returns false where mise cannot be
+// asked, and the caller guesses. A nil run means Exec.
+func AskMise(ctx context.Context, run Runner, home string, u *Unsupported) (MiseAdvice, bool) {
+	if run == nil {
+		run = Exec
+	}
+	call := func(dir string, args ...string) ([]byte, bool) {
+		if dir != "" {
+			args = append([]string{"-C", dir}, args...)
+		}
+		callCtx, cancel := context.WithTimeout(ctx, miseLimit)
+		defer cancel()
+		ran := run(callCtx, "mise", args...)
+		return ran.Stdout, ran.Err == nil && ran.Status == 0
+	}
+	views := []struct {
+		dir    string
+		global bool
+	}{{home, true}, {"", false}}
+	for _, v := range views {
+		if v.global && home == "" {
+			continue
+		}
+		out, ok := call(v.dir, "ls", "--json", u.Tool)
+		if !ok {
+			return MiseAdvice{}, false
+		}
+		var entries []lsEntry
+		if json.Unmarshal(out, &entries) != nil {
+			return MiseAdvice{}, false
+		}
+		config := ""
+		for _, entry := range entries {
+			install := entry.InstallPath
+			if resolved, err := filepath.EvalSymlinks(install); err == nil {
+				install = resolved
+			}
+			if install != "" && strings.HasPrefix(u.Path, install+string(filepath.Separator)) {
+				config = entry.Source.Path
+			}
+		}
+		if config == "" {
+			continue
+		}
+		args := []string{"outdated", "--bump", "--json"}
+		if v.global {
+			args = append(args, "--global")
+		}
+		out, ok = call(v.dir, append(args, u.Tool)...)
+		if !ok {
+			return MiseAdvice{}, false
+		}
+		var outdated map[string]outdatedEntry
+		if json.Unmarshal(out, &outdated) != nil {
+			return MiseAdvice{}, false
+		}
+		for _, o := range outdated {
+			if o.Source.Path != config {
+				continue
+			}
+			if v.global {
+				return MiseAdvice{Command: "mise upgrade --global --bump " + u.Tool}, true
+			}
+			return MiseAdvice{Command: "mise upgrade --bump " + u.Tool, Config: config}, true
+		}
+		return MiseAdvice{}, true
+	}
+	return MiseAdvice{Command: "mise use -g " + u.Backend + "@latest"}, true
+}

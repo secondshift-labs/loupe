@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -53,13 +54,32 @@ func AfterCommand(ctx context.Context, e Env, a After) []string {
 	if !e.cache(func(c *updatecheck.Cache) { c.Latest = latest }) {
 		return lines
 	}
-	if !a.Auto || updatecheck.Available(e.Version, latest) == "" {
+	if updatecheck.Available(e.Version, latest) == "" {
+		return lines
+	}
+	e.rememberMise(ctx)
+	if !a.Auto {
 		return lines
 	}
 	if e.start(ctx, latest, a.Start) && a.Tell {
 		lines = append(lines, fmt.Sprintf("loupe %s is out, and this is %s; it is being installed in the background", latest, e.Version))
 	}
 	return lines
+}
+
+// rememberMise asks mise, for a loupe that it installed, what installs the latest release, and keeps the answer in
+// update-check.json for the warnings that capture and review give without the network. Where mise cannot answer, or
+// loupe is not mise's, it keeps no answer, and the warnings guess.
+func (e Env) rememberMise(ctx context.Context) {
+	var answer *updatecheck.MiseAnswer
+	_, err := Locate(e.Executable)
+	var u *Unsupported
+	if errors.As(err, &u) && u.Reason == "mise" && u.Tool != OldMiseTool {
+		if a, ok := AskMise(ctx, e.Run, e.getenv("HOME"), u); ok {
+			answer = &updatecheck.MiseAnswer{Path: u.Path, Command: a.Command, Config: a.Config}
+		}
+	}
+	e.cache(func(c *updatecheck.Cache) { c.Mise = answer })
 }
 
 // claim does what one command at a time may do: it says how a background update ended, and records the look that

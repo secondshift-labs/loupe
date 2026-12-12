@@ -32,6 +32,21 @@ const (
 type Cache struct {
 	CheckedAt time.Time `json:"checkedAt"`
 	Latest    string    `json:"latest"`
+	// Mise is what mise answered at the last look, for a loupe that mise installed and that is out of date, or nil
+	// where the look asked mise nothing or mise could not answer.
+	Mise *MiseAnswer `json:"mise,omitempty"`
+}
+
+// MiseAnswer is what installs the latest release over a loupe that mise installed, as mise answered it
+// (specs/062-auto-update). capture and review read it, so that their warnings need no network.
+type MiseAnswer struct {
+	// Path is the binary that mise answered for. An answer for another install is not taken.
+	Path string `json:"path"`
+	// Command installs the release. It has no text where mise has nothing to install, as for a release that its
+	// minimum_release_age still holds back.
+	Command string `json:"command,omitempty"`
+	// Config is the project config that Command edits.
+	Config string `json:"config,omitempty"`
 }
 
 // CachePath is a file at the data root, outside the runs directory that run.Walk lists.

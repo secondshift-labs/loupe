@@ -445,9 +445,11 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) (err error) {
 	}
 	var warnings []string
 	if available := cachedUpdate(deps, root); available != "" {
-		warnings = append(warnings, WarnUpdateAvailable)
-		es := deps.errStyle()
-		_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, updatecheck.Command)
+		if run, ok := cachedAdvice(deps, root); ok {
+			warnings = append(warnings, WarnUpdateAvailable)
+			es := deps.errStyle()
+			_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, run)
+		}
 	}
 
 	next := filingSteps(ref)

@@ -58,8 +58,10 @@ func runContext(ctx context.Context, clone string, env []string, stdin []byte, a
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		// A git killed by its context exits with a signal, which alone would not say that a cancel caused it.
-		if ctxErr := ctx.Err(); ctxErr != nil {
+		// A git killed by its context exits with a signal, which alone would not say that a cancel caused it. A git
+		// that exited on its own keeps its own failure, even when a cancel came after.
+		var exitErr *exec.ExitError
+		if ctxErr := ctx.Err(); ctxErr != nil && errors.As(err, &exitErr) && !exitErr.Exited() {
 			err = errors.Join(ctxErr, err)
 		}
 		return nil, fmt.Errorf("git -C %s %s: %w: %s", clone, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))

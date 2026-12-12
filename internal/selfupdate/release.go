@@ -281,7 +281,8 @@ func readMarker(path string, owner uint32) ([]byte, bool) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, false
 	}
-	if st, ok := info.Sys().(*syscall.Stat_t); !ok || (st.Uid != owner && st.Uid != 0) {
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || (st.Uid != owner && st.Uid != 0) || info.Mode().Perm()&0o022 != 0 {
+		// A marker that a group or anybody else can write can be changed by somebody who could not write the binary.
 		return nil, false
 	}
 	data, err := io.ReadAll(io.LimitReader(f, markerMax))

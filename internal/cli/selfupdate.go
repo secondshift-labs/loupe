@@ -333,7 +333,7 @@ func runUninstall(cmd *cobra.Command, deps Deps) error {
 	}
 	dir, err := installDir(deps, installFixes{
 		mise: func(u *selfupdate.Unsupported) string {
-			return "mise unuse -g " + u.Tool + ", then remove the plugins as " + pluginRemoval + " shows"
+			return selfupdate.MiseUnuse(cmd.Context(), deps.UpdateRun, deps.Getenv, deps.home(), deps.WorkDir, u) + ", then remove the plugins as " + pluginRemoval + " shows"
 		},
 		notWritable: func(dir string) string {
 			return "remove " + filepath.Join(dir, "loupe") + " as a user who can write " + dir + ", then the plugins as " + pluginRemoval + " shows"

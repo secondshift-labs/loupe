@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -154,5 +155,130 @@ func TestReadMarkerReadsOnlyTheOwnersMarker(t *testing.T) {
 	}
 	if _, ok := readMarker(link, me); ok {
 		t.Error("readMarker read a marker through a link")
+	}
+	// Nor is one that a group can write, whose owner says nothing of who changed it.
+	if err := os.Chmod(path, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readMarker(path, me); ok {
+		t.Error("readMarker read a marker that a group can write")
+	}
+}
+
+// lsAnswers is a mise that answers ls from each view with the config that it is given for that view: global for the
+// global config from home, here for dir, and home for home's own mise.toml. An empty config lists the install with
+// no source, and an answer of "fail" fails.
+func lsAnswers(global, here, home string) Runner {
+	const install = "/data/mise/installs/loupe/0.21.0"
+	entry := func(config string) Ran {
+		switch config {
+		case "":
+			return Ran{Stdout: []byte(`[{"version":"0.21.0","install_path":"` + install + `"}]`)}
+		case "fail":
+			return Ran{Status: 1}
+		}
+		return Ran{Stdout: []byte(`[{"version":"0.21.0","install_path":"` + install + `","source":{"path":"` + config + `"}}]`)}
+	}
+	return func(_ context.Context, _ string, args ...string) Ran {
+		fromHome := len(args) > 1 && args[0] == "-C" && args[1] == "/home/u"
+		switch {
+		case slices.Contains(args, "ls") && fromHome && slices.Contains(args, "--global"):
+			return entry(global)
+		case slices.Contains(args, "ls") && fromHome:
+			return entry(home)
+		case slices.Contains(args, "ls"):
+			return entry(here)
+		}
+		return Ran{Stdout: []byte(`{}`)}
+	}
+}
+
+// uninstall names the mise command for the config that asks for loupe, as mise ls answers, and a command for no
+// config in particular where mise cannot say.
+func TestMiseUnuseNamesTheConfigsScope(t *testing.T) {
+	u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
+	const global = "/home/u/.config/mise/config.toml"
+	const unknown = "mise unuse loupe in the config that asks for it, with -g for the global config"
+	for name, c := range map[string]struct {
+		global, here, home, variable, want string
+	}{
+		"the global config":                 {global, "", "", "", "mise unuse -g loupe"},
+		"a project's config":                {"", "/proj/mise.toml", "", "", "mise unuse loupe"},
+		"home's own mise.toml":              {"", "", "/home/u/mise.toml", "", "mise -C /home/u unuse loupe"},
+		"no config":                         {"", "", "", "", "mise uninstall --all github:secondshift-labs/loupe"},
+		"the global config and a project's": {global, "/proj/mise.toml", "", "", unknown},
+		"no answer":                         {"fail", "", "", "", unknown},
+		"a session's mise version":          {global, "", "", "MISE_LOUPE_VERSION", unknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			getenv := func(v string) string {
+				if v == c.variable {
+					return "0.21.0"
+				}
+				return ""
+			}
+			if got := MiseUnuse(context.Background(), lsAnswers(c.global, c.here, c.home), getenv, "/home/u", "/work", u); got != c.want {
+				t.Errorf("MiseUnuse = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// Where the global config and a project's, seen from the working directory, both ask for the copy that runs, the
+// global command would leave the project's request as it is, and AskMise does not say which config to edit. Where
+// the working directory sees the global config itself, the global command stands.
+func TestTheSameCopyInTwoConfigsLeavesTheGuess(t *testing.T) {
+	u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
+	const global = "/home/u/.config/mise/config.toml"
+	for here, ok := range map[string]bool{global: true, "": true, "/proj/mise.toml": false} {
+		a, got := AskMise(context.Background(), lsAnswers(global, here, ""), "/home/u", "/work", u)
+		if got != ok || (ok && a.Command != "mise upgrade --global --bump loupe") {
+			t.Errorf("with %q seen from the working directory: AskMise = %+v, %v; want %v", here, a, got, ok)
+		}
+	}
+}
+
+// loupe runs only a mise that this user or root owns, and that no group and nobody else can write, nor its
+// directory.
+func TestOnlyATrustedMiseIsRun(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mise := filepath.Join(dir, "mise")
+	if err := os.WriteFile(mise, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "mise")
+	if err := os.Symlink(mise, link); err != nil {
+		t.Fatal(err)
+	}
+	if !trustedProgram(mise) || !trustedProgram(link) || !trustedProgram("/bin/sh") {
+		t.Error("trustedProgram refused a mise of the user's, a link to it, or root's /bin/sh")
+	}
+	if err := os.Chmod(mise, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	if trustedProgram(mise) {
+		t.Error("trustedProgram took a mise that a group can write")
+	}
+	if err := os.Chmod(mise, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if trustedProgram(mise) {
+		t.Error("trustedProgram took a mise in a directory that anybody can write")
+	}
+	if trustedProgram(filepath.Join(dir, "missing")) {
+		t.Error("trustedProgram took a mise that is not there")
+	}
+	// AskMise asks no mise that it does not trust, and the caller guesses.
+	lookMise = func() (string, error) { return mise, nil }
+	t.Cleanup(func() { lookMise = func() (string, error) { return exec.LookPath("mise") } })
+	u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
+	if a, ok := AskMise(context.Background(), lsAnswers("/home/u/.config/mise/config.toml", "", ""), "/home/u", "/work", u); ok {
+		t.Errorf("AskMise = %+v, true; want no answer from a mise that it does not trust", a)
 	}
 }

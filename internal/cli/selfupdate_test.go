@@ -776,6 +776,15 @@ func TestUninstallRefusals(t *testing.T) {
 			t.Errorf("fix = %q, want mise unuse", fix)
 		}
 	})
+	t.Run("mise install that the global config asks for", func(t *testing.T) {
+		f := newSelfUpdateFixture(t, "0.21.0")
+		f.deps.Executable = miseMarked(f, "short = \"loupe\"\nfull = \"github:secondshift-labs/loupe\"\n")
+		misePlays(t, f, "/home/u/.config/mise/config.toml", "", "", `{}`, "", false)
+		errObj := wantCode(t, Execute(f.deps, []string{"uninstall", "--json"}), f.streams, refusal.UpdateUnsupported)
+		if fix, _ := errObj["fix"].(string); !strings.HasPrefix(fix, "mise unuse -g loupe, then remove the plugins") {
+			t.Errorf("fix = %q, want mise unuse -g for the global config", fix)
+		}
+	})
 	t.Run("directory not writable", func(t *testing.T) {
 		skipAsRoot(t)
 		f := newSelfUpdateFixture(t, "0.21.0")

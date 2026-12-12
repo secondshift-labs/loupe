@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/secondshift-labs/loupe/internal/diff"
 	"github.com/secondshift-labs/loupe/internal/refusal"
@@ -407,5 +408,20 @@ func TestFetchPRCanceledWrapsTheCancel(t *testing.T) {
 	}
 	if err := FetchPR(t.Context(), t.TempDir(), 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"); errors.Is(err, context.Canceled) {
 		t.Errorf("FetchPR that failed on its own: %v; want no cancel in it", err)
+	}
+}
+
+// A git the cancel kills while it runs, here through an alias that sleeps, ends at once and says the cancel caused it.
+func TestRunContextCanceledWhileGitRuns(t *testing.T) {
+	repo := gitrepo.New(t, "o", "r", 7)
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	start := time.Now()
+	_, err := runContext(ctx, repo.Dir, cleanEnv(), nil, "-c", "alias.slow=!sleep 30", "slow")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("git killed by its cancel: %v; want it to wrap context.Canceled", err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("canceled git took %s to end; want its process group killed at once", took)
 	}
 }

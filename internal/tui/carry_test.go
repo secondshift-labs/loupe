@@ -20,6 +20,7 @@ import (
 	"github.com/secondshift-labs/loupe/internal/github"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
+	"github.com/secondshift-labs/loupe/internal/style"
 )
 
 // rewrittenHead is the head a force-push left the pull request at; the captured 1111111 is no longer in its history.
@@ -321,5 +322,51 @@ func TestSmallWindowQDoesNotCancelACarry(t *testing.T) {
 	update(t, m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	if !canceled {
 		t.Error("ctrl+c did not cancel the carry")
+	}
+}
+
+func TestCarryOfferNeedsACarryRefusal(t *testing.T) {
+	m := newModel(t, readyFixture(t, "reviewer", "author"))
+	m.cfg.Carry = func(context.Context, string) (Carried, error) { return Carried{}, nil }
+	if m.offerCarry(refusal.New(refusal.Changed, "the draft changed", "loupe review")) || m.view == viewCarry {
+		t.Error("offered a carry for a refusal that is not a rewritten history")
+	}
+}
+
+func TestCarryFinishedEndsReviewOnAFailureThatIsNoRefusal(t *testing.T) {
+	m := newModel(t, newFixture(t))
+	m.carrying = true
+	m.carryFinished(carryDone{err: errors.New("disk full")})
+	if m.Err() == nil || m.Err().Error() != "disk full" {
+		t.Errorf("Err() = %v; want the carry's failure", m.Err())
+	}
+	m = newModel(t, newFixture(t))
+	m.carryFinished(carryDone{carried: Carried{Dir: t.TempDir()}})
+	if m.Err() == nil {
+		t.Error("a carried round that cannot be read did not end review")
+	}
+}
+
+func TestCarriedNoticeCountsTheAssessmentsToRecheck(t *testing.T) {
+	kind, text := carriedNotice("acme/widgets#42@2", rewrittenHead, draft.Carried{Same: true, Recheck: []string{"r1", "r2"}})
+	if kind != style.Warn || text != "carried to acme/widgets#42@2 at 9999999: 2 assessments to recheck: loupe assess" {
+		t.Errorf("notice %v %q", kind, text)
+	}
+	if kind, _ := carriedNotice("acme/widgets#42@2", rewrittenHead, draft.Carried{Same: true}); kind != style.Good {
+		t.Errorf("a carry with nothing to look at again warns: %v", kind)
+	}
+}
+
+func TestCarryOfferShortensForAShortPane(t *testing.T) {
+	m := modelOf(t, readyFixture(t, "reviewer", "author"), testEnv, 60, 12)
+	m.carryHead, m.view = rewrittenHead, viewCarry
+	if footer := ansi.Strip(strings.Join(m.viewFooter(), " ")); !strings.Contains(footer, "y carry") {
+		t.Errorf("footer %q; want the carry's keys", footer)
+	}
+	for _, height := range []int{9, 7} {
+		m.height = height
+		if view := ansi.Strip(m.carryView()); !strings.Contains(view, "Head moved") {
+			t.Errorf("height %d: offer lacks its title:\n%s", height, view)
+		}
 	}
 }

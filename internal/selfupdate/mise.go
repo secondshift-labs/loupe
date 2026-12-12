@@ -155,6 +155,10 @@ func AskMise(ctx context.Context, run Runner, home, dir string, u *Unsupported) 
 	if run == nil {
 		run = Exec
 	}
+	// mise asks its own versions host, mise-versions.jdx.dev, before GitHub. Principle III allows the GitHub API and
+	// no such service, so mise is told to ask GitHub itself. Once a day, that stays well inside GitHub's anonymous
+	// rate limit.
+	ctx = WithEnv(ctx, "MISE_USE_VERSIONS_HOST=false")
 	call := func(dir string, args ...string) ([]byte, bool) {
 		if dir != "" {
 			args = append([]string{"-C", dir}, args...)

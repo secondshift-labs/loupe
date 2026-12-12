@@ -3,6 +3,8 @@ package selfupdate
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -102,5 +104,46 @@ func TestOverridden(t *testing.T) {
 	}
 	if Overridden(nil, "loupe") {
 		t.Error("Overridden with no getenv = true")
+	}
+}
+
+// mise is asked with its versions host off, so that it asks the GitHub API itself and reaches no other service
+// (Principle III), and Exec gives the program it runs the entries that the context holds.
+func TestAskMiseKeepsMiseToTheGitHubAPI(t *testing.T) {
+	u := &Unsupported{Reason: "mise", Path: "/data/mise/installs/loupe/0.21.0/loupe", Tool: "loupe", Backend: MiseTool}
+	calls := 0
+	run := func(ctx context.Context, _ string, args ...string) Ran {
+		calls++
+		if !slices.Contains(EnvOf(ctx), "MISE_USE_VERSIONS_HOST=false") {
+			t.Errorf("mise %q ran with %q, want its versions host off", args, EnvOf(ctx))
+		}
+		return Ran{Stdout: []byte(`[]`)}
+	}
+	if _, ok := AskMise(context.Background(), run, "/home/u", "/work", u); !ok || calls == 0 {
+		t.Fatalf("AskMise answered %v after %d calls", ok, calls)
+	}
+
+	ran := Exec(WithEnv(context.Background(), "LOUPE_TEST_ENV=from the context"), "sh", "-c", `printf %s "$LOUPE_TEST_ENV"`)
+	if ran.Err != nil || string(ran.Stdout) != "from the context" {
+		t.Errorf("Exec = %q, %v; want the context's entry in the environment", ran.Stdout, ran.Err)
+	}
+}
+
+// A marker counts only where the binary's owner, or root, owns it: another user who can write a shared directory
+// above the binary cannot stop loupe from updating it.
+func TestReadMarkerReadsOnlyTheOwnersMarker(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root owns every marker that it writes, and root's markers count")
+	}
+	path := filepath.Join(t.TempDir(), ".mise.backend.toml")
+	if err := os.WriteFile(path, []byte("full = \"github:secondshift-labs/loupe\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	me := uint32(os.Getuid()) //nolint:gosec // G115: a user id fits.
+	if _, ok := readMarker(path, me); !ok {
+		t.Error("readMarker skipped a marker that the binary's owner owns")
+	}
+	if _, ok := readMarker(path, me+1); ok {
+		t.Error("readMarker read a marker that another user owns")
 	}
 }

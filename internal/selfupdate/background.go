@@ -129,7 +129,9 @@ func (e Env) claim(tell bool) (lines []string, look bool) {
 		return lines, false
 	}
 	c := updatecheck.Read(path)
-	c.CheckedAt = e.now()
+	// mise's answer is dropped with the claim, so a lookup that fails leaves the warnings to the guess, and never to
+	// an answer, such as a hold, from a day before.
+	c.CheckedAt, c.Mise = e.now(), nil
 	return lines, updatecheck.Write(path, c) == nil
 }
 

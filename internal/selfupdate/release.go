@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -193,9 +194,15 @@ const (
 // repository, which needs two commands to move, and otherwise the name and the backend that the marker records, or
 // MiseTool where either is missing or holds more than a tool's name can.
 func miseMarker(path string) (name, backend string, found int) {
+	var owner uint32
+	if info, err := os.Stat(path); err == nil {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			owner = st.Uid
+		}
+	}
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
 		for _, m := range miseMarkers {
-			data, ok := readMarker(filepath.Join(dir, m.file))
+			data, ok := readMarker(filepath.Join(dir, m.file), owner)
 			if !ok {
 				continue
 			}
@@ -243,14 +250,20 @@ func namesLoupe(backend string) string {
 }
 
 // readMarker reads a marker that is a regular file, up to markerMax. It opens the file without blocking, so that a
-// pipe or a device in a marker's place cannot hold the command that looked.
-func readMarker(path string) ([]byte, bool) {
+// pipe or a device in a marker's place cannot hold the command that looked. Only a marker that owner, the binary's
+// owner, or root owns is read: mise writes it as the user that installs the binary, and another user who can write
+// a shared directory above the binary could otherwise stop loupe from updating it.
+func readMarker(path string, owner uint32) ([]byte, bool) {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0) //nolint:gosec // G304: a fixed name in the binary's own directories.
 	if err != nil {
 		return nil, false
 	}
 	defer func() { _ = f.Close() }()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || (st.Uid != owner && st.Uid != 0) {
 		return nil, false
 	}
 	data, err := io.ReadAll(io.LimitReader(f, markerMax))

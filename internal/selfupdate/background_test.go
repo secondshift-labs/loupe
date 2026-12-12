@@ -573,6 +573,23 @@ func TestAfterCommandKeepsWhatMiseAnswers(t *testing.T) {
 	}
 }
 
+// The claim of a lookup drops mise's answer from an earlier look, so a lookup that fails leaves the warnings to the
+// guess, and never to a hold from a day before.
+func TestAFailedLookupDropsAnEarlierMiseAnswer(t *testing.T) {
+	f := newFixture(t, "0.21.0")
+	stale := &updatecheck.MiseAnswer{Path: f.target, Command: "mise upgrade --bump loupe", Held: true}
+	if err := os.MkdirAll(f.env.Root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := updatecheck.Write(updatecheck.CachePath(f.env.Root), updatecheck.Cache{Latest: "0.22.0", Mise: stale}); err != nil {
+		t.Fatal(err)
+	}
+	f.after(After{Auto: true, Tell: true})
+	if c := updatecheck.Read(updatecheck.CachePath(f.env.Root)); c.CheckedAt.IsZero() || c.Mise != nil {
+		t.Errorf("cache = %+v, mise %+v; want the claimed lookup and no answer", c, c.Mise)
+	}
+}
+
 // The lookup drops mise's answer from an earlier look in the same write that records the release, so a look that
 // stops before mise answers never pairs a new release with an old answer.
 func TestAfterCommandDropsAnEarlierMiseAnswer(t *testing.T) {

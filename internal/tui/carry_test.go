@@ -373,6 +373,35 @@ func TestCarryThatStoppedNamesWhatChangedMeanwhile(t *testing.T) {
 	}
 }
 
+// A round captured closed never warns that the pull request closed, so the carry that records the close says it.
+func TestCarrySaysThatThePullRequestClosedSinceTheOldRound(t *testing.T) {
+	for _, tc := range []struct {
+		was, now string
+		want     bool
+	}{{"open", "closed", true}, {"", "closed", true}, {"closed", "closed", false}, {"open", "open", false}} {
+		t.Run(tc.was+" to "+tc.now, func(t *testing.T) {
+			dir := newFixture(t)
+			m := newModel(t, dir)
+			target, err := run.LoadTarget(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target.PRState = tc.now
+			if err := run.WriteJSONAtomic(filepath.Join(dir, "target.json"), target); err != nil {
+				t.Fatal(err)
+			}
+			m.target.PRState = tc.was
+			m.carryFinished(carryDone{carried: Carried{Dir: dir, Carried: draft.Carried{Same: true}}})
+			if m.Err() != nil {
+				t.Fatal(m.Err())
+			}
+			if got := strings.Contains(m.notice, "the pull request is closed"); got != tc.want {
+				t.Errorf("notice %q; want the close named: %v", m.notice, tc.want)
+			}
+		})
+	}
+}
+
 func TestCarriedNoticeCountsTheAssessmentsToRecheck(t *testing.T) {
 	kind, text := carriedNotice("acme/widgets#42@2", rewrittenHead, draft.Carried{Same: true, Recheck: []string{"r1", "r2"}})
 	if kind != style.Warn || text != "carried to acme/widgets#42@2 at 9999999: 2 assessments to recheck: loupe assess" {

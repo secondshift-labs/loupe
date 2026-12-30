@@ -95,10 +95,15 @@ func (m *Model) carryFinished(msg carryDone) tea.Cmd {
 		}
 		return m.fail(err)
 	}
+	was := m.target.PRState
 	if err := m.enterRound(msg.carried.Dir); err != nil {
 		return m.fail(err)
 	}
 	kind, text := carriedNotice(fmt.Sprintf("%s@%d", m.ref(), m.target.Round), m.target.HeadSHA, msg.carried.Carried)
+	// publish.ClosedSince never warns about a round captured closed, so this is where the human learns of the close.
+	if was != "closed" && m.target.PRState == "closed" {
+		kind, text = style.Warn, text+"; the pull request is closed"
+	}
 	m.say(kind, text)
 	return nil
 }

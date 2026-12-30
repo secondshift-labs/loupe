@@ -2,6 +2,7 @@ package gitx
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,8 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/secondshift-labs/loupe/internal/diff"
 	"github.com/secondshift-labs/loupe/internal/refusal"
@@ -98,7 +102,7 @@ func TestFetchPRWritesOnlyLoupeRefs(t *testing.T) {
 	repo := gitrepo.New(t, "o", "r", 7)
 	before := repo.Snapshot()
 	baseRef, headRef := "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"
-	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
+	if err := FetchPR(t.Context(), repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
 		t.Fatal(err)
 	}
 	after := repo.Snapshot()
@@ -178,7 +182,7 @@ func TestFetchPRIgnoresHooksTagsAndPruneConfig(t *testing.T) {
 	}
 
 	before := repo.Snapshot()
-	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"); err != nil {
+	if err := FetchPR(t.Context(), repo.Dir, 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"); err != nil {
 		t.Fatal(err)
 	}
 	if d := before.DiffIgnoringLoupeRefs(repo.Snapshot()); len(d) != 0 {
@@ -203,7 +207,7 @@ func TestDiffIgnoresUserDiffConfigAndEnvironment(t *testing.T) {
 	// The blank line in notes.txt is context, which diff.suppressBlankEmpty would write without its leading space.
 	repo.PushHead(map[string]string{"src/app.go": strings.Join(app, "\n") + "\n", "notes.txt": "one\ntwo\n\nthree\nfour, changed\n"})
 	baseRef, headRef := "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"
-	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
+	if err := FetchPR(t.Context(), repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
 		t.Fatal(err)
 	}
 	want, err := Diff(repo.Dir, baseRef, headRef)
@@ -241,7 +245,7 @@ func TestDiffIgnoresUserDiffConfigAndEnvironment(t *testing.T) {
 func TestDiffIgnoresUserSubmoduleConfig(t *testing.T) {
 	repo := gitrepo.New(t, "o", "r", 7)
 	baseRef, headRef := "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"
-	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
+	if err := FetchPR(t.Context(), repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
 		t.Fatal(err)
 	}
 	env := append(cleanEnv(), "GIT_INDEX_FILE="+filepath.Join(t.TempDir(), "index"))
@@ -284,7 +288,7 @@ func TestFetchPRIgnoresGitNamespace(t *testing.T) {
 	repo := gitrepo.New(t, "o", "r", 7)
 	t.Setenv("GIT_NAMESPACE", "elsewhere")
 	baseRef, headRef := "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"
-	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
+	if err := FetchPR(t.Context(), repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
 		t.Fatal(err)
 	}
 	if after := repo.Snapshot(); after.Refs[baseRef] != repo.BaseSHA() || after.Refs[headRef] != repo.HeadSHA() {
@@ -297,7 +301,7 @@ func TestDiffIsAgainstTheMergeBase(t *testing.T) {
 	mergeBase := repo.BaseSHA()
 	base := repo.PushBase(map[string]string{"README.md": "# widgets, moved on\n"})
 	baseRef, headRef := "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"
-	if err := FetchPR(repo.Dir, 7, base, baseRef, headRef); err != nil {
+	if err := FetchPR(t.Context(), repo.Dir, 7, base, baseRef, headRef); err != nil {
 		t.Fatal(err)
 	}
 	got, err := MergeBase(repo.Dir, baseRef, headRef)
@@ -321,7 +325,7 @@ func TestFetchPRIgnoresConfiguredFetchRefspecs(t *testing.T) {
 	repo := gitrepo.New(t, "o", "r", 7)
 	setConfig(t, repo.Dir, "--add", "remote.origin.fetch", "+refs/pull/*/head:refs/remotes/origin/pr/*")
 	before := repo.Snapshot()
-	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"); err != nil {
+	if err := FetchPR(t.Context(), repo.Dir, 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"); err != nil {
 		t.Fatal(err)
 	}
 	if d := before.DiffIgnoringLoupeRefs(repo.Snapshot()); len(d) != 0 {
@@ -339,7 +343,7 @@ func TestRevParseMissingRef(t *testing.T) {
 func TestBlobReadsAFileAtARefAndChangesNothing(t *testing.T) {
 	repo := gitrepo.New(t, "o", "r", 7)
 	baseRef, headRef := "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"
-	if err := FetchPR(repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
+	if err := FetchPR(t.Context(), repo.Dir, 7, repo.BaseSHA(), baseRef, headRef); err != nil {
 		t.Fatal(err)
 	}
 	before := repo.Snapshot()
@@ -382,5 +386,81 @@ func TestRemoteLookupsReturnTheGitFailure(t *testing.T) {
 				t.Fatalf("got %v, want the git failure", err)
 			}
 		})
+	}
+}
+
+// A review window cancels a carry whose fetch stalls, so the fetch ends with its context (specs/067-review-carry-prompt).
+func TestFetchPRStopsWhenItsContextEnds(t *testing.T) {
+	repo := gitrepo.New(t, "o", "r", 7)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := FetchPR(ctx, repo.Dir, 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"); err == nil {
+		t.Fatal("FetchPR with an ended context succeeded")
+	}
+}
+
+// A git the context killed says so, so a canceled carry is told from a failed one (specs/067-review-carry-prompt).
+func TestFetchPRCanceledWrapsTheCancel(t *testing.T) {
+	repo := gitrepo.New(t, "o", "r", 7)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := FetchPR(ctx, repo.Dir, 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("FetchPR after a cancel: %v; want it to wrap context.Canceled", err)
+	}
+	if err := FetchPR(t.Context(), t.TempDir(), 7, repo.BaseSHA(), "refs/loupe/o/r/7/1/base", "refs/loupe/o/r/7/1/head"); errors.Is(err, context.Canceled) {
+		t.Errorf("FetchPR that failed on its own: %v; want no cancel in it", err)
+	}
+}
+
+// A git the cancel kills while it runs, here through an alias that sleeps, ends at once and says the cancel caused it.
+func TestRunContextCanceledWhileGitRuns(t *testing.T) {
+	repo := gitrepo.New(t, "o", "r", 7)
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(300*time.Millisecond, cancel)
+	start := time.Now()
+	_, err := runContext(ctx, repo.Dir, cleanEnv(), nil, "-c", "alias.slow=!sleep 30", "slow")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("git killed by its cancel: %v; want it to wrap context.Canceled", err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("canceled git took %s to end; want its process group killed at once", took)
+	}
+}
+
+// A transport that ignores SIGTERM, as an ssh command may, outlives git's graceful stop, so a cancel ends with SIGKILL
+// to the whole group, even when git exits first (specs/067-review-carry-prompt).
+func TestRunContextCancelKillsAChildThatIgnoresTerm(t *testing.T) {
+	repo := gitrepo.New(t, "o", "r", 7)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	alias := "alias.stubborn=!sh -c \"trap '' TERM; echo \\$\\$ > " + pidFile + "; exec sleep 30\""
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for {
+			if _, err := os.Stat(pidFile); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	if _, err := runContext(ctx, repo.Dir, cleanEnv(), nil, "-c", alias, "stubborn"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("runContext: %v; want it canceled", err)
+	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("child %d that ignores SIGTERM still runs after the cancel returned", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

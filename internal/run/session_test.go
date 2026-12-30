@@ -193,3 +193,109 @@ func TestOpenSessionReturnsTheErrorsOfAPullRequest(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionAloneSeesOnlyOtherReviewsAndKeepsItsLock(t *testing.T) {
+	dir := t.TempDir()
+	own, err := HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = own.Release() }()
+	if alone, err := own.Alone(); err != nil || !alone {
+		t.Errorf("Alone with no other review: %v, %v; want true", alone, err)
+	}
+	if open, err := SessionOpen(dir); err != nil || !open {
+		t.Errorf("SessionOpen after Alone: %v, %v; want the session still held", open, err)
+	}
+	other, err := HoldSession(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alone, err := own.Alone(); err != nil || alone {
+		t.Errorf("Alone beside another review: %v, %v; want false", alone, err)
+	}
+	if err := other.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := SessionOpen(dir); err != nil || !open {
+		t.Errorf("SessionOpen after a failed upgrade: %v, %v; want the session held again", open, err)
+	}
+}
+
+// A session taken on a run's files before they appear is held at the run from its first moment, so no probe of the
+// run ever finds it closed (specs/067-review-carry-prompt).
+func TestSessionStagedIsHeldWhenTheRunAppears(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "o", "r", "7", "2")
+	var held *Session
+	err := CreateRunStaged(dir, Target{Owner: "o", Repo: "r", Number: 7, Round: 2}, nil, []byte("{}\n"), nil, func(tmp string) error {
+		if _, statErr := os.Lstat(dir); !errors.Is(statErr, os.ErrNotExist) {
+			t.Errorf("run exists before its session is held: %v", statErr)
+		}
+		var err error
+		held, err = HoldSession(tmp)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Release() }()
+	if open, err := SessionOpen(dir); err != nil || !open {
+		t.Errorf("SessionOpen on the new run: %v, %v; want held", open, err)
+	}
+}
+
+// A carry holds round 2 before it lets go of round 1. A scan that listed the rounds before round 2 appeared lists them
+// again, so it finds round 2 held rather than round 1 let go and nothing else (specs/067-review-carry-prompt).
+func TestOpenSessionFindsARoundThatAppearedDuringTheScan(t *testing.T) {
+	root := t.TempDir()
+	first := RunDir(root, "o", "r", 1, 1)
+	mkdirs(t, first)
+	old, err := HoldSession(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	once := false
+	roundsListed = func() {
+		if once {
+			return
+		}
+		once = true
+		second := RunDir(root, "o", "r", 1, 2)
+		mkdirs(t, second)
+		holdFor(t, second)
+		if err := old.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { roundsListed = func() {} })
+	open, ok, err := OpenSession(root, Ref{Owner: "o", Repo: "r", Number: 1, Round: 1})
+	if err != nil || !ok || open.Round != 2 {
+		t.Errorf("OpenSession = %s, %v, %v; want round 2 open", open, ok, err)
+	}
+}
+
+func TestSessionAloneReportsAProbeItCannotMake(t *testing.T) {
+	s, err := HoldSession(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Alone(); err == nil || !strings.HasPrefix(err.Error(), "probe review session ") {
+		t.Errorf("Alone on a released session: %v; want the probe's failure", err)
+	}
+}
+
+func TestCreateRunStagedKeepsNoRunWhenStagedFails(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "o", "r", "7", "2")
+	err := CreateRunStaged(dir, Target{Owner: "o", Repo: "r", Number: 7, Round: 2}, nil, []byte("{}\n"), nil, func(string) error {
+		return errors.New("no session")
+	})
+	if err == nil || err.Error() != "no session" {
+		t.Fatalf("CreateRunStaged: %v; want the staged failure", err)
+	}
+	if _, statErr := os.Lstat(dir); !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("run exists after its staging failed: %v", statErr)
+	}
+}

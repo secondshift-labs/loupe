@@ -347,7 +347,7 @@ func carriedSection(open []RecordAssessment, in Input) string {
 			item += " · " + carriedLocation(in, loc, f.FiledIn.Commit)
 		}
 		if commit := f.FiledIn.Commit; anyCommit.MatchString(commit) {
-			item += " · filed at " + CodeSpan(shortSHA(commit))
+			item += " · filed at " + CodeSpan(ShortSHA(commit))
 		}
 		items[i] = item
 	}
@@ -697,7 +697,8 @@ func filesURL(in Input, loc *Location) string {
 	return fmt.Sprintf("https://github.com/%s/%s/pull/%d/files#diff-%s%s", in.Owner, in.Repo, in.Number, hex.EncodeToString(sum[:]), anchor)
 }
 
-func shortSHA(sha string) string {
+// ShortSHA is the seven characters GitHub shows for a commit.
+func ShortSHA(sha string) string {
 	if len(sha) > 7 {
 		return sha[:7]
 	}
@@ -714,7 +715,7 @@ func plural(n int, one, many string) string {
 // commitLink is the reviewed commit as a code span linked to it on GitHub, so a reader can open exactly what was
 // reviewed. Without the repository it stays a bare code span.
 func commitLink(in Input) string {
-	span := CodeSpan(OneLine(shortSHA(in.HeadSHA)))
+	span := CodeSpan(OneLine(ShortSHA(in.HeadSHA)))
 	if in.Owner == "" || in.Repo == "" {
 		return span
 	}

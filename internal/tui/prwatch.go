@@ -24,6 +24,8 @@ type prTickMsg struct{}
 type prResultMsg struct {
 	pr  github.PullRequest
 	err error
+	// round is the round the check started on. A carry can move review to the next one before it answers.
+	round int
 }
 
 // liveState is what the checks have found. A failed check sets err and keeps the rest as the last success left it,
@@ -45,24 +47,27 @@ func (m *Model) startPRCheck() tea.Cmd {
 	ctx, client, target := m.watchCtx, m.cfg.GitHub, m.target
 	return func() tea.Msg {
 		if client == nil {
-			return prResultMsg{err: errors.New("no GitHub client")}
+			return prResultMsg{err: errors.New("no GitHub client"), round: target.Round}
 		}
 		c, err := client()
 		if err != nil {
-			return prResultMsg{err: err}
+			return prResultMsg{err: err, round: target.Round}
 		}
 		ctx, cancel := context.WithTimeout(ctx, prTimeout)
 		defer cancel()
 		pr, err := c.PullRequest(ctx, target.Owner, target.Repo, target.Number)
-		return prResultMsg{pr: pr, err: err}
+		return prResultMsg{pr: pr, err: err, round: target.Round}
 	}
 }
 
 // applyPR records a check's result and arms the next check one interval after it, so checks never overlap.
 func (m *Model) applyPR(msg prResultMsg) tea.Cmd {
-	if msg.err != nil {
+	switch {
+	case msg.round != m.target.Round:
+		// Compared with the new round's head, the old round's answer would read as a moved head.
+	case msg.err != nil:
 		m.live.err = true
-	} else {
+	default:
 		m.live = liveState{checked: true, closed: publish.ClosedSince(m.target, msg.pr), head: msg.pr.HeadSHA}
 	}
 	m.prPending = ""

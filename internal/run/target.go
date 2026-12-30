@@ -224,7 +224,13 @@ const CommentsFile = "comments.json"
 // CreateRun takes the draft and the optional files, such as PreviousFile and CommentsFile, as bytes because run must
 // not import draft or publish. The run appears complete or not at all: files are written to a sibling temp directory
 // that is renamed into place.
-func CreateRun(dir string, target Target, diff, draftJSON []byte, optional map[string][]byte) (err error) {
+func CreateRun(dir string, target Target, diff, draftJSON []byte, optional map[string][]byte) error {
+	return CreateRunStaged(dir, target, diff, draftJSON, optional, nil)
+}
+
+// CreateRunStaged is CreateRun that runs staged on the temp directory, once its files are written, before the rename.
+// What staged opens there, such as a review session, is in place the moment the run appears.
+func CreateRunStaged(dir string, target Target, diff, draftJSON []byte, optional map[string][]byte, staged func(tmp string) error) (err error) {
 	switch _, statErr := os.Lstat(dir); {
 	case statErr == nil:
 		return refusal.New(refusal.Internal, fmt.Sprintf("run directory %s already exists", dir), "file an issue")
@@ -256,6 +262,11 @@ func CreateRun(dir string, target Target, diff, draftJSON []byte, optional map[s
 	}
 	for name, data := range optional {
 		if err = WriteFileAtomic(filepath.Join(tmp, name), data); err != nil {
+			return err
+		}
+	}
+	if staged != nil {
+		if err = staged(tmp); err != nil {
 			return err
 		}
 	}

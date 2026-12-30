@@ -119,9 +119,7 @@ func runReview(cmd *cobra.Command, deps Deps, args []string) error {
 	published, replayed, returned, err := reviewSession(deps, dir, check, jsonMode, closeIn, held.carry(deps))
 	// Every result, an error included, names the round review ended on.
 	if held.dir != dir {
-		if recordErr := recordRun(cmd, held.ref, held.dir); recordErr != nil {
-			return errors.Join(err, recordErr, held.release())
-		}
+		err = errors.Join(err, recordRun(cmd, held.ref, held.dir))
 	}
 	if err != nil {
 		_ = held.release()
@@ -152,10 +150,8 @@ func (h *heldRound) release() error {
 }
 
 // carry runs loupe capture --carry for the window (specs/067-review-carry-prompt). It first records the hand-back, as
-// quitting review does. The carry refuses review-open while any session is open on the round, so its probe asks
-// whether a review other than this one holds it. The new round's session is taken on its files before they appear as
-// the round, and the old one released after, so a handoff finds one of them held whenever it probes. Holding the old
-// round longer would send a handoff of it to wait on a round that is never published.
+// quitting review does. The new round's session is taken before the old one is released, so a handoff finds one of
+// them held whenever it probes.
 func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried, error) {
 	return func(ctx context.Context, head string) (tui.Carried, error) {
 		target, err := run.LoadTarget(h.dir)
@@ -205,6 +201,7 @@ func (h *heldRound) carry(deps Deps) func(context.Context, string) (tui.Carried,
 			}
 			return tui.Carried{}, windowFix(err, target.ClonePath)
 		}
+		// Held longer, the old session would send a handoff of its round to wait on a round that is never published.
 		if err := h.release(); err != nil {
 			_ = session.Release()
 			return tui.Carried{}, err
@@ -244,9 +241,9 @@ func cutShort(err error) bool {
 
 // windowFix makes a fix that runs capture work from the shell: the human quits review first, since a carry refuses
 // review-open, and runs it in the clone, since the shell may be elsewhere. A fix that names its own --repo keeps it.
-// The refs a failed fetch left are not named for cleanup: a retry updates them in place, and a removal after that
-// retry would delete the new round's refs.
 func windowFix(err error, clone string) error {
+	// The refs a failed fetch left are not named for cleanup: a retry updates them in place, and a removal after that
+	// retry would delete the new round's refs.
 	var ce *cleanupError
 	if errors.As(err, &ce) {
 		err = ce.err

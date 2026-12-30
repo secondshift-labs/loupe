@@ -203,13 +203,9 @@ func runCapture(cmd *cobra.Command, deps Deps, rawURL string) error {
 	if err := recordRun(cmd, c.ref, c.dir); err != nil {
 		return err
 	}
-	root, err := run.DataRoot(deps.Getenv)
-	if err != nil {
-		return err
-	}
 	var warnings []string
-	if available := cachedUpdate(deps, root); available != "" {
-		if run, ok := cachedAdvice(deps, root); ok {
+	if available := cachedUpdate(deps, c.root); available != "" {
+		if run, ok := cachedAdvice(deps, c.root); ok {
 			warnings = append(warnings, WarnUpdateAvailable)
 			es := deps.errStyle()
 			_, _ = fmt.Fprintf(deps.Stderr, "%s %s. Ask the human to run %s\n", es.Emphasis(es.Warn).Render("warning:"), available, run)
@@ -268,6 +264,7 @@ type captureRequest struct {
 
 // captured is the round a capture created and what its result reports.
 type captured struct {
+	root                        string
 	ref                         run.Ref
 	dir                         string
 	target                      run.Target
@@ -566,7 +563,7 @@ func capturePR(ctx context.Context, deps Deps, req captureRequest) (_ captured, 
 	if unlockErr != nil {
 		return captured{}, unlockErr
 	}
-	return captured{ref: ref, dir: dir, target: target, cleanup: cleanup, previous: previous, comments: comments,
+	return captured{root: root, ref: ref, dir: dir, target: target, cleanup: cleanup, previous: previous, comments: comments,
 		carried: carried, draft: empty, carry: c}, nil
 }
 

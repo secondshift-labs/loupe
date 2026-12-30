@@ -50,3 +50,13 @@ func TestSilentWhenArgPrintsNothing(t *testing.T) {
 		t.Fatalf("other call: exit %d, %q", code, out)
 	}
 }
+
+func TestPrintWhenArgPrintsOnlyForAWholeArgument(t *testing.T) {
+	PrintWhenArg(t, "version", "50% of\nit")
+	if out, code := git(t, "version"); code != 0 || out != "50% of\nit" {
+		t.Fatalf("matching call: exit %d, %q", code, out)
+	}
+	if out, code := git(t, "--version"); code != 0 || !strings.HasPrefix(out, "git version ") {
+		t.Fatalf("other call: exit %d, %q", code, out)
+	}
+}

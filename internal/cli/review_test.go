@@ -567,6 +567,13 @@ func TestHeldRoundProbeTakesTheSameDirectoryInAnyCase(t *testing.T) {
 	if _, err := h.probe(alias); err != nil {
 		t.Errorf("probe of the same directory by another name: %v", err)
 	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	if _, err := h.probe(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("probe of a missing directory: %v; want not-exist", err)
+	}
+	if _, err := (&heldRound{dir: missing}).probe(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("probe while review's own round is missing: %v; want not-exist", err)
+	}
 	if _, err := h.probe(t.TempDir()); err == nil {
 		t.Error("probe of another directory succeeded")
 	}

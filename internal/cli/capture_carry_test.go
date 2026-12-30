@@ -18,6 +18,7 @@ import (
 	"github.com/secondshift-labs/loupe/internal/publish"
 	"github.com/secondshift-labs/loupe/internal/refusal"
 	"github.com/secondshift-labs/loupe/internal/run"
+	"github.com/secondshift-labs/loupe/internal/testutil/gitfail"
 	"github.com/secondshift-labs/loupe/internal/testutil/refusaltest"
 	"github.com/secondshift-labs/loupe/internal/testutil/screen"
 	"github.com/secondshift-labs/loupe/internal/tui"
@@ -660,4 +661,112 @@ func TestHeldRoundCarryReportsEachWayItStops(t *testing.T) {
 			t.Error("carry from a directory with no run succeeded")
 		}
 	})
+	t.Run("refused", func(t *testing.T) {
+		_, deps, h, first := setup(t)
+		_, err := h.carry(deps)(t.Context(), "8888888888888888888888888888888888888888")
+		if r := refusaltest.Want(t, err, refusal.HeadMoved); r.Fix != publishAgainFix || h.dir != first {
+			t.Errorf("fix %q on %s; want %q on round 1", r.Fix, h.dir, publishAgainFix)
+		}
+	})
+	t.Run("hand-back not recorded", func(t *testing.T) {
+		f, deps, h, first := setup(t)
+		if err := os.WriteFile(filepath.Join(first, "draft.json"), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		requests := len(f.gh.Requests())
+		if _, err := h.carry(deps)(t.Context(), f.repo.HeadSHA()); err == nil {
+			t.Error("carry went on without its hand-back")
+		}
+		if got := len(f.gh.Requests()); got != requests {
+			t.Errorf("the carry made %d requests; want it stopped before GitHub", got-requests)
+		}
+	})
+	t.Run("canceled with no data root", func(t *testing.T) {
+		f, deps, h, _ := setup(t)
+		deps.Getenv = func(string) string { return "" }
+		_, err := h.carry(deps)(canceled(t), f.repo.HeadSHA())
+		if err == nil || !strings.Contains(err.Error(), "context canceled") || !strings.Contains(err.Error(), "cannot locate the loupe data root") {
+			t.Errorf("carry: %v; want the cancel and the missing data root", err)
+		}
+	})
+	t.Run("canceled with the files staged", func(t *testing.T) {
+		f, deps, h, first := setup(t)
+		parent, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ctx := whenStaged(parent, f, func(string) error {
+			cancel()
+			return parent.Err()
+		})
+		_, err := h.carry(deps)(ctx, f.repo.HeadSHA())
+		if !errors.Is(err, context.Canceled) || h.dir != first {
+			t.Errorf("carry: %v on %s; want a cancel on round 1", err, h.dir)
+		}
+		if _, statErr := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(statErr) {
+			t.Errorf("round 2 exists after a canceled carry: %v", statErr)
+		}
+	})
+	t.Run("new session not held", func(t *testing.T) {
+		f, deps, h, first := setup(t)
+		ctx := whenStaged(t.Context(), f, func(tmp string) error {
+			return os.Symlink(filepath.Join(tmp, "missing", "session"), filepath.Join(tmp, ".review"))
+		})
+		_, err := h.carry(deps)(ctx, f.repo.HeadSHA())
+		if err == nil || !strings.Contains(err.Error(), "hold the review session on ") || h.dir != first {
+			t.Errorf("carry: %v on %s; want the session's failure on round 1", err, h.dir)
+		}
+	})
+	t.Run("another capture took the round", func(t *testing.T) {
+		f, deps, h, first := setup(t)
+		second := run.RunDir(f.home, "o", "r", 7, 2)
+		ctx := whenStaged(t.Context(), f, func(string) error {
+			mkdirAll(t, filepath.Join(second, "taken"))
+			return nil
+		})
+		_, err := h.carry(deps)(ctx, f.repo.HeadSHA())
+		_ = refusaltest.Want(t, err, refusal.Lock)
+		if open, openErr := run.SessionOpen(first); openErr != nil || !open || h.dir != first {
+			t.Errorf("session on round 1: %v, %v, review on %s; want it still held there", open, openErr, h.dir)
+		}
+	})
+	t.Run("old session not released", func(t *testing.T) {
+		f, deps, h, _ := setup(t)
+		ctx := whenStaged(t.Context(), f, func(string) error { return h.session.Release() })
+		_, err := h.carry(deps)(ctx, f.repo.HeadSHA())
+		if err == nil || !strings.Contains(err.Error(), "release review session") {
+			t.Errorf("carry: %v; want the release's failure", err)
+		}
+		if open, openErr := run.SessionOpen(run.RunDir(f.home, "o", "r", 7, 2)); openErr != nil || open {
+			t.Errorf("session on round 2: %v, %v; want it let go", open, openErr)
+		}
+	})
+}
+
+// stagedContext runs hook at capture's last check of a cancel, when the new round's files are staged but not yet the
+// round. No other moment between the two is reachable from outside.
+type stagedContext struct {
+	context.Context
+	pattern string
+	hook    func(tmp string) error
+}
+
+func (c stagedContext) Err() error {
+	if staged, _ := filepath.Glob(c.pattern); len(staged) == 1 {
+		return c.hook(staged[0])
+	}
+	return c.Context.Err()
+}
+
+func whenStaged(ctx context.Context, f *prFixture, hook func(tmp string) error) context.Context {
+	second := run.RunDir(f.home, "o", "r", 7, 2)
+	return stagedContext{Context: ctx, pattern: filepath.Join(filepath.Dir(second), ".2.tmp-*"), hook: hook}
+}
+
+// A diff loupe cannot read stops the capture and names the refs its fetch left.
+func TestCaptureRefusesADiffThatDoesNotParse(t *testing.T) {
+	f := newPRFixture(t)
+	gitfail.PrintWhenArg(t, "diff", "--- a/x\n+++ b/x\n@@ -1 +1 @@ \n?\n")
+	code, s := f.capture(t, nil, "--json")
+	if out := s.stdout.String(); code == 0 || !strings.Contains(out, "does not parse") || !strings.Contains(out, "update-ref -d refs/loupe/o/r/7/1/head") {
+		t.Errorf("exit %d: %s; want the parse failure and the cleanup", code, out)
+	}
 }

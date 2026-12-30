@@ -347,6 +347,32 @@ func TestCarryFinishedEndsReviewOnAFailureThatIsNoRefusal(t *testing.T) {
 	}
 }
 
+// An agent can write to the round while its carry runs, so the notice of a carry that stopped names that change too.
+func TestCarryThatStoppedNamesWhatChangedMeanwhile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"canceled": {fmt.Errorf("carry canceled: %w", context.Canceled), "carry canceled; nothing changed"},
+		"refused":  {refusal.New(refusal.Changed, "round 2 is newer", "quit"), "round 2 is newer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := newFixture(t)
+			m := newModel(t, dir)
+			if _, err := draft.Mutate(dir, "summary", nil, func(string) string { return "" }, func(d *draft.Draft) error {
+				d.Summary = "Rewritten by the agent."
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			m.carryFinished(carryDone{err: tc.err})
+			if m.Err() != nil || !strings.Contains(m.notice, tc.want) || !strings.Contains(m.notice, "; ") || m.draft.Summary != "Rewritten by the agent." {
+				t.Errorf("notice %q, summary %q, err %v; want %q and the draft change", m.notice, m.draft.Summary, m.Err(), tc.want)
+			}
+		})
+	}
+}
+
 func TestCarriedNoticeCountsTheAssessmentsToRecheck(t *testing.T) {
 	kind, text := carriedNotice("acme/widgets#42@2", rewrittenHead, draft.Carried{Same: true, Recheck: []string{"r1", "r2"}})
 	if kind != style.Warn || text != "carried to acme/widgets#42@2 at 9999999: 2 assessments to recheck: loupe assess" {

@@ -37,6 +37,14 @@ func SilentWhenArg(t *testing.T, arg string) {
 		"done\n")
 }
 
+// PrintWhenArg makes git exit 0 and print out when one of its arguments equals arg.
+func PrintWhenArg(t *testing.T, arg, out string) {
+	t.Helper()
+	install(t, "for a in \"$@\"; do\n"+
+		"  if [ \"$a\" = '"+quotable(t, arg)+"' ]; then printf '%s' '"+quotable(t, out)+"'; exit 0; fi\n"+
+		"done\n")
+}
+
 func install(t *testing.T, rule string) {
 	t.Helper()
 	real, err := exec.LookPath("git")

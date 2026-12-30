@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -739,6 +742,67 @@ func TestHeldRoundCarryReportsEachWayItStops(t *testing.T) {
 			t.Errorf("session on round 2: %v, %v; want it let go", open, openErr)
 		}
 	})
+}
+
+// stalledCarry stalls the read a carry starts with, until its context ends.
+type stalledCarry struct {
+	github.Client
+	stall   *atomic.Bool
+	stalled chan struct{}
+}
+
+func (c stalledCarry) PullRequest(ctx context.Context, owner, repo string, number int) (github.PullRequest, error) {
+	if !c.stall.CompareAndSwap(true, false) {
+		return c.Client.PullRequest(ctx, owner, repo, number)
+	}
+	close(c.stalled)
+	<-ctx.Done()
+	return github.PullRequest{}, ctx.Err()
+}
+
+// The carry's git runs in a session of its own, where the hangup of a closed terminal does not reach it, so review
+// ends the carry itself (specs/067-review-carry-prompt).
+func TestReviewEndsItsCarryWhenTheTerminalCloses(t *testing.T) {
+	// Without a handler of its own, a review that ignores the hangup would end the test binary.
+	caught := make(chan os.Signal, 1)
+	signal.Notify(caught, syscall.SIGHUP)
+	defer signal.Stop(caught)
+	f := newPRFixture(t)
+	first := decidedRound(t, f)
+	rebase(t, f)
+	client := stalledCarry{Client: f.gh.Client(t), stall: &atomic.Bool{}, stalled: make(chan struct{})}
+	sc := screen.Start(t, 100, 30, func(stdin io.Reader, stdout, stderr io.Writer) int {
+		deps, _ := testDeps(t, map[string]string{"LOUPE_HOME": f.home, "NO_COLOR": "1"})
+		deps.Stdin, deps.Stdout, deps.Stderr = stdin, stdout, stderr
+		deps.IsTerminal = func() bool { return true }
+		deps.StderrIsTerminal = func() bool { return true }
+		deps.Screen = &tui.Screen{Width: 100, Height: 30}
+		deps.GitHub = func() (github.Client, error) { return client, nil }
+		return Execute(deps, []string{"review", "o/r#7@1", "--json"})
+	})
+	sc.WaitFor("3/3 decided")
+	sc.Press("p")
+	sc.WaitFor("> comment")
+	sc.Press("enter")
+	sc.WaitFor("> none")
+	sc.Press("enter")
+	sc.WaitFor("Head moved", "y carry")
+	client.stall.Store(true)
+	sc.Press("y")
+	<-client.stalled
+	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _, code := sc.Wait()
+	if result := decodeOne(t, []byte(stdout)); code != 1 || result["run"] != "o/r#7@1" {
+		t.Errorf("review exit %d: %s; want a failure on round 1", code, stdout)
+	}
+	if open, err := run.SessionOpen(first); err != nil || open {
+		t.Errorf("session on round 1: %v, %v; want it released", open, err)
+	}
+	if _, err := os.Stat(run.RunDir(f.home, "o", "r", 7, 2)); !os.IsNotExist(err) {
+		t.Errorf("round 2 exists after the hangup: %v", err)
+	}
 }
 
 // stagedContext runs hook at capture's last check of a cancel, when the new round's files are staged but not yet the

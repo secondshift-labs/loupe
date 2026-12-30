@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -318,8 +320,13 @@ func updateNotice(deps Deps) string {
 // or the return they made, if any.
 func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMode bool, closeIn time.Duration, carry func(context.Context, string) (tui.Carried, error)) (string, bool, *tui.Returned, error) {
 	ui := interactiveOutput(deps, jsonMode)
+	var program *tea.Program
 	m, err := tui.New(tui.Config{Dir: dir, UpdateNotice: updateNotice(deps), Getenv: deps.Getenv, Now: deps.Now, Output: ui, GitHub: deps.GitHub,
-		WatchPR: true, CheckDraft: check, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen, Carry: carry})
+		WatchPR: true, CheckDraft: check, OpenURL: deps.OpenURL, CloseAfter: closeIn, Screen: deps.Screen,
+		Carry: func(ctx context.Context, head string) (tui.Carried, error) {
+			defer onHangup(func() { program.Kill() })()
+			return carry(ctx, head)
+		}})
 	if err != nil {
 		return "", false, nil, err
 	}
@@ -327,7 +334,8 @@ func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMo
 	if deps.Screen != nil {
 		opts = append(opts, tea.WithWindowSize(deps.Screen.Width, deps.Screen.Height), tea.WithColorProfile(colorprofile.ASCII), tea.WithEnvironment([]string{"TERM=xterm-256color"}))
 	}
-	final, err := tea.NewProgram(m, opts...).Run()
+	program = tea.NewProgram(m, opts...)
+	final, err := program.Run()
 	m.StopWatching()
 	// A signal ends the program even while a confirmed review is being sent; the send still finishes and is recorded.
 	m.WaitForSend()
@@ -344,6 +352,24 @@ func reviewSession(deps Deps, dir string, check func(*draft.Draft) error, jsonMo
 		returned = &r
 	}
 	return finalModel.PublishedURL(), finalModel.Replayed(), returned, finalModel.Err()
+}
+
+// onHangup calls end if the terminal closes before the returned stop runs. The carry needs it because its git runs in a
+// session of its own, where a hangup that kills loupe would leave it running.
+func onHangup(end func()) (stop func()) {
+	hangup, stopped := make(chan os.Signal, 1), make(chan struct{})
+	signal.Notify(hangup, syscall.SIGHUP)
+	go func() {
+		select {
+		case <-hangup:
+			end()
+		case <-stopped:
+		}
+	}()
+	return func() {
+		signal.Stop(hangup)
+		close(stopped)
+	}
 }
 
 // reviewDone records the notes the human left open and unanswered so a blocked loupe wait picks them up. Only a
